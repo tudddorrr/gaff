@@ -1,0 +1,36 @@
+# Example deployment. Copy it and adjust to your host.
+# `up` keeps the app on localhost. The `tls` profile publishes it, which needs
+# account support before anyone should do it.
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    environment:
+      GAFF_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${GAFF_HTTP_PORT:-8787}:8787"
+    volumes:
+      - gaff-data:/data
+
+  caddy:
+    profiles: [tls]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      GAFF_DOMAIN: ${GAFF_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  gaff-data:
+  caddy-data:
+  caddy-config:

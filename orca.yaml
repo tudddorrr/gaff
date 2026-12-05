@@ -1,0 +1,12 @@
+setupAgentStartupPolicy: wait-for-setup
+
+scripts:
+  setup: sh scripts/setup.sh
+
+defaultTabs:
+  - title: server
+    command: pnpm -C server dev
+
+worktree:
+  sharedDirectories:
+    - target

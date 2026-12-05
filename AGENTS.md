@@ -1,0 +1,114 @@
+# Working on gaff
+
+gaff is a local-first desktop app: markdown documents, live collaboration, and agents that pull context from work tools.
+
+[PLAN.md](PLAN.md) holds what is left to build for v1. This file holds what stays true after v1.
+
+## Stack, settled
+
+| Layer | Choice |
+|---|---|
+| Client | Rust, Freya 0.5 |
+| Server | TypeScript on Node 26, Fastify, Hocuspocus |
+| Sync | Yjs rooms, `yrs` in Rust, one binary protocol |
+| Data | SQLite through `node:sqlite`, MikroORM v7 with `NodeSqliteDialect` |
+| Agents | Vercel AI SDK, tools, bounded loops |
+| Licence | MIT OR Apache-2.0, DCO sign-off, no CLA |
+
+Import ORM symbols from `@mikro-orm/sql`, the driver in use. Do not add Postgres, Redis, or a queue service: one process, one SQLite file, one volume.
+
+If a decision here looks wrong, report it. Do not swap the stack quietly.
+
+## Shape
+
+```
+Freya app
+ └─ always starts or finds a local server
+     ├─ SQLite in the data directory
+     ├─ connectors and agents run here
+     └─ if signed in: replicates shared documents to a server
+```
+
+The client never touches a database. It speaks to a server, local or remote, through one API.
+
+The server plays two roles from one package. `local` runs on the user's machine: documents, connectors, agents. `remote` runs on a server: auth, ACL, storage, replication, quota. The remote role holds no connectors and no model keys. Until step 4 of the plan lands, both live in one flat tree.
+
+## Invariants
+
+- Documents live on the device until shared. No account, no telemetry, no network contact before that.
+- Agent context stays on the device. It never syncs, never enters the document, and never indexes for other members.
+- Provenance is internal: `agent_edit_source` plus `agent_edit_ref` link an edit to its sources. Citations appear only when the user asks.
+- The user brings their own AI key. gaff never spends tokens on anyone's behalf.
+- History is derived from `document_update`, never stored twice. `src/history/revisions.ts` owns the grouping rule.
+- Growth is capped by data, not by hope: `document_update` is pruned behind a snapshot at about 1 MB, `external_resource` expires after 30 days, `activity` keeps 90 days.
+- Removing a member deletes their copy the next time that device connects. That is best effort, and the UI says so.
+- Ports are discovered, not configured. The server binds what the OS gives it and publishes `server.url`.
+
+## Conventions
+
+- Node runs TypeScript directly. `tsconfig` sets `erasableSyntaxOnly`, so no decorators, enums, or parameter properties. Entities use `defineEntity` for that reason.
+- `pnpm` only. No npm or yarn lockfiles.
+- `oxlint` runs type-aware with type checking: `no-explicit-any`, `no-floating-promises`, `consistent-type-definitions` (`type`, never `interface`), `no-unused-vars`, and `no-restricted-imports` for `@mikro-orm/core`. Tests are exempt from `no-floating-promises` only.
+- `oxfmt` owns formatting: no semicolons, single quotes, imports sorted with types first. Run `fmt:fix` and `lint:fix` before reporting.
+- Ids are branded types on both sides: `Id<'Document'>` in TypeScript, `Id<Document>` in Rust. Never pass a raw string where an id belongs.
+- One file per entity. Migrations come from `db:create --name <slug>`, are append-only, and are never edited after landing. The committed `.snapshot-*.json` is the diff base.
+- Table names come from the naming strategy, so `ExternalResource` is `external_resource`. Set `tableName` only when a shipped migration fixed the name.
+- Layers talk only to their neighbour. A route never reaches into a driver, a driver never renders.
+- Comments only for a gotcha, a required order, or a fact that lives in another file.
+- User-facing text states what is true. Developer instructions appear only in debug builds.
+- Commit subject only, lowercase, imperative, 72 characters maximum.
+
+## Commands
+
+```
+pnpm -C server install
+sh scripts/dev.sh             # server plus client, one command
+pnpm -C server dev            # server only, ports come from server.url
+pnpm -C server test
+pnpm -C server typecheck
+pnpm -C server lint
+pnpm -C server fmt
+pnpm -C server build
+pnpm -C server db:create --name <slug>
+pnpm -C server db:up
+
+sh scripts/dev.sh
+sh scripts/demo.sh [suite...]  # record flows; no argument means every suite
+
+cargo test -p gaff
+cargo fmt --all
+cargo clippy -p gaff --all-targets -- -D warnings
+
+docker build -f docker/Dockerfile -t gaff:dev .
+docker compose -f docker/compose.example.yaml up
+```
+
+Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps, fetches crates, and writes `server/.env` naming a per-worktree data dir.
+
+## Verify before reporting
+
+```
+pnpm -C server lint && pnpm -C server fmt && pnpm -C server typecheck
+pnpm -C server test && pnpm -C server build
+cargo test -p gaff && cargo clippy -p gaff --all-targets -- -D warnings
+```
+
+Then boot the server on a temp `GAFF_DATA_DIR` and confirm `server.url` and `/health`.
+
+## Where things live
+
+```
+crates/gaff/            desktop client: discovery, ids, ui
+crates/gaff/tests/      flow suites: one file per product area, end-to-end
+scripts/                setup, dev, demo
+server/src/env.ts       ports, host, data dir
+server/src/address.ts   publishes and checks server.url
+server/src/db/          ORM config, entities, naming strategy, migrations runner
+server/src/history/     revision grouping
+server/src/http/        Fastify
+server/src/sync/        Hocuspocus
+server/migrations/      generated, append-only
+server/test/            node:test, logic only
+docker/                 Dockerfile, example compose, Caddyfile
+scripts/                setup and dev orchestration
+```

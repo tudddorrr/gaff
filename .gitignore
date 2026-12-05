@@ -1,0 +1,11 @@
+target/
+dist/
+node_modules/
+.pnpm-store/
+*.db
+*.db-wal
+*.db-shm
+data/
+.env
+.DS_Store
+.pi/handoffs
