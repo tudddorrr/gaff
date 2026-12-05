@@ -6,7 +6,7 @@ const repo = process.argv[3] ?? basename(dir)
 const worktree = process.argv[4] ?? ''
 
 if (!dir) {
-  console.error('usage: node scripts/gallery.mjs <run dir> [repo] [worktree]')
+  console.error('usage: node .agents/skills/demo/gallery.mjs <run dir> [repo] [worktree]')
   process.exit(1)
 }
 
