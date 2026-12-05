@@ -31,8 +31,8 @@ export async function assertFreeServer(): Promise<void> {
   }
 }
 
-export async function publish(http: string, ws: string): Promise<void> {
-  await writeFile(FILE, `http ${http}\nws ${ws}\n`)
+export async function publish(http: string): Promise<void> {
+  await writeFile(FILE, `http ${http}\n`)
 }
 
 export function unpublish(): Promise<void> {

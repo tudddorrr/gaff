@@ -175,10 +175,19 @@ importers:
       '@mikro-orm/sql':
         specifier: ^7.2.13
         version: 7.2.13(@mikro-orm/core@7.2.13)
+      crossws:
+        specifier: ^0.4.17
+        version: 0.4.17
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
+      yjs:
+        specifier: ^13.6.33
+        version: 13.6.33
     devDependencies:
+      '@hocuspocus/provider':
+        specifier: ^4.9.0
+        version: 4.9.0(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
       '@mikro-orm/cli':
         specifier: ^7.2.13
         version: 7.2.13
@@ -224,12 +233,21 @@ packages:
   '@hocuspocus/common@4.9.0':
     resolution: {integrity: sha512-lrp5gtT8kvLt9/MuRRQPKaveihv5emSsP9+sMCq2rx8xVGn33PZIv0haSGyb37CbAIlVaHb/yG22VKKMx+clYg==}
 
+  '@hocuspocus/provider@4.9.0':
+    resolution: {integrity: sha512-I+B/bJs8SRCBZRRevdNkMGtCAE6S13hsTFX2SZ33iSSJC/4IZcsl5+St9/OYYxxkETfvelJKsmhtwdyIwXnsEg==}
+    peerDependencies:
+      y-protocols: ^1.0.6
+      yjs: ^13.6.8
+
   '@hocuspocus/server@4.9.0':
     resolution: {integrity: sha512-8qRkIcFpcz4cw2WHLgUdwZGAqiUUdueh9iCdhujYfExHsnGnJ3iTiowGOs25HsNfUhxQRj6HJBGi4M2lP3rEpg==}
     engines: {node: '>=22'}
     peerDependencies:
       y-protocols: ^1.0.6
       yjs: ^13.6.8
+
+  '@lifeomic/attempt@3.1.0':
+    resolution: {integrity: sha512-QZqem4QuAnAyzfz+Gj5/+SLxqwCAw2qmt7732ZXodr6VDWGeYLG6w1i/vYLa55JQM9wRuBKLmXmiZ2P0LtE5rw==}
 
   '@mikro-orm/cli@7.2.13':
     resolution: {integrity: sha512-72+onkDjrZKSydaLJd83R3vnRB/70BWShvRG0rMeS62c/IN+dFfI0ELWxE/FP56vBmGJpmmG4EqCjtXtSzfdaQ==}
@@ -974,6 +992,14 @@ snapshots:
     dependencies:
       lib0: 0.2.120
 
+  '@hocuspocus/provider@4.9.0(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)':
+    dependencies:
+      '@hocuspocus/common': 4.9.0
+      '@lifeomic/attempt': 3.1.0
+      lib0: 0.2.120
+      y-protocols: 1.0.7(yjs@13.6.33)
+      yjs: 13.6.33
+
   '@hocuspocus/server@4.9.0(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)':
     dependencies:
       '@hocuspocus/common': 4.9.0
@@ -985,6 +1011,8 @@ snapshots:
       yjs: 13.6.33
     transitivePeerDependencies:
       - srvx
+
+  '@lifeomic/attempt@3.1.0': {}
 
   '@mikro-orm/cli@7.2.13':
     dependencies:

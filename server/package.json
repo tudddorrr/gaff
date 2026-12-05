@@ -21,9 +21,12 @@
     "@hocuspocus/server": "^4.9.0",
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/sql": "^7.2.13",
-    "fastify": "^5.12.8"
+    "crossws": "^0.4.17",
+    "fastify": "^5.12.8",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@hocuspocus/provider": "^4.9.0",
     "@mikro-orm/cli": "^7.2.13",
     "@types/node": "^26.6.11",
     "oxfmt": "^0.81.0",

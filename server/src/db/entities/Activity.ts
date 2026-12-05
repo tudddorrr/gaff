@@ -7,7 +7,7 @@ export const ActivitySchema = defineEntity({
     id: p.integer().primary(),
     scopeId: p.string(),
     actorId: p.string(),
-    via: p.string(),
+    actorKind: p.string(),
     action: p.string(),
     targetType: p.string(),
     targetId: p.string(),

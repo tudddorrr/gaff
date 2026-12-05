@@ -1,7 +1,7 @@
 export type UpdateMeta = {
   seq: number
   actorId: string
-  via: string
+  actorKind: string
   runId: string | null
   createdAt: Date
 }
@@ -11,7 +11,7 @@ export type Revision = {
   to: number
   updates: number
   actorId: string
-  via: string
+  actorKind: string
   runId: string | null
   startedAt: Date
   endedAt: Date
@@ -22,7 +22,7 @@ const GAP_MS = 60_000
 function continues(revision: Revision, update: UpdateMeta): boolean {
   return (
     revision.actorId === update.actorId &&
-    revision.via === update.via &&
+    revision.actorKind === update.actorKind &&
     revision.runId === update.runId &&
     update.createdAt.getTime() - revision.endedAt.getTime() <= GAP_MS
   )
@@ -46,7 +46,7 @@ export function revisions(updates: UpdateMeta[]): Revision[] {
       to: update.seq,
       updates: 1,
       actorId: update.actorId,
-      via: update.via,
+      actorKind: update.actorKind,
       runId: update.runId,
       startedAt: update.createdAt,
       endedAt: update.createdAt,

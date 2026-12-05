@@ -1,0 +1,173 @@
+import type { EntityManager } from '@mikro-orm/sql'
+import { mergeUpdates } from 'yjs'
+import type { DocumentId, UserId } from '../db/ids.ts'
+import type { ActorKind } from './token.ts'
+import { Document } from '../db/entities/Document.ts'
+import { DocumentUpdate } from '../db/entities/DocumentUpdate.ts'
+
+export const FLUSH_MS = 1000
+
+type Buffered = {
+  updates: Uint8Array[]
+  actorId: UserId
+  actorKind: ActorKind
+  timer?: ReturnType<typeof setTimeout>
+}
+
+export class UpdateLog {
+  private readonly em: EntityManager
+  private readonly buffered = new Map<DocumentId, Buffered>()
+  private readonly chains = new Map<DocumentId, Promise<unknown>>()
+  private readonly nextSeq = new Map<DocumentId, number>()
+
+  constructor(em: EntityManager) {
+    this.em = em
+  }
+
+  async replay(document: DocumentId): Promise<Uint8Array[]> {
+    const em = this.em.fork()
+    const rows = await em.find(
+      DocumentUpdate,
+      { document },
+      { orderBy: { seq: 'asc' }, fields: ['seq', 'payload'] },
+    )
+
+    this.nextSeq.set(document, (rows.at(-1)?.seq ?? 0) + 1)
+
+    return rows.map((row) => new Uint8Array(row.payload))
+  }
+
+  // One row per second per room.
+  buffer(document: DocumentId, update: Uint8Array, actorId: UserId, actorKind: ActorKind): void {
+    const entry = this.buffered.get(document)
+
+    if (entry === undefined) {
+      this.buffered.set(document, { updates: [update], actorId, actorKind })
+      this.schedule(document)
+      return
+    }
+
+    // The row names the actor of its first update in the window.
+    if (entry.updates.length === 0) {
+      entry.actorId = actorId
+      entry.actorKind = actorKind
+    }
+
+    entry.updates.push(update)
+    this.schedule(document)
+  }
+
+  private schedule(document: DocumentId): void {
+    const entry = this.buffered.get(document)
+
+    if (entry === undefined || entry.timer !== undefined) {
+      return
+    }
+
+    entry.timer = setTimeout(() => this.fire(document), FLUSH_MS)
+  }
+
+  async flush(document: DocumentId): Promise<void> {
+    const entry = this.buffered.get(document)
+
+    if (entry === undefined) {
+      return
+    }
+
+    if (entry.timer !== undefined) {
+      clearTimeout(entry.timer)
+      entry.timer = undefined
+    }
+
+    const updates = entry.updates.splice(0)
+
+    if (updates.length === 0) {
+      return
+    }
+
+    const { actorId, actorKind } = entry
+
+    try {
+      await this.serial(document, () =>
+        this.append(document, mergeUpdates(updates), actorId, actorKind),
+      )
+    } catch (error) {
+      entry.updates.unshift(...updates)
+      throw error
+    }
+  }
+
+  forget(document: DocumentId): void {
+    this.buffered.delete(document)
+    this.chains.delete(document)
+    this.nextSeq.delete(document)
+  }
+
+  async flushAll(): Promise<void> {
+    const documents = [...this.buffered.keys()]
+
+    await Promise.all(
+      documents.map(async (document) => {
+        try {
+          await this.flush(document)
+        } catch (error) {
+          console.error(`gaff: could not store updates for ${document}`, error)
+        }
+      }),
+    )
+  }
+
+  private fire(document: DocumentId): void {
+    const entry = this.buffered.get(document)
+
+    if (entry === undefined) {
+      return
+    }
+
+    entry.timer = undefined
+
+    this.flush(document).catch((error: unknown) => {
+      console.error(`gaff: could not store updates for ${document}`, error)
+
+      if (entry.timer === undefined) {
+        entry.timer = setTimeout(() => this.fire(document), FLUSH_MS)
+      }
+    })
+  }
+
+  // Serialises seq assignment per document, so two flushes cannot pick the same number.
+  private serial<T>(document: DocumentId, task: () => Promise<T>): Promise<T> {
+    const previous = this.chains.get(document) ?? Promise.resolve()
+    const next = previous.then(task, task)
+
+    this.chains.set(document, next)
+
+    return next
+  }
+
+  private async append(
+    document: DocumentId,
+    payload: Uint8Array,
+    actorId: UserId,
+    actorKind: ActorKind,
+  ): Promise<void> {
+    const em = this.em.fork()
+    const seq = this.nextSeq.get(document) ?? 1
+
+    this.nextSeq.set(document, seq + 1)
+
+    em.persist(
+      em.create(DocumentUpdate, {
+        document: em.getReference(Document, document),
+        seq,
+        payload,
+        actorId,
+        actorKind,
+        runId: null,
+        createdAt: new Date(),
+      }),
+    )
+
+    await em.flush()
+  }
+}
