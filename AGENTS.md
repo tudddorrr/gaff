@@ -73,7 +73,7 @@ pnpm -C server db:create --name <slug>
 pnpm -C server db:up
 
 sh scripts/dev.sh
-sh scripts/demo.sh [suite...]  # record flows; no argument means every suite
+sh .agents/skills/demo/demo.sh [suite...]  # record flows
 
 cargo test -p gaff
 cargo fmt --all
@@ -100,7 +100,8 @@ Then boot the server on a temp `GAFF_DATA_DIR` and confirm `server.url` and `/he
 ```
 crates/gaff/            desktop client: discovery, ids, ui
 crates/gaff/tests/      flow suites: one file per product area, end-to-end
-scripts/                setup, dev, demo
+scripts/                setup and dev
+.agents/skills/demo/    flow recorder and gallery
 server/src/env.ts       ports, host, data dir
 server/src/address.ts   publishes and checks server.url
 server/src/db/          ORM config, entities, naming strategy, migrations runner

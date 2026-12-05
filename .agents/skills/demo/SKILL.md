@@ -20,9 +20,9 @@ Do not run it at all when the change has nothing to watch. Say so in one line.
 Flows live in suites under `crates/gaff/tests/`: one file per product area, holding one or more flows. Name the file after what a user does, not after the subsystem: `connect_to_server.rs`, then `write_a_document.rs`, `share_a_document.rs`, `ask_the_agent.rs`. `discovery.rs` was a bad example of this, so do not copy it. Shared helpers sit in `tests/support/mod.rs`.
 
 ```
-sh scripts/demo.sh connect_to_server
-sh scripts/demo.sh connect_to_server write_a_document   # several suites, one page
-sh scripts/demo.sh                                      # every suite
+sh .agents/skills/demo/demo.sh connect_to_server
+sh .agents/skills/demo/demo.sh connect_to_server write_a_document   # several suites, one page
+sh .agents/skills/demo/demo.sh                           # every suite
 ```
 
 Each suite runs with `GAFF_DEMO_DIR` set, and every flow becomes one video. The gallery groups them by suite and walks all of them with the same controls.

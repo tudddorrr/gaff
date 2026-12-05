@@ -6,21 +6,7 @@ This is the work document for v1. When a step lands, delete it here: the code be
 
 ## Where it stands
 
-The tree boots a server and a placeholder window. Schema, migrations, discovery, revision grouping, and the container image exist.
-
-## 1. Sync spike
-
-Prove the risky link before anything depends on it.
-
-- **One port.** Build a single `http.Server`, let Fastify serve requests, and forward `upgrade` events to `hocuspocus.handleUpgrade`. Delete the second listener, so a self-hoster proxies one upstream instead of two.
-- **The log is the only store.** `document_update` persists Yjs updates, and opening a room replays that document's rows in `seq` order into a fresh `Y.Doc`. Snapshots and pruning stay in step 6: a document replays a few thousand small rows at most.
-- **The server owns `seq`.** Assign it per document under the room's lock, so two flushes cannot collide.
-- **Flush is debounced, never per keystroke.** At most one row per second per room, merged. Revision grouping splits at 60-second gaps, so a per-keystroke flush would shred history into noise.
-- **The client tags, the server records.** Each transaction carries `{ actor, via }` as its origin, and the server writes what the origin says. Nothing else can know who typed.
-- `yrs` in Rust and `yjs` in Node edit one `Y.Text` in both directions over the same socket, and two replicas converge.
-- The client has no HTTP or websocket client yet. It runs on Freya's tokio runtime, so take a tokio-native socket (`tokio-tungstenite`) and one HTTP client that shares that runtime with rustls. One runtime, not two.
-
-Done when: a Rust replica in `crates/gaff/tests/` and a Node replica in a server test hold the same text after both edited it, and the round trip still holds after a server restart. The visible editor arrives in step 2.
+The tree boots a server and a placeholder window. Schema, migrations, discovery, revision grouping, and the container image exist. One port carries the HTTP API and a live Yjs log; [docs/sync.md](docs/sync.md) holds how.
 
 ## 2. Local app
 
@@ -40,7 +26,7 @@ Done when: create a folder, write a document, quit, reopen, text is intact.
 - Tools: `read_document`, `insert_markdown`, `replace_region`, `delete_region`, `fetch_source`, `list_used_context`.
 - Agent regions carry `<!-- agent owner:u_1 id:r_88 -->`; refresh replaces a region, a human edit inside it is lost, and the UI tints it.
 - One run per document at a time, claimed through `Y.Map('locks')` with an expiry.
-- Every agent action is one transaction tagged `{ actor, via: 'agent', runId }`, so it lands atomically and reverts as a group.
+- Every agent action is one transaction tagged `{ actor, actorKind: 'agent', runId }`, so it lands atomically and reverts as a group.
 - Refuse to write where another client has a caret.
 - Jira connector: email plus API token, ADF to markdown, `external_resource` cache, `agent_edit_source` and `agent_edit_ref` rows.
 

@@ -10,7 +10,7 @@ export const DocumentUpdateSchema = defineEntity({
     seq: p.integer(),
     payload: p.blob(),
     actorId: p.string(),
-    via: p.string(),
+    actorKind: p.string(),
     runId: p.string().nullable(),
     createdAt: p.datetime(),
   },

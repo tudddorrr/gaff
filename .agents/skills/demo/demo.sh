@@ -1,7 +1,8 @@
 #!/bin/sh
 set -e
 
-cd "$(dirname "$0")/.."
+skill=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+cd "$skill/../../.."
 
 suites="$*"
 if [ -z "$suites" ]; then
@@ -32,7 +33,7 @@ repo=$(basename "${main:-$(pwd)}")
 here=$(basename "$(pwd)")
 worktree=${GAFF_DEMO_WORKTREE:-$([ "$here" = "$repo" ] && echo "" || echo "$here")}
 
-node scripts/gallery.mjs "$out" "$repo" "$worktree" > /dev/null
+node "$skill/gallery.mjs" "$out" "$repo" "$worktree" > /dev/null
 echo "$out/index.html"
 
 command -v open >/dev/null && open "$out/index.html"

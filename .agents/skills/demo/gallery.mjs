@@ -6,7 +6,7 @@ const repo = process.argv[3] ?? basename(dir)
 const worktree = process.argv[4] ?? ''
 
 if (!dir) {
-  console.error('usage: node scripts/gallery.mjs <run dir> [repo] [worktree]')
+  console.error('usage: node .agents/skills/demo/gallery.mjs <run dir> [repo] [worktree]')
   process.exit(1)
 }
 
@@ -42,7 +42,8 @@ const page = `<!doctype html>
   *, *::before, *::after { box-sizing: border-box }
   body { margin: 0; padding: 40px 24px 32px; background: #18181b; color: #e4e4e7; font: 14px/1.5 -apple-system, system-ui, sans-serif }
   main { width: min(1232px, calc(64vh * 16 / 9)); margin: 0 auto }
-  .checkout { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #a1a1aa }
+  .suite { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #a1a1aa }
+  p.suite { margin: 0 0 10px }
   h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px }
   p { margin: 0; color: #a1a1aa }
   video { display: block; width: 100%; height: auto; background: #000; border: 1px solid #3f3f46; border-radius: 6px; margin: 22px 0 32px }
@@ -54,7 +55,7 @@ const page = `<!doctype html>
   .count { color: #a1a1aa; min-width: 56px; text-align: center }
   .spacer { flex: 1 }
   ul { list-style: none; padding: 0; margin: 16px 0 0 }
-  li.suite { margin-top: 14px; padding: 16px 0 6px; border-top: 1px solid #3f3f46; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #a1a1aa }
+  li.suite { margin-top: 14px; padding: 16px 0 6px; border-top: 1px solid #3f3f46 }
   li.flow { padding: 4px 0; color: #a1a1aa; cursor: pointer }
   li.flow:hover { color: #e4e4e7 }
   li.flow.on { color: #fafafa }
@@ -62,7 +63,7 @@ const page = `<!doctype html>
   li.flow.on span { color: inherit }
 </style>
 <main>
-  ${worktree ? `<p class="checkout">${worktree}</p>` : ''}
+  ${worktree ? `<p class="suite">${worktree}</p>` : ''}
   <h1 id="title"></h1>
   <p id="description"></p>
   <video id="video" controls autoplay muted loop playsinline></video>

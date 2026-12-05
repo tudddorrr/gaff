@@ -8,7 +8,7 @@ const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds))
 const update = (seq: number, seconds: number, overrides: Partial<UpdateMeta> = {}): UpdateMeta => ({
   seq,
   actorId: 'alex',
-  via: 'user',
+  actorKind: 'user',
   runId: null,
   createdAt: at(seconds),
   ...overrides,
@@ -23,7 +23,7 @@ test('groups one burst into one revision', () => {
     to: 3,
     updates: 3,
     actorId: 'alex',
-    via: 'user',
+    actorKind: 'user',
     runId: null,
     startedAt: at(0),
     endedAt: at(30),
@@ -37,17 +37,17 @@ test('splits on a gap over a minute', () => {
   assert.deepEqual([result[0]?.from, result[0]?.to, result[1]?.from, result[1]?.to], [1, 1, 2, 2])
 })
 
-test('splits on actor, on via, and on run', () => {
+test('splits on actor, on kind, and on run', () => {
   const result = revisions([
     update(1, 0),
     update(2, 1, { actorId: 'sam' }),
-    update(3, 2, { actorId: 'sam', via: 'agent', runId: 'r_1' }),
-    update(4, 3, { actorId: 'sam', via: 'agent', runId: 'r_1' }),
-    update(5, 4, { actorId: 'sam', via: 'agent', runId: 'r_2' }),
+    update(3, 2, { actorId: 'sam', actorKind: 'agent', runId: 'r_1' }),
+    update(4, 3, { actorId: 'sam', actorKind: 'agent', runId: 'r_1' }),
+    update(5, 4, { actorId: 'sam', actorKind: 'agent', runId: 'r_2' }),
   ])
 
   assert.deepEqual(
-    result.map((r) => [r.actorId, r.via, r.runId, r.from, r.to]),
+    result.map((r) => [r.actorId, r.actorKind, r.runId, r.from, r.to]),
     [
       ['alex', 'user', null, 1, 1],
       ['sam', 'user', null, 2, 2],
