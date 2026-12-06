@@ -31,6 +31,7 @@ const ACCENT_SOFT: Color = Color::from_argb(26, 86, 120, 214);
 const SCRIM: Color = Color::from_af32rgb(0.59, 0, 0, 0);
 
 pub mod space {
+    pub const XXS: f32 = 2.;
     pub const XS: f32 = 4.;
     pub const SM: f32 = 8.;
     pub const MD: f32 = 12.;
@@ -43,14 +44,16 @@ pub mod radius {
     pub const MD: f32 = 8.;
 }
 
+// Type keeps its own scale, xs to 4xl, so these sizes sit off the 4 grid that spacing keeps.
 pub mod font {
     pub const XS: f32 = 12.;
-    pub const SM: f32 = 16.;
-    pub const MD: f32 = 20.;
-    pub const LG: f32 = 24.;
-    pub const XL: f32 = 28.;
-    pub const XXL: f32 = 32.;
-    pub const XXXL: f32 = 40.;
+    pub const SM: f32 = 14.;
+    pub const MD: f32 = 16.;
+    pub const LG: f32 = 18.;
+    pub const XL: f32 = 20.;
+    pub const XXL: f32 = 24.;
+    pub const XXXL: f32 = 30.;
+    pub const XXXXL: f32 = 36.;
 }
 
 // A hairline and the drop marker are ink, not rhythm, so they stay off the 4 grid.
@@ -146,8 +149,8 @@ pub fn gaff_theme() -> Theme {
     theme.set(
         "typography",
         TypographyThemePreference {
-            title: Preference::Specific(font::LG),
-            subtitle: Preference::Specific(font::MD),
+            title: Preference::Specific(font::XL),
+            subtitle: Preference::Specific(font::LG),
             body: Preference::Specific(font::SM),
             caption: Preference::Specific(font::XS),
             overline: Preference::Specific(font::XS),
@@ -164,15 +167,15 @@ pub fn gaff_theme() -> Theme {
             border_blockquote: Preference::Reference("surface_primary"),
             background_divider: Preference::Reference("border"),
             // Six heading levels step down one token at a time, so the order never inverts.
-            heading_h1: Preference::Specific(font::XXL),
-            heading_h2: Preference::Specific(font::XL),
-            heading_h3: Preference::Specific(font::LG),
-            heading_h4: Preference::Specific(font::MD),
-            heading_h5: Preference::Specific(font::SM),
-            heading_h6: Preference::Specific(font::SM),
-            paragraph_size: Preference::Specific(font::SM),
-            code_font_size: Preference::Specific(font::SM),
-            table_font_size: Preference::Specific(font::SM),
+            heading_h1: Preference::Specific(font::XXXXL),
+            heading_h2: Preference::Specific(font::XXXL),
+            heading_h3: Preference::Specific(font::XXL),
+            heading_h4: Preference::Specific(font::XL),
+            heading_h5: Preference::Specific(font::LG),
+            heading_h6: Preference::Specific(font::MD),
+            paragraph_size: Preference::Specific(font::MD),
+            code_font_size: Preference::Specific(font::MD),
+            table_font_size: Preference::Specific(font::MD),
         },
     );
 

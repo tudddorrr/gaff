@@ -7,7 +7,6 @@ use crate::theme::{self, radius, space, stroke, use_palette};
 use crate::tree::{Child, Drag, Drop, Line, Press, Release, Row};
 use crate::ui::{take, write};
 
-pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const DRAG_STEP: f64 = 4.;
 // The share of a row at each end that means "before" or "after" rather than "inside".
 const EDGE: f64 = 0.25;

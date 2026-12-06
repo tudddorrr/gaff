@@ -8,7 +8,6 @@ mod editor;
 pub(crate) mod offline;
 pub(crate) mod sidebar;
 
-pub use crate::drag::DOUBLE_CLICK;
 pub use crate::screen::{Screen, Status};
 pub use crate::startup::{Start, start_from_env};
 pub use crate::tree::{Child, Drop, Line, Release, Row};

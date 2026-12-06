@@ -58,7 +58,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - Colour comes from `crate::theme`. A view names no colour: it calls `theme_background()`, `theme_color()`, `body()`, `caption()`, or a field of `use_palette()`.
 - Name a colour by its role, never by the widget or hue that first needed it. `PANEL` and `BG` is how one window ends up with two palettes.
 - A colour with no `ColorsSheet` slot joins the `Palette` group. A size, radius or duration is not a colour, so it lives in a `const` and not in the theme.
-- Every length is a multiple of 4, except strokes: a 1 px hairline and a 2 px marker.
+- Every length is a multiple of 4, except `space::XXS` at 2, and strokes: a 1 px hairline and a 2 px marker. Type keeps its own scale, xs 12 to 4xl 36, so a type size sits off that grid.
 - Every sentence the app shows comes from `text::text(Message::…)`. The brand and developer text are not sentences.
 - A refusal is a code, never a sentence. The server sends `{ error: { code, params } }` and the client words it.
 - `ui::tests::ui_names_no_raw_value` fails on a raw value outside `theme.rs` and on a literal outside `text.rs`. Fix the call site, not the test.

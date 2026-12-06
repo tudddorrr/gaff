@@ -37,7 +37,7 @@ fn source(screen: &Screen) -> Element {
     rect()
         .expanded()
         .theme_background()
-        .font_size(font::SM)
+        .font_size(font::MD)
         .child(
             Input::new(value)
                 .multiline(true)
