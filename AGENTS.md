@@ -88,7 +88,9 @@ pnpm -C server db:create --name <slug>
 pnpm -C server db:up
 
 sh scripts/dev.sh
-sh .agents/skills/demo/demo.sh [suite...]  # record flows
+sh .agents/skills/demo/demo.sh [suite] [flow]       # record flows, open the gallery
+sh .agents/skills/demo/record.sh [suite] [flow]     # record flows, print video paths
+sh .agents/skills/demo/shot.sh [suite] [flow]       # record flows, print PNG paths
 
 cargo test -p gaff
 cargo fmt --all

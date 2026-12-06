@@ -7,8 +7,8 @@ use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
 use support::{
-    Server, answers, begin, click, eventually, eventually_labels, point, runner, settle, shot,
-    shows, temp_dir,
+    Server, answers, begin, click, eventually, eventually_labels, point, runner, settle, shows,
+    temp_dir,
 };
 
 fn published(dir: &std::path::Path) -> (String, UserId) {
@@ -32,7 +32,6 @@ fn a_new_document_opens_its_name_for_typing() {
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually(&mut test, "the empty workspace", |screen| {
         screen.contains(text(Message::EmptyList).as_ref())
     });
@@ -42,11 +41,9 @@ fn a_new_document_opens_its_name_for_typing() {
         screen.contains("Untitled")
     });
     settle(&mut test);
-    shot(&mut test);
 
     test.write_text("Notes");
     test.press_key(Key::Named(NamedKey::Enter));
-    shot(&mut test);
 
     eventually_labels(&mut test, "the typed name in the tree", |labels| {
         labels.contains("Notes")
@@ -67,7 +64,6 @@ fn a_new_document_opens_its_name_for_typing() {
             .collect::<Vec<_>>(),
         ["Notes"]
     );
-    shot(&mut test);
 
     drop(server);
 }
@@ -90,7 +86,6 @@ fn double_clicking_a_row_renames_it_in_place() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually(&mut test, "the row in the tree", |screen| {
         screen.contains("Plan")
     });
@@ -98,7 +93,6 @@ fn double_clicking_a_row_renames_it_in_place() {
     let at = point(&mut test, "Plan").expect("the document row");
     test.click_cursor(at);
     test.click_cursor(at);
-    shot(&mut test);
 
     eventually(&mut test, "the row open for typing", |screen| {
         screen.contains("Plan")
@@ -106,7 +100,6 @@ fn double_clicking_a_row_renames_it_in_place() {
 
     test.write_text("Roadmap");
     test.press_key(Key::Named(NamedKey::Enter));
-    shot(&mut test);
 
     eventually_labels(&mut test, "the new name in the tree", |labels| {
         labels.contains("Roadmap") && !labels.contains("Plan")
@@ -126,7 +119,6 @@ fn double_clicking_a_row_renames_it_in_place() {
             .collect::<Vec<_>>(),
         ["Roadmap"]
     );
-    shot(&mut test);
 
     drop(server);
 }

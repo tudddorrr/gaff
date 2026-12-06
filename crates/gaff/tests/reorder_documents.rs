@@ -1,6 +1,5 @@
 mod support;
 
-use freya_testing::TestingRunner;
 use std::time::Duration;
 
 use gaff::discovery;
@@ -8,7 +7,7 @@ use gaff::http;
 use gaff::ids::{DocumentId, FolderId, UserId};
 use gaff::sync;
 use support::{
-    Band, Server, answers, begin, drag, eventually_labels, runner, shot, shows, temp_dir, until,
+    Band, Server, answers, begin, drag, eventually_labels, runner, shows, temp_dir, until,
 };
 
 // The stored order of one level, by title.
@@ -28,7 +27,7 @@ fn order(base: &str, parent: Option<&FolderId>) -> Vec<String> {
     rows.into_iter().map(|(_, title)| title).collect()
 }
 
-fn settled(test: &mut TestingRunner, base: &str, parent: Option<&FolderId>, want: &[&str]) {
+fn settled(test: &mut support::Window, base: &str, parent: Option<&FolderId>, want: &[&str]) {
     let want: Vec<String> = want.iter().map(|title| title.to_string()).collect();
 
     until(test, &format!("the order {want:?}"), || {
@@ -68,7 +67,6 @@ fn dragging_a_document_above_another_reorders_the_tree() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "both documents", |labels| {
         labels.contains("Alpha") && labels.contains("Beta")
     });
@@ -79,7 +77,6 @@ fn dragging_a_document_above_another_reorders_the_tree() {
     test.press_cursor(start);
     test.move_cursor((landing.0, landing.1 - 9.));
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor((landing.0, landing.1 - 9.));
 
     let listed = eventually_labels(&mut test, "the new order", |labels| {
@@ -117,7 +114,6 @@ fn dragging_a_document_above_another_reorders_the_tree() {
 
     // The list route answers by title, so the order lives in the positions.
     assert!(at(&second) < at(&first));
-    shot(&mut test);
 
     drop(server);
 }
@@ -145,7 +141,6 @@ fn dragging_below_the_last_row_puts_a_document_at_the_end() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "both documents", |labels| {
         labels.contains("Alpha") && labels.contains("Beta")
     });
@@ -156,7 +151,6 @@ fn dragging_below_the_last_row_puts_a_document_at_the_end() {
     test.press_cursor(start);
     test.move_cursor((tail.0, tail.1 + 20.));
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor((tail.0, tail.1 + 20.));
 
     until(&mut test, "the stored order", || {
@@ -172,7 +166,6 @@ fn dragging_below_the_last_row_puts_a_document_at_the_end() {
 
         (at(&first)? > at(&second)?).then_some(())
     });
-    shot(&mut test);
 
     drop(server);
 }
@@ -200,7 +193,6 @@ fn dragging_a_document_onto_a_folder_puts_it_inside() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the tree", |labels| {
         labels.contains("Work") && labels.contains("Plan")
     });
@@ -211,7 +203,6 @@ fn dragging_a_document_onto_a_folder_puts_it_inside() {
     test.press_cursor(start);
     test.move_cursor(landing);
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor(landing);
 
     until(&mut test, "the document inside the folder", || {
@@ -231,7 +222,6 @@ fn dragging_a_document_onto_a_folder_puts_it_inside() {
         !labels.contains("Plan")
     });
     assert!(labels.contains("Work"), "{labels}");
-    shot(&mut test);
 
     drop(server);
 }
@@ -254,14 +244,12 @@ fn a_press_that_does_not_travel_opens_the_document() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the row", |labels| labels.contains("Alpha"));
 
     let at = support::point(&mut test, "Alpha").expect("the row");
     test.press_cursor(at);
     test.move_cursor(at);
     test.release_cursor(at);
-    shot(&mut test);
 
     // The pane holds the document, and its file is the one row in the tree.
     let labels = eventually_labels(&mut test, "no rename, no move", |labels| {
@@ -295,7 +283,6 @@ fn a_row_dropped_on_itself_changes_nothing() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "both rows", |labels| {
         labels.contains("Alpha") && labels.contains("Beta")
     });
@@ -304,7 +291,6 @@ fn a_row_dropped_on_itself_changes_nothing() {
     test.press_cursor(start);
     test.move_cursor((start.0, start.1 + 4.));
     test.release_cursor((start.0, start.1 + 4.));
-    shot(&mut test);
 
     settled(&mut test, &base, None, &["Alpha", "Beta"]);
 
@@ -334,13 +320,11 @@ fn a_document_dropped_on_a_closed_folder_lands_inside_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the tree", |labels| {
         labels.contains("Work") && labels.contains("Plan")
     });
 
     drag(&mut test, "Plan", "Work", Band::Middle);
-    shot(&mut test);
 
     until(&mut test, "the document inside the closed folder", || {
         (order(&base, Some(&work)) == ["Plan"]).then_some(())
@@ -381,14 +365,12 @@ fn dropping_above_a_folder_lifts_a_document_to_the_root() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
 
     support::click(&mut test, "Work");
     eventually_labels(&mut test, "the child", |labels| labels.contains("Plan"));
 
     drag(&mut test, "Plan", "gaff", Band::Middle);
-    shot(&mut test);
 
     settled(&mut test, &base, None, &["Plan"]);
     assert!(order(&base, Some(&work)).is_empty());
@@ -416,11 +398,9 @@ fn the_last_row_drags_to_the_top() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "three rows", |labels| labels.contains("Gamma"));
 
     drag(&mut test, "Gamma", "Alpha", Band::Top);
-    shot(&mut test);
 
     settled(&mut test, &base, None, &["Gamma", "Alpha", "Beta"]);
 
@@ -448,7 +428,6 @@ fn a_drag_out_of_the_tree_changes_nothing() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "both rows", |labels| {
         labels.contains("Alpha") && labels.contains("Beta")
     });
@@ -457,7 +436,6 @@ fn a_drag_out_of_the_tree_changes_nothing() {
     test.press_cursor(start);
     test.move_cursor((700., 400.));
     test.release_cursor((700., 400.));
-    shot(&mut test);
 
     settled(&mut test, &base, None, &["Alpha", "Beta"]);
 
@@ -484,7 +462,6 @@ fn two_drags_in_a_row_both_land() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "three rows", |labels| labels.contains("Gamma"));
 
     drag(&mut test, "Beta", "Alpha", Band::Top);
@@ -495,7 +472,6 @@ fn two_drags_in_a_row_both_land() {
     support::settle(&mut test);
 
     drag(&mut test, "Gamma", "Beta", Band::Top);
-    shot(&mut test);
 
     settled(&mut test, &base, None, &["Gamma", "Beta", "Alpha"]);
 
@@ -526,14 +502,12 @@ fn a_folder_takes_a_place_among_folders() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "both folders", |labels| {
         labels.contains("First") && labels.contains("Second")
     });
 
     // The second folder takes the top, and the document stays below both folders.
     drag(&mut test, "Second", "First", Band::Top);
-    shot(&mut test);
 
     until(&mut test, "the folder order", || {
         let folders = sync::runtime()
@@ -556,7 +530,6 @@ fn a_folder_takes_a_place_among_folders() {
     });
 
     assert!(labels.find("Second") < labels.find("First"), "{labels}");
-    shot(&mut test);
 
     drop(server);
 }
@@ -591,7 +564,6 @@ fn a_folder_moves_into_another_folder() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "both folders", |labels| {
         labels.contains("Outer") && labels.contains("Inner")
     });
@@ -600,11 +572,9 @@ fn a_folder_moves_into_another_folder() {
     support::click(&mut test, "Outer");
     eventually_labels(&mut test, "the branch", |labels| labels.contains("Inside"));
     support::settle(&mut test);
-    shot(&mut test);
 
     // Let go over a document and the folder stays where it is.
     drag(&mut test, "Inner", "Note", Band::Middle);
-    shot(&mut test);
 
     let kept = sync::runtime()
         .block_on(async { http::folders::list(&base).await })
@@ -624,7 +594,6 @@ fn a_folder_moves_into_another_folder() {
     test.press_cursor(start);
     test.move_cursor(landing);
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor(landing);
 
     until(&mut test, "the folder inside Outer", || {
@@ -643,7 +612,6 @@ fn a_folder_moves_into_another_folder() {
     eventually_labels(&mut test, "the nested folder", |labels| {
         labels.contains("Inner")
     });
-    shot(&mut test);
 
     drop(server);
 }
@@ -673,7 +641,6 @@ fn resting_on_a_closed_folder_opens_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     let labels = eventually_labels(&mut test, "the tree", |labels| {
         labels.contains("Work") && labels.contains("Loose")
     });
@@ -687,7 +654,6 @@ fn resting_on_a_closed_folder_opens_it() {
     test.press_cursor(start);
     test.move_cursor(landing);
     support::settle(&mut test);
-    shot(&mut test);
 
     // Rest there long enough for the folder to open on its own.
     std::thread::sleep(Duration::from_millis(700));
@@ -697,10 +663,8 @@ fn resting_on_a_closed_folder_opens_it() {
     });
 
     assert!(labels.contains("Work"), "{labels}");
-    shot(&mut test);
 
     test.release_cursor(landing);
-    shot(&mut test);
 
     drop(server);
 }
@@ -731,7 +695,6 @@ fn a_document_moves_to_the_first_place_in_its_folder() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
 
     support::click(&mut test, "Work");
@@ -746,13 +709,11 @@ fn a_document_moves_to_the_first_place_in_its_folder() {
     test.press_cursor(start);
     test.move_cursor((landing.0, landing.1 + 14.));
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor((landing.0, landing.1 + 14.));
 
     until(&mut test, "the first place", || {
         (order(&base, Some(&work)) == ["Beta", "Alpha"]).then_some(())
     });
-    shot(&mut test);
 
     drop(server);
 }
@@ -780,7 +741,6 @@ fn a_document_never_lands_above_a_folder() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the tree", |labels| {
         labels.contains("Work") && labels.contains("Note")
     });
@@ -792,7 +752,6 @@ fn a_document_never_lands_above_a_folder() {
     test.press_cursor(start);
     test.move_cursor((landing.0, landing.1 - 14.));
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor((landing.0, landing.1 - 14.));
 
     until(&mut test, "the document inside the folder", || {
@@ -809,7 +768,6 @@ fn a_document_never_lands_above_a_folder() {
 
     // Nothing sits at the root, so no document was placed above the folder.
     assert!(order(&base, None).is_empty());
-    shot(&mut test);
 
     drop(server);
 }
@@ -846,7 +804,6 @@ fn a_document_aimed_at_a_nested_folder_goes_inside_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
 
     support::click(&mut test, "Work");
@@ -861,7 +818,6 @@ fn a_document_aimed_at_a_nested_folder_goes_inside_it() {
     test.press_cursor(start);
     test.move_cursor((landing.0, landing.1 - 14.));
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor((landing.0, landing.1 - 14.));
 
     until(&mut test, "the document inside the child folder", || {
@@ -878,7 +834,6 @@ fn a_document_aimed_at_a_nested_folder_goes_inside_it() {
 
     // Nothing moved to the parent level, so no line was offered above the child folder.
     assert!(order(&base, Some(&work)).is_empty());
-    shot(&mut test);
 
     drop(server);
 }
@@ -909,7 +864,6 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
 
     support::click(&mut test, "Work");
@@ -924,7 +878,6 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
     test.press_cursor(two);
     test.move_cursor((one.0, one.1 - 12.));
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor((one.0, one.1 - 12.));
 
     until(&mut test, "the second document first", || {
@@ -936,7 +889,6 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
     });
 
     assert!(labels.find("Two") < labels.find("One"), "{labels}");
-    shot(&mut test);
 
     // Down: it goes back under the other one.
     // A row that just landed is still sliding; a person waits for it before aiming again.
@@ -949,7 +901,6 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
     test.press_cursor(two);
     test.move_cursor((one.0, one.1 + 12.));
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor((one.0, one.1 + 12.));
 
     until(&mut test, "the second document last", || {
@@ -961,7 +912,6 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
     });
 
     assert!(labels.find("One") < labels.find("Two"), "{labels}");
-    shot(&mut test);
 
     drop(server);
 }
@@ -999,7 +949,6 @@ fn a_child_folder_does_not_block_the_first_place() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
 
     support::click(&mut test, "Work");
@@ -1013,13 +962,11 @@ fn a_child_folder_does_not_block_the_first_place() {
     test.press_cursor(start);
     test.move_cursor((landing.0, landing.1 - 12.));
     support::settle(&mut test);
-    shot(&mut test);
     test.release_cursor((landing.0, landing.1 - 12.));
 
     until(&mut test, "the last document first", || {
         (order(&base, Some(&work)) == ["Beta", "Alpha"]).then_some(())
     });
-    shot(&mut test);
 
     drop(server);
 }
