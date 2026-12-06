@@ -845,6 +845,23 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "position": {
+          "name": "position",
+          "type": "double",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "0",
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "double"
+        },
         "shared_at": {
           "name": "shared_at",
           "type": "datetime",
@@ -1387,7 +1404,7 @@
         },
         "position": {
           "name": "position",
-          "type": "integer",
+          "type": "double",
           "unsigned": false,
           "autoincrement": false,
           "primary": false,
@@ -1400,7 +1417,7 @@
           "comment": null,
           "collation": null,
           "enumItems": [],
-          "mappedType": "integer"
+          "mappedType": "double"
         }
       },
       "indexes": [

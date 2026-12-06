@@ -7,6 +7,7 @@ export const DocumentSchema = defineEntity({
   properties: {
     id: p.string().primary(),
     title: p.string(),
+    position: p.double(),
     folder: () => p.manyToOne(Folder).nullable(),
     ownerId: p.string(),
     createdAt: p.datetime(),

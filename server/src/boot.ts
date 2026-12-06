@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import { assertFreeServer, publish, unpublish } from './address.ts'
+import { localUser } from './db/local-user.ts'
 import { createOrm } from './db/orm.ts'
 import { PORT } from './env.ts'
 import { startHttp } from './http/app.ts'
@@ -21,14 +22,16 @@ export async function start() {
   const orm = await createOrm()
   await orm.migrator.up()
 
+  const owner = await localUser(orm.em)
   const sync = createSync(orm.em)
-  const http = await startHttp(PORT, sync.upgrade)
+  const http = await startHttp(PORT, sync.upgrade, { em: orm.em, owner })
   const url = `http://127.0.0.1:${bound(http.server).port}`
 
-  await publish(url)
+  await publish(url, owner)
 
   return {
     url,
+    owner,
     orm,
     async stop() {
       await unpublish()

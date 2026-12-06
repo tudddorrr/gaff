@@ -6,6 +6,8 @@ import { Document } from '../db/entities/Document.ts'
 import { DocumentUpdate } from '../db/entities/DocumentUpdate.ts'
 
 export const FLUSH_MS = 1000
+// A delete can land inside the flush window, and the room then has nowhere to write.
+const GONE_DOCUMENT = /FOREIGN KEY constraint failed/
 
 type Buffered = {
   updates: Uint8Array[]
@@ -93,6 +95,13 @@ export class UpdateLog {
       )
     } catch (error) {
       entry.updates.unshift(...updates)
+
+      if (error instanceof Error && GONE_DOCUMENT.test(error.message)) {
+        this.forget(document)
+
+        return
+      }
+
       throw error
     }
   }

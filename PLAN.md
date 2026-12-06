@@ -6,20 +6,9 @@ This is the work document for v1. When a step lands, delete it here: the code be
 
 ## Where it stands
 
-The tree boots a server and a placeholder window. Schema, migrations, discovery, revision grouping, and the container image exist. One port carries the HTTP API and a live Yjs log; [docs/sync.md](docs/sync.md) holds how.
+The tree boots a server and a window with a folder tree, a plain text pane and a rendered preview. A document is a row plus a room; HTTP creates the row. [docs/app.md](docs/app.md) holds how the window works, [docs/sync.md](docs/sync.md) how the room does.
 
-## 2. Local app
-
-- API: folders, documents, create, rename, move, delete.
-- Sidebar tree, document list, empty state.
-- Split pane: one plain text pane bound to the `Y.Text`, `MarkdownViewer` on the right, resizable.
-- Autosave through `document_update`; the client writes and reads through the API only.
-- An `editor` flow suite in `crates/gaff/tests/editor.rs` records the loop: type, see the preview, reopen, text intact.
-- Delete a document with its updates, comments, and agent rows.
-
-Done when: create a folder, write a document, quit, reopen, text is intact.
-
-## 3. Local agents
+## 2. Local agents
 
 - Chat panel per document, `Y.Array('chat')`, shared by everyone in the room.
 - One agent per user: name, instructions, model, base URL, key. Attributed messages.
@@ -32,9 +21,9 @@ Done when: create a folder, write a document, quit, reopen, text is intact.
 
 Done when: paste a Jira ticket into the chat, get a document, ask for citations, see them.
 
-## 4. Accounts and publish
+## 3. Accounts and publish
 
-Split the server by where it runs. Steps 1 to 3 build in the flat tree; do the move here, before accounts arrive, so it stays one change instead of a rewrite. One package, two entrypoints:
+Split the server by where it runs. Steps 1 and 2 build in the flat tree; do the move here, before accounts arrive, so it stays one change instead of a rewrite. One package, two entrypoints:
 
 ```
 server/src/
@@ -60,7 +49,7 @@ Entities all live in `db/` rather than inside a role, because the shared ORM wir
 
 Done when: two devices signed in as different people open the same document.
 
-## 5. Multiplayer and history
+## 4. Multiplayer and history
 
 - Presence and cursors over awareness.
 - Comments in SQLite, anchored to relative positions, with resolve.
@@ -69,7 +58,7 @@ Done when: two devices signed in as different people open the same document.
 
 Done when: two browsers edit and comment on one document, and the panel shows who changed what.
 
-## 6. Packaging
+## 5. Packaging
 
 - The local server: the app starts and stops it, so a first run needs no terminal and no configuration.
 - Single binary carrying that server, with migrations embedded.

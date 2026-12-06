@@ -9,3 +9,6 @@ data/
 .env
 .DS_Store
 .pi/handoffs
+
+# a worktree may symlink the build directory
+target
