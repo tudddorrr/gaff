@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::time::Instant;
 
 use freya::animation::*;
 use freya::icons;
@@ -9,14 +8,17 @@ use crate::http::{Document, Folder};
 use crate::ids::FolderId;
 use crate::text::{BRAND, Message, text};
 use crate::theme::{self, font, radius, space, stroke, use_palette};
-use crate::ui::{self, Child, DOUBLE_CLICK, Drop, Line, Release, Row, Screen, write};
+use crate::ui::{self, Child, Drop, Line, Release, Row, Screen, write};
 
 const SIDEBAR_WIDTH: f32 = 240.;
 const HEADER_HEIGHT: f32 = 32.;
 const LIST_FOOT: f32 = space::SM;
 const DIALOG_WIDTH: f32 = 320.;
 const CARET_BOX: f32 = space::LG;
-const CARET_GLYPH: f32 = font::XS;
+const CARET_GLYPH: f32 = space::LG;
+const MARK_BOX: f32 = space::LG;
+const MARK_GLYPH: f32 = font::SM;
+const MARK_GAP: f32 = CARET_GAP + space::XXS;
 const CARET_GAP: f32 = space::XS;
 // The chevron's own left whitespace, so text to its left still lands on the mark's ink.
 const CARET_INK: f32 = space::XS;
@@ -28,12 +30,9 @@ const INDENT: f32 = space::MD;
 // The room past the last row is two rows deep, so a carry to the foot of the list is easy to land.
 const TAIL_ROWS: f32 = 2.;
 
-type LastPress = State<Option<(String, Instant)>>;
-
 pub fn sidebar(screen: &Screen) -> Element {
     let screen = screen.clone();
     let palette = use_palette();
-    let last: LastPress = use_state(|| None);
     let mut listed = Vec::new();
     let slide = use_animation_with_dependencies(&screen.shift.read().clone(), |conf, shift| {
         conf.on_change(OnChange::Rerun);
@@ -60,11 +59,44 @@ pub fn sidebar(screen: &Screen) -> Element {
         .as_ref()
         .and_then(|drag| drag.drop.as_ref())
         .and_then(|drop| screen.line_of(drop));
+
+    // A row open for typing owns the keyboard. Once the keyboard moves on, the row goes back.
+    let field = use_a11y();
+    let focus = use_focus(field);
+    // The row that has held the keyboard. A field starts a frame behind its own focus.
+    let mut held: State<Option<Row>> = use_state(|| None);
+
+    use_side_effect({
+        let screen = screen.clone();
+
+        move || {
+            let Some(row) = screen.renaming.read().clone() else {
+                if held.read().is_some() {
+                    held.set(None);
+                }
+
+                return;
+            };
+
+            if focus().is_focused() {
+                if held.read().as_ref() != Some(&row) {
+                    held.set(Some(row));
+                }
+
+                return;
+            }
+
+            if held.read().as_ref() == Some(&row) {
+                screen.cancel_rename();
+            }
+        }
+    });
+
     let mut tree = Tree {
         screen: &screen,
         branch: screen.branch_rows(),
         line: line.clone(),
-        last,
+        field,
         shift,
         walk: Walk {
             index: 0,
@@ -206,6 +238,30 @@ fn icon(name: &'static str, bytes: Bytes, size: f32) -> impl IntoElement {
         .color(use_palette().muted)
         .width(Size::px(size))
         .height(Size::px(size))
+}
+
+// A row names its kind by shape, so a folder and a document read apart at a glance.
+fn mark(name: &'static str, bytes: Bytes) -> Element {
+    rect()
+        .width(Size::px(MARK_BOX))
+        .height(Size::px(MARK_BOX))
+        .margin((0., MARK_GAP, 0., 0.))
+        .center()
+        .child(icon(name, bytes, MARK_GLYPH))
+        .into_element()
+}
+
+// A folder that holds what is in sight shows an open mark, so the shape agrees with the chevron.
+fn folder_mark(open: bool) -> Element {
+    if open {
+        return mark("folder-open", icons::lucide::folder_open());
+    }
+
+    mark("folder", icons::lucide::folder())
+}
+
+fn document_mark() -> Element {
+    mark("file-text", icons::lucide::file_text())
 }
 
 // A failure sits above the tree, says what it was, and offers the same request again.
@@ -373,20 +429,20 @@ impl Walk {
 /// What the walk carries down the tree: the screen, the press state, and where the pointer is.
 /// What every row needs from the walk: the press state, the slide, the guides and the drop branch.
 struct RowCtx<'a> {
-    last: LastPress,
     shift: &'a Option<(Row, f32)>,
     guides: &'a [bool],
     branch: &'a [Row],
+    field: AccessibilityId,
 }
 
 struct Tree<'a> {
     screen: &'a Screen,
     branch: Vec<Row>,
     line: Option<Line>,
-    last: LastPress,
     shift: Option<(Row, f32)>,
     walk: Walk,
     tail: Option<Row>,
+    field: AccessibilityId,
 }
 
 fn rows(tree: &mut Tree, parent: Option<&FolderId>, depth: usize, out: &mut Vec<Element>) {
@@ -394,10 +450,10 @@ fn rows(tree: &mut Tree, parent: Option<&FolderId>, depth: usize, out: &mut Vec<
         let row = child.row();
         let guides = tree.walk.guides(depth);
         let ctx = RowCtx {
-            last: tree.last,
             shift: &tree.shift,
             guides: &guides,
             branch: &tree.branch,
+            field: tree.field,
         };
 
         tree.walk.index += 1;
@@ -475,10 +531,10 @@ fn path_of(screen: &Screen, wanted: &Row) -> (Option<usize>, Vec<Row>) {
 
 fn folder_row(screen: &Screen, folder: &Folder, depth: usize, open: bool, ctx: &RowCtx) -> Element {
     let RowCtx {
-        last,
         shift,
         guides,
         branch,
+        field,
     } = ctx;
     let screen = screen.clone();
     let row = Row::Folder(folder.id.clone());
@@ -486,7 +542,7 @@ fn folder_row(screen: &Screen, folder: &Folder, depth: usize, open: bool, ctx: &
     let renaming = screen.renaming.read().as_ref() == Some(&row);
     let menu = row_menu(&screen, &row, &folder.name);
     let name = folder.name.clone();
-    let row_content = content(&screen, renaming, shown, &name, true);
+    let row_content = content(&screen, *field, renaming, shown, &name);
 
     let left = gutters(depth, guides);
 
@@ -497,7 +553,7 @@ fn folder_row(screen: &Screen, folder: &Folder, depth: usize, open: bool, ctx: &
         .cross_align(Alignment::Center)
         .children(
             left.into_iter()
-                .chain([caret(open), row_content])
+                .chain([caret(open), folder_mark(open), row_content])
                 .collect::<Vec<_>>(),
         )
         .into_element();
@@ -511,23 +567,23 @@ fn folder_row(screen: &Screen, folder: &Folder, depth: usize, open: bool, ctx: &
         .on_pointer_leave(hover_out(&screen, &row))
         .on_pointer_down(pointer_down(&screen, &row, menu))
         .on_pointer_move(moved(&screen, &row, true))
-        .on_mouse_up(mouse_up(&screen, row.clone(), *last))
+        .on_mouse_up(mouse_up(&screen, row.clone()))
         .into_element()
 }
 
 fn document_row(screen: &Screen, document: &Document, depth: usize, ctx: &RowCtx) -> Element {
     let RowCtx {
-        last,
         shift,
         guides,
         branch,
+        field,
     } = ctx;
     let screen = screen.clone();
     let row = Row::Document(document.id.clone());
     let renaming = screen.renaming.read().as_ref() == Some(&row);
     let menu = row_menu(&screen, &row, &document.title);
     let title = document.title.clone();
-    let row_content = content(&screen, renaming, title.clone(), &title, false);
+    let row_content = content(&screen, *field, renaming, title.clone(), &title);
 
     let left = gutters(depth, guides);
 
@@ -542,6 +598,7 @@ fn document_row(screen: &Screen, document: &Document, depth: usize, ctx: &RowCtx
                     rect()
                         .width(Size::px(under_name(depth) - depth as f32 * INDENT))
                         .into_element(),
+                    document_mark(),
                     row_content,
                 ])
                 .collect::<Vec<_>>(),
@@ -557,7 +614,7 @@ fn document_row(screen: &Screen, document: &Document, depth: usize, ctx: &RowCtx
         .on_pointer_leave(hover_out(&screen, &row))
         .on_pointer_down(pointer_down(&screen, &row, menu))
         .on_pointer_move(moved(&screen, &row, false))
-        .on_mouse_up(mouse_up(&screen, row.clone(), *last))
+        .on_mouse_up(mouse_up(&screen, row.clone()))
         .into_element()
 }
 
@@ -688,11 +745,9 @@ fn space_of(width: f32) -> Element {
 }
 
 // A document sits under the name of the folder that holds it, past the room its chevron takes.
+// A root document takes the same room, so the two kinds share a mark column.
 fn under_name(depth: usize) -> f32 {
-    match depth {
-        0 => CARET_INK,
-        _ => (depth - 1) as f32 * INDENT + CARET_BOX + CARET_GAP,
-    }
+    depth.saturating_sub(1) as f32 * INDENT + CARET_BOX + CARET_GAP
 }
 
 fn row_shell(screen: &Screen, row: &Row, body: Element, slides: bool, branch: &[Row]) -> Rect {
@@ -707,6 +762,7 @@ fn row_shell(screen: &Screen, row: &Row, body: Element, slides: bool, branch: &[
     rect()
         .width(Size::fill())
         .height(Size::px(theme::ROW_HEIGHT))
+        .padding((0., 0., 0., space::XXS))
         .corner_radius(corners(row, branch))
         .background(background)
         .child(body)
@@ -714,7 +770,7 @@ fn row_shell(screen: &Screen, row: &Row, body: Element, slides: bool, branch: &[
 
 // The drop line takes a row of its own, so no guide can paint over it, and starts at its level.
 fn drop_line(depth: usize) -> Element {
-    let indent = depth as f32 * INDENT + CARET_INK;
+    let indent = depth as f32 * INDENT + CARET_INK + space::XXS;
     let marker = use_palette().marker;
 
     rect()
@@ -737,16 +793,17 @@ fn drop_line(depth: usize) -> Element {
         .into_element()
 }
 
-fn content(screen: &Screen, renaming: bool, shown: String, hint: &str, bold: bool) -> Element {
+fn content(
+    screen: &Screen,
+    field: AccessibilityId,
+    renaming: bool,
+    shown: String,
+    hint: &str,
+) -> Element {
     if !renaming {
         return label()
             .theme_color()
             .body()
-            .font_weight(if bold {
-                FontWeight::BOLD
-            } else {
-                FontWeight::NORMAL
-            })
             .max_lines(1)
             .text(shown)
             .into_element();
@@ -771,6 +828,7 @@ fn content(screen: &Screen, renaming: bool, shown: String, hint: &str, bold: boo
     };
 
     Input::new(value)
+        .a11y_id(field)
         .auto_focus(true)
         .width(Size::fill())
         .height(Size::px(NAME_HEIGHT))
@@ -790,7 +848,7 @@ fn caret(open: bool) -> Element {
 
     rect()
         .width(Size::px(CARET_BOX))
-        .height(Size::px(CARET_BOX))
+        .height(Size::px(theme::ROW_HEIGHT))
         .margin((0., CARET_GAP, 0., 0.))
         .center()
         .child(icon(name, glyph, CARET_GLYPH))
@@ -878,23 +936,19 @@ fn pointer_down(
 }
 
 // A release either ends a carry or counts as a click, never both.
-fn mouse_up(
-    screen: &Screen,
-    row: Row,
-    last: LastPress,
-) -> impl FnMut(Event<MouseEventData>) + 'static {
+fn mouse_up(screen: &Screen, row: Row) -> impl FnMut(Event<MouseEventData>) + 'static {
     let screen = screen.clone();
 
     move |_| {
         let outcome = screen.release(Some(&row));
 
         if outcome == Release::Click {
-            click(&screen, &row, last);
+            click(&screen, &row);
         }
     }
 }
 
-fn click(screen: &Screen, row: &Row, mut last: LastPress) {
+fn click(screen: &Screen, row: &Row) {
     // A name is saved when the person moves on, not only on Enter.
     if screen
         .renaming
@@ -903,21 +957,6 @@ fn click(screen: &Screen, row: &Row, mut last: LastPress) {
         .is_some_and(|renaming| renaming != row)
     {
         screen.commit_rename();
-    }
-
-    let key = row.key();
-    let now = Instant::now();
-    let again = last
-        .read()
-        .as_ref()
-        .is_some_and(|(seen, at)| *seen == key && now.duration_since(*at) < DOUBLE_CLICK);
-
-    last.set(Some((key, now)));
-
-    if again {
-        screen.start_rename(row);
-
-        return;
     }
 
     screen.select(row);

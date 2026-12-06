@@ -7,8 +7,8 @@ use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
 use support::{
-    Server, answers, begin, click, eventually, eventually_labels, point, runner, settle, shows,
-    temp_dir,
+    Server, answers, begin, click, eventually, eventually_labels, point, right_click, runner,
+    settle, shows, temp_dir,
 };
 
 fn published(dir: &std::path::Path) -> (String, UserId) {
@@ -69,8 +69,8 @@ fn a_new_document_opens_its_name_for_typing() {
 }
 
 #[test]
-fn double_clicking_a_row_renames_it_in_place() {
-    shows("Two clicks on a row open its name, and Enter keeps the new one.");
+fn a_row_renames_from_its_menu() {
+    shows("The menu opens the name of a row, and Enter keeps the new one.");
 
     let dir = temp_dir("naming-rename");
     let server = Server::spawn(&dir);
@@ -90,9 +90,9 @@ fn double_clicking_a_row_renames_it_in_place() {
         screen.contains("Plan")
     });
 
-    let at = point(&mut test, "Plan").expect("the document row");
-    test.click_cursor(at);
-    test.click_cursor(at);
+    right_click(&mut test, "Plan");
+    click(&mut test, text(Message::Rename).as_ref());
+    settle(&mut test);
 
     eventually(&mut test, "the row open for typing", |screen| {
         screen.contains("Plan")
@@ -118,6 +118,122 @@ fn double_clicking_a_row_renames_it_in_place() {
             .map(|one| one.title.clone())
             .collect::<Vec<_>>(),
         ["Roadmap"]
+    );
+
+    drop(server);
+}
+
+#[test]
+fn a_name_that_loses_the_keyboard_keeps_the_old_one() {
+    shows("A folder open for typing goes back to its name when the page takes the keyboard.");
+
+    let dir = temp_dir("naming-blur");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::folders::create(&base, "Work", None)
+            .await
+            .expect("a new folder");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the folder in the tree", |screen| {
+        screen.contains("Work")
+    });
+
+    let at = point(&mut test, "Work").expect("the folder row");
+    test.click_cursor(at);
+    test.click_cursor(at);
+    settle(&mut test);
+
+    test.write_text("Build");
+    settle(&mut test);
+
+    // A press in the page moves the keyboard out of the row.
+    test.click_cursor((400., 300.));
+    settle(&mut test);
+
+    eventually_labels(&mut test, "the name the row came with", |labels| {
+        labels.contains("Work") && !labels.contains("Build")
+    });
+
+    let listed = sync::runtime()
+        .block_on(async { http::folders::list(&base).await })
+        .expect("the folder list");
+    assert_eq!(
+        listed
+            .iter()
+            .map(|one| one.name.clone())
+            .collect::<Vec<_>>(),
+        ["Work"]
+    );
+
+    drop(server);
+}
+
+#[test]
+fn a_folder_named_from_its_menu_keeps_what_it_holds() {
+    shows("A folder takes a new name from its menu, and what it holds stays in sight.");
+
+    let dir = temp_dir("naming-folder");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+
+    sync::runtime().block_on(async {
+        let folder = http::folders::create(&base, "Work", None)
+            .await
+            .expect("a new folder");
+
+        http::documents::create(&base, "Plan", Some(&folder.id))
+            .await
+            .expect("a document inside it");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the folder in the tree", |screen| {
+        screen.contains("Work")
+    });
+
+    // The mark is the control that opens a folder, and it answers at once.
+    click(&mut test, "Work");
+    eventually(&mut test, "the document inside it", |screen| {
+        screen.contains("Plan")
+    });
+
+    right_click(&mut test, "Work");
+    click(&mut test, text(Message::Rename).as_ref());
+    settle(&mut test);
+
+    // The name is open for typing and the folder still shows what it holds.
+    eventually_labels(&mut test, "the folder open for typing", |labels| {
+        labels.contains("Plan") && !labels.contains("Work")
+    });
+
+    test.write_text("Build");
+    test.press_key(Key::Named(NamedKey::Enter));
+    settle(&mut test);
+
+    eventually_labels(&mut test, "the folder and what it holds", |labels| {
+        labels.contains("Build") && labels.contains("Plan")
+    });
+
+    let listed = sync::runtime()
+        .block_on(async { http::folders::list(&base).await })
+        .expect("the folder list");
+    assert_eq!(
+        listed
+            .iter()
+            .map(|one| one.name.clone())
+            .collect::<Vec<_>>(),
+        ["Build"]
     );
 
     drop(server);

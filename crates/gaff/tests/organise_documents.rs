@@ -1,8 +1,5 @@
 mod support;
 
-use std::thread::sleep;
-use std::time::Duration;
-
 use freya::prelude::{CursorIcon, Key, NamedKey};
 use gaff::discovery;
 use gaff::http;
@@ -56,7 +53,7 @@ fn a_document_in_a_folder_sits_under_it() {
     // A closed folder shows the folder and nothing under it.
     assert!(!labels.contains("Plan"), "{labels}");
 
-    click(&mut test, "Work");
+    support::click(&mut test, "Work");
     eventually_labels(&mut test, "the document under the open folder", |labels| {
         labels.contains("Plan")
     });
@@ -67,16 +64,13 @@ fn a_document_in_a_folder_sits_under_it() {
 
     assert_eq!(folder_x, document_x, "{folder_x} != {document_x}");
 
-    // A second press inside 400 ms would read as a double click and open the name instead.
-    sleep(Duration::from_millis(500));
-    click(&mut test, "Work");
+    support::click(&mut test, "Work");
     let labels = eventually_labels(&mut test, "the folder folded again", |labels| {
         !labels.contains("Plan")
     });
     assert!(labels.contains("Work"), "{labels}");
 
     // The delete dialog names what the folder holds, and Escape calls it off.
-    sleep(Duration::from_millis(500));
     right_click(&mut test, "Work");
     click(&mut test, text(Message::Delete).as_ref());
     support::eventually(&mut test, "the count in the dialog", |screen| {
@@ -215,11 +209,11 @@ fn hovering_a_row_shows_where_it_sits() {
 
     eventually_labels(&mut test, "the tree", |labels| labels.contains("Work"));
 
-    click(&mut test, "Work");
+    support::click(&mut test, "Work");
     eventually_labels(&mut test, "the child folder", |labels| {
         labels.contains("Inner")
     });
-    click(&mut test, "Inner");
+    support::click(&mut test, "Inner");
     eventually_labels(&mut test, "the deep document", |labels| {
         labels.contains("Deep")
     });
