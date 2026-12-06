@@ -7,7 +7,7 @@ export const FolderSchema = defineEntity({
     id: p.string().primary(),
     parent: () => p.manyToOne(Folder).nullable(),
     name: p.string(),
-    position: p.integer(),
+    position: p.double(),
     ownerId: p.string(),
     createdAt: p.datetime(),
   },

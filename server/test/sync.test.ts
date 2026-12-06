@@ -58,6 +58,7 @@ async function seed() {
   await app.orm.em.fork().insert(Document, {
     id,
     title: 'Sync spike',
+    position: 1,
     ownerId: newId<'User'>(),
     createdAt: now,
     updatedAt: now,

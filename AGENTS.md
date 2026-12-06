@@ -54,9 +54,23 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - One file per entity. Migrations come from `db:create --name <slug>`, are append-only, and are never edited after landing. The committed `.snapshot-*.json` is the diff base.
 - Table names come from the naming strategy, so `ExternalResource` is `external_resource`. Set `tableName` only when a shipped migration fixed the name.
 - Layers talk only to their neighbour. A route never reaches into a driver, a driver never renders.
+- Colour comes from `crate::theme`. A view names no colour: it calls `theme_background()`, `theme_color()`, `body()`, `caption()`, or a field of `use_palette()`.
+- Name a colour by its role, never by the widget or hue that first needed it. `PANEL` and `BG` is how one window ends up with two palettes.
+- A colour with no `ColorsSheet` slot joins the `Palette` group. A size, radius or duration is not a colour, so it lives in a `const` and not in the theme.
+- Every length is a multiple of 4, except strokes: a 1 px hairline and a 2 px marker.
+- Every sentence the app shows comes from `text::text(Message::…)`. The brand and developer text are not sentences.
+- A refusal is a code, never a sentence. The server sends `{ error: { code, params } }` and the client words it.
+- `ui::tests::ui_names_no_raw_value` fails on a raw value outside `theme.rs` and on a literal outside `text.rs`. Fix the call site, not the test.
 - Comments only for a gotcha, a required order, or a fact that lives in another file.
 - User-facing text states what is true. Developer instructions appear only in debug builds.
 - Commit subject only, lowercase, imperative, 72 characters maximum.
+
+## Widgets
+
+- A shared widget earns its place when it removes a decision from the call site, not when it shortens a name. `rect()`, `label()`, `paragraph()` and `SvgViewer` are the atoms.
+- A hook may not sit behind a condition. `app` renders the sidebar only when `base.is_some()`.
+- `Screen` is not `PartialEq`, because it holds a `JoinHandle` and an `Arc<Replica>`. A `Component` that holds one writes `PartialEq` by hand and leaves its handlers out.
+- Only a `Screen` method speaks to `http`.
 
 ## Commands
 
@@ -98,18 +112,23 @@ Then boot the server on a temp `GAFF_DATA_DIR` and confirm `server.url` and `/he
 ## Where things live
 
 ```
-crates/gaff/            desktop client: discovery, ids, ui
-crates/gaff/tests/      flow suites: one file per product area, end-to-end
-scripts/                setup and dev
-.agents/skills/demo/    flow recorder and gallery
-server/src/env.ts       ports, host, data dir
-server/src/address.ts   publishes and checks server.url
-server/src/db/          ORM config, entities, naming strategy, migrations runner
-server/src/history/     revision grouping
-server/src/http/        Fastify
-server/src/sync/        Hocuspocus
-server/migrations/      generated, append-only
-server/test/            node:test, logic only
-docker/                 Dockerfile, example compose, Caddyfile
-scripts/                setup and dev orchestration
+crates/gaff/src/theme.rs       tokens, gaff_theme(), use_palette()
+crates/gaff/src/text.rs        the words the client shows
+crates/gaff/src/screen.rs      Screen state and the requests that change it
+crates/gaff/src/tree.rs        Row, Child, Drop, and the tree algebra
+crates/gaff/src/drag.rs        press, carry, settle, release
+crates/gaff/src/ui/            app root, sidebar, editor, offline
+crates/gaff/tests/             flow suites: one file per product area, end-to-end
+.agents/skills/demo/           flow recorder and gallery
+server/src/env.ts              ports, host, data dir
+server/src/address.ts          publishes and checks server.url
+server/src/db/                 ORM config, entities, naming strategy, migrations runner
+server/src/history/            revision grouping
+server/src/http/               Fastify
+server/src/http/refusals.ts    codes and the server's English, for logs
+server/src/sync/               Hocuspocus
+server/migrations/             generated, append-only
+server/test/                   node:test, logic only
+docker/                        Dockerfile, example compose, Caddyfile
+scripts/                       setup and dev orchestration
 ```

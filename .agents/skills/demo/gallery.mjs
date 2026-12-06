@@ -40,13 +40,17 @@ const page = `<!doctype html>
 <style>
   :root { color-scheme: dark }
   *, *::before, *::after { box-sizing: border-box }
-  body { margin: 0; padding: 40px 24px 32px; background: #18181b; color: #e4e4e7; font: 14px/1.5 -apple-system, system-ui, sans-serif }
-  main { width: min(1232px, calc(64vh * 16 / 9)); margin: 0 auto }
-  .suite { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #a1a1aa }
-  p.suite { margin: 0 0 10px }
+  html, body { height: 100% }
+  body { margin: 0; display: flex; background: #18181b; color: #e4e4e7; font: 14px/1.5 -apple-system, system-ui, sans-serif }
+  aside { flex: 0 0 440px; border-right: 1px solid #27272a; padding: 28px 16px 28px 24px; overflow-y: auto }
+  .repo { font-size: 15px; font-weight: 600; margin: 0 0 20px; color: inherit }
+  main { flex: 1; min-width: 0; overflow-y: auto; display: flex; justify-content: center; padding: 28px 32px 36px }
+  .stage { width: min(100%, calc(62vh * 16 / 9)) }
+  .suite { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #a1a1aa; margin: 18px 0 4px }
+  .suite:first-child { margin-top: 0 }
   h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px }
   p { margin: 0; color: #a1a1aa }
-  video { display: block; width: 100%; height: auto; background: #000; border: 1px solid #3f3f46; border-radius: 6px; margin: 22px 0 32px }
+  video { display: block; width: 100%; height: auto; background: #000; border: 1px solid #3f3f46; border-radius: 6px; margin: 18px 0 16px }
   nav { display: flex; align-items: center; gap: 8px }
   button { background: #27272a; color: inherit; border: 1px solid #3f3f46; border-radius: 5px; padding: 6px 10px; font: inherit; cursor: pointer }
   #prev, #next { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1 }
@@ -54,30 +58,31 @@ const page = `<!doctype html>
   button.on { background: #fafafa; color: #18181b; border-color: transparent }
   .count { color: #a1a1aa; min-width: 56px; text-align: center }
   .spacer { flex: 1 }
-  ul { list-style: none; padding: 0; margin: 16px 0 0 }
-  li.suite { margin-top: 14px; padding: 16px 0 6px; border-top: 1px solid #3f3f46 }
-  li.flow { padding: 4px 0; color: #a1a1aa; cursor: pointer }
-  li.flow:hover { color: #e4e4e7 }
-  li.flow.on { color: #fafafa }
-  li.flow span { display: inline-block; width: 20px; color: #a1a1aa; font-variant-numeric: tabular-nums }
-  li.flow.on span { color: inherit }
+  ul { list-style: none; padding: 0; margin: 0 }
+  li.flow { padding: 4px 8px; margin-left: -8px; border-radius: 5px; color: #a1a1aa; cursor: pointer }
+  li.flow:hover { color: #e4e4e7; background: #27272a }
+  li.flow.on { color: #fafafa; background: #27272a }
 </style>
-<main>
-  ${worktree ? `<p class="suite">${worktree}</p>` : ''}
-  <h1 id="title"></h1>
-  <p id="description"></p>
-  <video id="video" controls autoplay muted loop playsinline></video>
-  <nav>
-    <button id="prev" title="Previous (left arrow)">‹</button>
-    <span class="count" id="count"></span>
-    <button id="next" title="Next (right arrow)">›</button>
-    <span class="spacer"></span>
-    <button data-rate="0.25">0.25×</button>
-    <button data-rate="0.5">0.5×</button>
-    <button data-rate="0.75">0.75×</button>
-    <button data-rate="1" class="on">1×</button>
-  </nav>
+<aside>
+  <p class="repo">${worktree || repo}</p>
   <ul id="list"></ul>
+</aside>
+<main>
+  <div class="stage">
+    <h1 id="title"></h1>
+    <p id="description"></p>
+    <video id="video" controls autoplay muted loop playsinline></video>
+    <nav>
+      <button id="prev" title="Previous (left arrow)">‹</button>
+      <span class="count" id="count"></span>
+      <button id="next" title="Next (right arrow)">›</button>
+      <span class="spacer"></span>
+      <button data-rate="0.25">0.25×</button>
+      <button data-rate="0.5">0.5×</button>
+      <button data-rate="0.75">0.75×</button>
+      <button data-rate="1" class="on">1×</button>
+    </nav>
+  </div>
 </main>
 <script>
   const label = ${JSON.stringify(label)}
@@ -102,9 +107,7 @@ const page = `<!doctype html>
         const at = i++
         const item = document.createElement('li')
         item.className = 'flow' + (at === index ? ' on' : '')
-        const number = document.createElement('span')
-        number.textContent = String(at + 1)
-        item.append(number, flow.title)
+        item.textContent = (at + 1) + '. ' + flow.title
         item.onclick = () => {
           index = at
           render()
@@ -114,6 +117,7 @@ const page = `<!doctype html>
     }
 
     el('list').replaceChildren(...nodes)
+    nodes.find((node) => node.classList.contains('on'))?.scrollIntoView({ block: 'nearest' })
   }
 
   function render() {

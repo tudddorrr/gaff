@@ -11,6 +11,8 @@ A video of the flow beats a description of it. This skill runs one flow test, ke
 
 Run it after `/review` has come back and you have applied what you accept. Not before: a recording made while a screen still moves is thrown away by the next edit.
 
+To look at one frame while working, run the suite on its own with `GAFF_DEMO_DIR=/tmp/frames cargo test -p gaff --test <suite>` and read the PNGs. The gallery is for the end of the work, not for looking.
+
 After a follow-up, judge it yourself. Record again when the follow-up changes what a user sees or does. Skip it for a rename, a comment, a lint fix, or anything a reader could not notice.
 
 Do not run it at all when the change has nothing to watch. Say so in one line.
@@ -32,6 +34,7 @@ The page names the checkout it came from, `gaff` or `gaff (ticket-labels)`, in t
 ## Write a flow
 
 - One flow, one outcome a person can see: "the app finds the server", "the document keeps its text after a restart". Two flows in one suite means two videos.
+- Name the test after that outcome, in the words a person would use: `a_new_document_opens_its_name_for_typing`, not `create_doc_rename`. The file name becomes the gallery title, so the name is what a reader meets first.
 - Assert on `LabelElement` text, not on internal state. The test reads what a reader would see.
 - Call `shot()` after each visible step. It numbers frames per flow and does nothing unless the demo script set the directory.
 - Call `shows("…")` once per flow with one sentence on what to look for. The gallery shows it under the title. Write what the flow proves, not what it does.

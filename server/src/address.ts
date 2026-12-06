@@ -1,6 +1,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
+import type { UserId } from './db/ids.ts'
 import { DATA_DIR } from './env.ts'
 
 const FILE = join(DATA_DIR, 'server.url')
@@ -31,8 +32,8 @@ export async function assertFreeServer(): Promise<void> {
   }
 }
 
-export async function publish(http: string): Promise<void> {
-  await writeFile(FILE, `http ${http}\n`)
+export async function publish(http: string, user: UserId): Promise<void> {
+  await writeFile(FILE, `http ${http}\nuser ${user}\n`)
 }
 
 export function unpublish(): Promise<void> {

@@ -48,6 +48,20 @@ impl<K: Kind> fmt::Display for Id<K> {
     }
 }
 
+impl<'de, K: Kind> serde::Deserialize<'de> for Id<K> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+
+        raw.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+impl<K: Kind> serde::Serialize for Id<K> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.raw)
+    }
+}
+
 impl<K: Kind> FromStr for Id<K> {
     type Err = InvalidId;
 

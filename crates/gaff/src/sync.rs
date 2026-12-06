@@ -1,22 +1,44 @@
 use std::fmt;
+use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message as Frame;
 use yrs::encoding::read::{Cursor, Read};
 use yrs::encoding::write::Write;
 use yrs::sync::SyncMessage;
 use yrs::updates::decoder::{Decode, DecoderV1};
 use yrs::updates::encoder::{Encode, Encoder, EncoderV1};
-use yrs::{Doc, GetString, ReadTxn, StateVector, Text, TextRef, Transact, TransactionMut, Update};
+use yrs::{
+    Doc, GetString, OffsetKind, Options, ReadTxn, StateVector, Text, TextRef, Transact,
+    TransactionMut, Update,
+};
 
 use crate::discovery;
 use crate::ids::{DocumentId, UserId};
 
 pub const TEXT: &str = "content";
+
+// A socket and a timer need a reactor, and the window keeps its own executor.
+pub fn runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+
+    RUNTIME.get_or_init(|| tokio::runtime::Runtime::new().expect("a tokio runtime"))
+}
+
+// Hands a future to the reactor and brings its answer back to the window's executor.
+pub async fn ask<T: Send + 'static>(task: impl Future<Output = T> + Send + 'static) -> T {
+    let (answer, waited) = tokio::sync::oneshot::channel();
+
+    runtime().spawn(async move {
+        let _ = answer.send(task.await);
+    });
+
+    waited.await.expect("the reactor answered")
+}
 
 // The socket shares the HTTP port; the server answers it next to /health.
 const PATH: &str = "/sync";
@@ -78,14 +100,25 @@ pub struct Replica {
     doc: Doc,
     text: TextRef,
     outbox: mpsc::UnboundedSender<Vec<u8>>,
+    changes: watch::Sender<u64>,
 }
 
 impl Replica {
     fn new(outbox: mpsc::UnboundedSender<Vec<u8>>) -> Self {
-        let doc = Doc::new();
+        // Yjs measures text in UTF-16 units, so the indices here must count the same unit.
+        let doc = Doc::with_options(Options {
+            offset_kind: OffsetKind::Utf16,
+            ..Default::default()
+        });
         let text = doc.get_or_insert_text(TEXT);
+        let (changes, _) = watch::channel(0);
 
-        Self { doc, text, outbox }
+        Self {
+            doc,
+            text,
+            outbox,
+            changes,
+        }
     }
 
     pub fn text(&self) -> String {
@@ -95,6 +128,35 @@ impl Replica {
 
     pub fn insert(&self, index: u32, text: &str) {
         self.edit(|txn, body| body.insert(txn, index, text));
+    }
+
+    // A panel holds a plain string, so its change becomes one delete and one insert.
+    pub fn set_text(&self, next: &str) {
+        let current = self.text();
+
+        if current == next {
+            return;
+        }
+
+        let before = units(&current);
+        let after = units(next);
+        let prefix = common_prefix(&before, &after);
+        let suffix = common_suffix(&before, &after, prefix);
+        let removed = len(&current) - prefix - suffix;
+        let inserted = slice(&after, prefix, len(next) - suffix);
+
+        self.edit(|txn, body| {
+            if removed > 0 {
+                body.remove_range(txn, prefix, removed);
+            }
+
+            body.insert(txn, prefix, &inserted);
+        });
+    }
+
+    // Wakes a reader after a remote update lands.
+    pub fn changed(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
     }
 
     fn state_vector(&self) -> StateVector {
@@ -110,6 +172,9 @@ impl Replica {
         let mut txn = self.doc.transact_mut();
 
         txn.apply_update(decoded)?;
+        drop(txn);
+
+        self.changes.send_modify(|count| *count += 1);
 
         Ok(())
     }
@@ -227,6 +292,37 @@ impl Sync {
     }
 }
 
+fn units(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+fn len(text: &str) -> u32 {
+    text.encode_utf16().count() as u32
+}
+
+fn common_prefix(left: &[u16], right: &[u16]) -> u32 {
+    left.iter()
+        .zip(right)
+        .take_while(|(one, other)| one == other)
+        .count() as u32
+}
+
+// The suffix may not reach back past the prefix, or the two would claim the same units.
+fn common_suffix(left: &[u16], right: &[u16], prefix: u32) -> u32 {
+    let room = left.len().min(right.len()) - prefix as usize;
+
+    left.iter()
+        .rev()
+        .zip(right.iter().rev())
+        .take(room)
+        .take_while(|(one, other)| one == other)
+        .count() as u32
+}
+
+fn slice(units: &[u16], start: u32, end: u32) -> String {
+    String::from_utf16_lossy(&units[start as usize..end as usize])
+}
+
 fn token(actor: &UserId) -> String {
     format!("actor={}&kind=user", actor.as_str())
 }
@@ -289,5 +385,39 @@ fn receive(document: &DocumentId, replica: &Replica, bytes: &[u8]) -> Result<Vec
         },
         CLOSE => Err(Error::Refused(decoder.read_string()?.to_string())),
         _ => Ok(vec![]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn replica() -> Arc<Replica> {
+        let dir = std::env::temp_dir().join("gaff-sync-unit");
+        let document: DocumentId = "0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11".parse().unwrap();
+        let actor: UserId = "6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b".parse().unwrap();
+
+        Sync::open(None, &dir, document, &actor).replica()
+    }
+
+    #[test]
+    fn set_text_writes_the_given_text() {
+        let text = replica();
+
+        text.set_text("# Title\n\nbody");
+        text.set_text("# Title\n\nbody!");
+
+        assert_eq!(text.text(), "# Title\n\nbody!");
+    }
+
+    #[test]
+    fn set_text_writes_text_that_is_not_ascii() {
+        let text = replica();
+
+        text.set_text("héllo 😀");
+        text.set_text("héllo 😀!");
+        text.set_text("");
+
+        assert_eq!(text.text(), "");
     }
 }

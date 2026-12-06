@@ -4,11 +4,16 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::ids::UserId;
+
 pub const FILE: &str = "server.url";
 const TIMEOUT: Duration = Duration::from_millis(150);
+const HTTP: &str = "http ";
+const USER: &str = "user ";
 
 pub struct Server {
     pub http: String,
+    pub user: Option<UserId>,
     pub reachable: bool,
 }
 
@@ -39,8 +44,16 @@ pub fn data_dir() -> PathBuf {
 
 pub fn published_http(text: &str) -> Option<String> {
     text.lines()
-        .find_map(|line| line.strip_prefix("http "))
+        .find_map(|line| line.strip_prefix(HTTP))
         .map(|url| url.trim().to_string())
+}
+
+pub fn published_user(text: &str) -> Option<UserId> {
+    text.lines()
+        .find_map(|line| line.strip_prefix(USER))?
+        .trim()
+        .parse()
+        .ok()
 }
 
 pub fn reachable(url: &str) -> bool {
@@ -66,14 +79,18 @@ pub fn reachable(url: &str) -> bool {
 }
 
 pub fn resolve(overridden: Option<String>, dir: &Path) -> Option<Server> {
-    let http = match overridden {
-        Some(url) => url,
-        None => published_http(&fs::read_to_string(dir.join(FILE)).ok()?)?,
+    let text = match overridden {
+        Some(url) => format!("{HTTP}{url}"),
+        None => fs::read_to_string(dir.join(FILE)).ok()?,
     };
-
+    let http = published_http(&text)?;
     let reachable = reachable(&http);
 
-    Some(Server { http, reachable })
+    Some(Server {
+        http,
+        user: published_user(&text),
+        reachable,
+    })
 }
 
 #[cfg(test)]
@@ -98,6 +115,19 @@ mod tests {
 
         assert_eq!(server.http, "http://127.0.0.1:4999");
         assert!(!server.reachable);
+    }
+
+    #[test]
+    fn reads_the_published_user() {
+        let alex = "0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11";
+        let text = format!("http http://127.0.0.1:4999\nuser {alex}\n");
+
+        assert_eq!(
+            published_user(&text).map(|user| user.as_str().to_string()),
+            Some(alex.to_string())
+        );
+        assert!(published_user("http http://127.0.0.1:4999\n").is_none());
+        assert!(published_user("user not-a-uuid\n").is_none());
     }
 
     #[test]

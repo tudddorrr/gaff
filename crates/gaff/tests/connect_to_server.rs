@@ -1,33 +1,54 @@
 mod support;
 
-use std::net::TcpListener;
-
-use support::{runner, shot, shows, temp_dir, texts};
+use gaff::discovery;
+use gaff::sync;
+use gaff::text::{Message, text};
+use support::{Server, answers, begin, eventually, runner, shot, shows, temp_dir};
 
 #[test]
-fn offline_at_start() {
-    shows("A fresh app finds no server and says so, without a terminal.");
-    let mut test = runner(None, &temp_dir("discovery-offline"));
+fn a_first_launch_with_no_data_says_so() {
+    shows("A fresh app has nothing to open, and says so without a terminal.");
+    let mut test = runner(begin(None, None, &temp_dir("discovery-offline")));
 
     shot(&mut test);
-    let text = texts(&mut test).join("\n");
+    let seen = support::texts(&mut test).join("\n");
     shot(&mut test);
 
-    assert!(text.contains("not connected"), "{text}");
-    assert!(text.contains("no gaff server on this computer"), "{text}");
+    assert!(
+        seen.contains(text(Message::NotAvailable).as_ref()),
+        "{seen}"
+    );
 }
 
 #[test]
-fn finds_a_running_server() {
-    shows("With a server running, the app finds its port on its own and reports connected.");
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let mut test = runner(Some(url.clone()), &temp_dir("discovery-online"));
+fn the_app_finds_a_running_server_without_configuration() {
+    shows(
+        "A server starts, publishes its port, and the app opens its empty workspace without a word of configuration.",
+    );
+
+    let dir = temp_dir("discovery-online");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let published = discovery::resolve(None, &dir).expect("the server published itself");
+    let start = begin(
+        Some(&published.http),
+        published.user.as_ref().map(|user| user.as_str()),
+        &dir,
+    );
+    let mut test = runner(start);
 
     shot(&mut test);
-    let text = texts(&mut test).join("\n");
+    let seen = eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+
+    assert!(
+        !seen.contains(text(Message::NotAvailable).as_ref()),
+        "{seen}"
+    );
     shot(&mut test);
 
-    assert!(text.contains("connected"), "{text}");
-    assert!(text.contains(&url), "{text}");
+    drop(server);
 }
