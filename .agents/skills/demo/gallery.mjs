@@ -73,9 +73,9 @@ const page = `<!doctype html>
     <p id="description"></p>
     <video id="video" controls autoplay muted loop playsinline></video>
     <nav>
-      <button id="prev" title="Previous (left arrow)">‹</button>
+      <button id="prev" title="Previous (up arrow)">↑</button>
       <span class="count" id="count"></span>
-      <button id="next" title="Next (right arrow)">›</button>
+      <button id="next" title="Next (down arrow)">↓</button>
       <span class="spacer"></span>
       <button data-rate="0.25">0.25×</button>
       <button data-rate="0.5">0.5×</button>
@@ -153,8 +153,8 @@ const page = `<!doctype html>
     button.onclick = () => setRate(Number(button.dataset.rate))
   })
   addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowLeft') step(-1)
-    if (event.key === 'ArrowRight') step(1)
+    if (event.key === 'ArrowUp') step(-1)
+    if (event.key === 'ArrowDown') step(1)
   })
 
   setRate(rate)

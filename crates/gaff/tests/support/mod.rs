@@ -1,11 +1,13 @@
 #![allow(dead_code)]
 
 use std::fs;
+use std::io::Write;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use freya::prelude::MouseButton;
+use freya::prelude::{CursorPoint, Key, MouseButton};
 use freya_core::elements::label::LabelElement;
 use freya_core::elements::paragraph::ParagraphElement;
 use freya_core::elements::rect::RectElement;
@@ -89,11 +91,186 @@ pub fn begin(server: Option<&str>, user: Option<&str>, data_dir: &Path) -> Start
     }
 }
 
-pub fn runner(start: Start) -> TestingRunner {
-    TestingRunner::new(move || ui::app(start.clone()), SIZE.into(), |_| {}, 1.0).0
+// A window that keeps every screen it shows, so a flow becomes a video.
+pub struct Window {
+    inner: TestingRunner,
+    flow: Option<Flow>,
 }
 
-pub fn texts(test: &mut TestingRunner) -> Vec<String> {
+struct Flow {
+    dir: PathBuf,
+    last: Vec<u8>,
+    next: usize,
+    // When the frame now on screen arrived and whether a poll drew it, so its hold and its
+    // kind can be written when it leaves.
+    shown: Option<(Instant, bool)>,
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        let Some(flow) = self.flow.as_mut() else {
+            return;
+        };
+        let Some((shown, polled)) = flow.shown else {
+            return;
+        };
+
+        keep_hold(&flow.dir, shown, Instant::now(), polled);
+    }
+}
+
+impl Deref for Window {
+    type Target = TestingRunner;
+
+    fn deref(&self) -> &TestingRunner {
+        &self.inner
+    }
+}
+
+impl Window {
+    // Renders only when the demo has a directory and the screen differs from the last frame.
+    fn capture(&mut self, polled: bool) {
+        let Some(flow) = self.flow.as_mut() else {
+            return;
+        };
+
+        let frame = self.inner.render();
+        let bytes: &[u8] = &frame;
+
+        if bytes == flow.last.as_slice() {
+            return;
+        }
+
+        let now = Instant::now();
+
+        if let Some((shown, was_polled)) = flow.shown {
+            keep_hold(&flow.dir, shown, now, was_polled);
+        }
+
+        fs::write(flow.dir.join(format!("{:03}.png", flow.next)), bytes).expect("a frame on disk");
+        flow.last = bytes.to_vec();
+        flow.next += 1;
+        flow.shown = Some((now, polled));
+    }
+
+    pub fn sync_and_update(&mut self) {
+        self.inner.sync_and_update();
+    }
+
+    pub fn poll(&mut self, step: Duration, duration: Duration) {
+        let started = Instant::now();
+
+        while started.elapsed() < duration {
+            self.poll_n(step, 1);
+        }
+    }
+
+    pub fn poll_n(&mut self, step: Duration, times: u32) {
+        for _ in 0..times {
+            self.inner.poll_n(step, 1);
+            self.capture(true);
+        }
+    }
+
+    pub fn send_event(&mut self, event: PlatformEvent) {
+        self.inner.send_event(event);
+        self.capture(false);
+    }
+
+    pub fn move_cursor(&mut self, cursor: impl Into<CursorPoint>) {
+        self.inner.move_cursor(cursor);
+        self.capture(false);
+    }
+
+    pub fn write_text(&mut self, text: impl ToString) {
+        self.inner.write_text(text);
+        self.capture(false);
+    }
+
+    pub fn press_key(&mut self, key: Key) {
+        self.inner.press_key(key);
+        self.capture(false);
+    }
+
+    pub fn press_cursor(&mut self, cursor: impl Into<CursorPoint>) {
+        self.inner.press_cursor(cursor);
+        self.capture(false);
+    }
+
+    pub fn release_cursor(&mut self, cursor: impl Into<CursorPoint>) {
+        self.inner.release_cursor(cursor);
+        self.capture(false);
+    }
+
+    pub fn click_cursor(&mut self, cursor: impl Into<CursorPoint>) {
+        self.inner.click_cursor(cursor);
+        self.capture(false);
+    }
+}
+
+pub fn runner(start: Start) -> Window {
+    let inner = TestingRunner::new(move || ui::app(start.clone()), SIZE.into(), |_| {}, 1.0).0;
+    let mut window = Window {
+        inner,
+        flow: flow_dir().map(Flow::open),
+    };
+
+    window.sync_and_update();
+    window.capture(false);
+
+    window
+}
+
+impl Flow {
+    fn open(dir: PathBuf) -> Self {
+        fs::create_dir_all(&dir).expect("the flow directory");
+
+        let shown = fs::read_dir(&dir)
+            .map(|entries| {
+                entries
+                    .filter(|entry| {
+                        entry.as_ref().is_ok_and(|entry| {
+                            entry.path().extension().is_some_and(|kind| kind == "png")
+                        })
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+
+        Self {
+            dir,
+            last: Vec::new(),
+            next: shown + 1,
+            shown: None,
+        }
+    }
+}
+
+// One line per frame, in order: how many milliseconds it stayed on screen, and whether a
+// poll drew it. A poll draws an animation step; an event draws a new state.
+fn keep_hold(dir: &Path, shown: Instant, gone: Instant, polled: bool) {
+    let ms = gone.duration_since(shown).as_millis();
+    let kind = if polled { "m" } else { "s" };
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("holds.txt"))
+        .expect("the hold file");
+
+    writeln!(file, "{ms} {kind}").expect("a hold on disk");
+}
+
+fn flow_dir() -> Option<PathBuf> {
+    let root = std::env::var("GAFF_DEMO_DIR").ok()?;
+    let name = std::thread::current()
+        .name()
+        .unwrap_or("flow")
+        .replace("::", "-");
+
+    Some(PathBuf::from(root).join(name))
+}
+
+pub fn texts(test: &mut Window) -> Vec<String> {
     test.sync_and_update();
 
     test.find_many(|_, element| {
@@ -103,7 +280,7 @@ pub fn texts(test: &mut TestingRunner) -> Vec<String> {
     })
 }
 
-pub fn paragraphs(test: &mut TestingRunner) -> Vec<String> {
+pub fn paragraphs(test: &mut Window) -> Vec<String> {
     test.sync_and_update();
 
     test.find_many(|_, element| {
@@ -120,11 +297,7 @@ pub fn paragraphs(test: &mut TestingRunner) -> Vec<String> {
 }
 
 // The same wait, over the words in the tree rather than the whole screen.
-pub fn eventually_labels(
-    test: &mut TestingRunner,
-    what: &str,
-    check: impl Fn(&str) -> bool,
-) -> String {
+pub fn eventually_labels(test: &mut Window, what: &str, check: impl Fn(&str) -> bool) -> String {
     let deadline = Instant::now() + PATIENCE;
 
     loop {
@@ -142,7 +315,7 @@ pub fn eventually_labels(
     }
 }
 
-pub fn screen(test: &mut TestingRunner) -> String {
+pub fn screen(test: &mut Window) -> String {
     let mut all = texts(test);
 
     all.extend(paragraphs(test));
@@ -151,7 +324,7 @@ pub fn screen(test: &mut TestingRunner) -> String {
 }
 
 // Pumps the window until the screen shows what the flow waits for.
-pub fn eventually(test: &mut TestingRunner, what: &str, check: impl Fn(&str) -> bool) -> String {
+pub fn eventually(test: &mut Window, what: &str, check: impl Fn(&str) -> bool) -> String {
     let deadline = Instant::now() + PATIENCE;
 
     loop {
@@ -170,7 +343,7 @@ pub fn eventually(test: &mut TestingRunner, what: &str, check: impl Fn(&str) -> 
 }
 
 // The middle of the label that reads this text, exactly or with a mark in front of it.
-pub fn point(test: &mut TestingRunner, text: &str) -> Option<(f64, f64)> {
+pub fn point(test: &mut Window, text: &str) -> Option<(f64, f64)> {
     test.sync_and_update();
 
     let shown: Vec<(String, (f64, f64))> = test.find_many(|node, element| {
@@ -186,7 +359,7 @@ pub fn point(test: &mut TestingRunner, text: &str) -> Option<(f64, f64)> {
     exact.or(loose).map(|(_, at)| *at)
 }
 
-pub fn right_click(test: &mut TestingRunner, text: &str) {
+pub fn right_click(test: &mut Window, text: &str) {
     let point = point(test, text).unwrap_or_else(|| panic!("no label reads {text}"));
 
     test.send_event(PlatformEvent::Mouse {
@@ -203,7 +376,7 @@ pub fn right_click(test: &mut TestingRunner, text: &str) {
 }
 
 // The left edge of the label that reads this text, exactly or with a mark in front of it.
-pub fn left_of(test: &mut TestingRunner, text: &str) -> Option<f64> {
+pub fn left_of(test: &mut Window, text: &str) -> Option<f64> {
     test.sync_and_update();
 
     let shown: Vec<(String, f64)> = test.find_many(|node, element| {
@@ -219,7 +392,7 @@ pub fn left_of(test: &mut TestingRunner, text: &str) -> Option<f64> {
 }
 
 // Press on one row and let go over another, the way a person reorders a list.
-pub fn drag(test: &mut TestingRunner, from: &str, to: &str, band: Band) {
+pub fn drag(test: &mut Window, from: &str, to: &str, band: Band) {
     let start = point(test, from).unwrap_or_else(|| panic!("no label reads {from}"));
     let landing = point(test, to).unwrap_or_else(|| panic!("no label reads {to}"));
     let half = ROW_HEIGHT / 2.;
@@ -235,7 +408,7 @@ pub fn drag(test: &mut TestingRunner, from: &str, to: &str, band: Band) {
 }
 
 // The middle of the box whose accessibility label reads this, for controls that carry an icon only.
-pub fn point_by_label(test: &mut TestingRunner, text: &str) -> Option<(f64, f64)> {
+pub fn point_by_label(test: &mut Window, text: &str) -> Option<(f64, f64)> {
     test.sync_and_update();
 
     test.find(|node, element| {
@@ -251,25 +424,25 @@ pub fn point_by_label(test: &mut TestingRunner, text: &str) -> Option<(f64, f64)
     })
 }
 
-pub fn press_label(test: &mut TestingRunner, text: &str) {
+pub fn press_label(test: &mut Window, text: &str) {
     let at = point_by_label(test, text).unwrap_or_else(|| panic!("no control labelled {text}"));
 
     test.click_cursor(at);
 }
 
-pub fn click(test: &mut TestingRunner, text: &str) {
+pub fn click(test: &mut Window, text: &str) {
     let point = point(test, text).unwrap_or_else(|| panic!("no label reads {text}"));
 
     test.click_cursor(point);
 }
 
 // A few frames, so a field that just appeared has taken the keyboard.
-pub fn settle(test: &mut TestingRunner) {
+pub fn settle(test: &mut Window) {
     test.poll_n(STEP, 5);
 }
 
 // Pumps the window while the server catches up, then answers what the check found.
-pub fn until<T>(test: &mut TestingRunner, what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+pub fn until<T>(test: &mut Window, what: &str, mut check: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + PATIENCE;
 
     loop {
@@ -286,42 +459,18 @@ pub fn until<T>(test: &mut TestingRunner, what: &str, mut check: impl FnMut() ->
 }
 
 // Lets the window run its tasks for a moment, so a timer inside the app can fire.
-pub fn poll_some(test: &mut TestingRunner) {
+pub fn poll_some(test: &mut Window) {
     test.poll(
         std::time::Duration::from_millis(20),
         std::time::Duration::from_millis(300),
     );
 }
 
-pub fn shot(test: &mut TestingRunner) {
-    let Some(root) = std::env::var("GAFF_DEMO_DIR").ok() else {
-        return;
-    };
-
-    let name = std::thread::current()
-        .name()
-        .unwrap_or("flow")
-        .replace("::", "-");
-    let dir = PathBuf::from(root).join(name);
-    fs::create_dir_all(&dir).unwrap();
-
-    let next = fs::read_dir(&dir)
-        .map(|entries| entries.count())
-        .unwrap_or(0)
-        + 1;
-    test.render_to_file(dir.join(format!("{next:03}.png")));
-}
-
 pub fn shows(text: &str) {
-    let Some(root) = std::env::var("GAFF_DEMO_DIR").ok() else {
+    let Some(dir) = flow_dir() else {
         return;
     };
 
-    let name = std::thread::current()
-        .name()
-        .unwrap_or("flow")
-        .replace("::", "-");
-    let dir = PathBuf::from(root).join(name);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("shows.txt"), text).unwrap();
+    fs::create_dir_all(&dir).expect("the flow directory");
+    fs::write(dir.join("shows.txt"), text).expect("the flow description");
 }

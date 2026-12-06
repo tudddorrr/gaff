@@ -10,8 +10,8 @@ use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
 use support::{
-    Server, answers, begin, click, eventually_labels, right_click, runner, settle, shot, shows,
-    temp_dir, until,
+    Server, answers, begin, click, eventually_labels, right_click, runner, settle, shows, temp_dir,
+    until,
 };
 
 fn published(dir: &std::path::Path) -> (String, UserId) {
@@ -49,14 +49,12 @@ fn a_document_in_a_folder_sits_under_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     let labels = eventually_labels(&mut test, "the folder in the tree", |labels| {
         labels.contains("Work")
     });
 
     // A closed folder shows the folder and nothing under it.
     assert!(!labels.contains("Plan"), "{labels}");
-    shot(&mut test);
 
     click(&mut test, "Work");
     eventually_labels(&mut test, "the document under the open folder", |labels| {
@@ -68,7 +66,6 @@ fn a_document_in_a_folder_sits_under_it() {
     let document_x = support::left_of(&mut test, "Plan").expect("the document name");
 
     assert_eq!(folder_x, document_x, "{folder_x} != {document_x}");
-    shot(&mut test);
 
     // A second press inside 400 ms would read as a double click and open the name instead.
     sleep(Duration::from_millis(500));
@@ -85,7 +82,6 @@ fn a_document_in_a_folder_sits_under_it() {
     support::eventually(&mut test, "the count in the dialog", |screen| {
         screen.contains(text(Message::DeleteFolderDocuments { count: 1 }).as_ref())
     });
-    shot(&mut test);
 
     test.press_key(Key::Named(NamedKey::Escape));
     support::eventually(&mut test, "the dialog to close", |screen| {
@@ -114,7 +110,6 @@ fn dismissing_a_new_row_leaves_nothing_behind() {
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the empty workspace", |labels| {
         labels.contains(text(Message::EmptyList).as_ref())
     });
@@ -123,7 +118,6 @@ fn dismissing_a_new_row_leaves_nothing_behind() {
     support::eventually(&mut test, "the new row", |screen| {
         screen.contains("Untitled")
     });
-    shot(&mut test);
 
     test.press_key(Key::Named(NamedKey::Escape));
 
@@ -139,7 +133,6 @@ fn dismissing_a_new_row_leaves_nothing_behind() {
         .block_on(async { http::documents::list(&base).await })
         .expect("the document list");
     assert!(listed.is_empty(), "{listed:?}");
-    shot(&mut test);
 
     drop(server);
 }
@@ -165,7 +158,6 @@ fn a_name_lands_when_the_person_moves_away() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "both documents", |labels| {
         labels.contains("Plan") && labels.contains("Notes")
     });
@@ -176,7 +168,6 @@ fn a_name_lands_when_the_person_moves_away() {
 
     test.write_text("Roadmap");
     click(&mut test, "Notes");
-    shot(&mut test);
 
     eventually_labels(&mut test, "the typed name in the tree", |labels| {
         labels.contains("Roadmap")
@@ -188,7 +179,6 @@ fn a_name_lands_when_the_person_moves_away() {
     let titles: Vec<String> = listed.iter().map(|one| one.title.clone()).collect();
 
     assert!(titles.contains(&"Roadmap".to_string()), "{titles:?}");
-    shot(&mut test);
 
     drop(server);
 }
@@ -223,7 +213,6 @@ fn hovering_a_row_shows_where_it_sits() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the tree", |labels| labels.contains("Work"));
 
     click(&mut test, "Work");
@@ -234,12 +223,10 @@ fn hovering_a_row_shows_where_it_sits() {
     eventually_labels(&mut test, "the deep document", |labels| {
         labels.contains("Deep")
     });
-    shot(&mut test);
 
     let deep = support::point(&mut test, "Deep").expect("the deep row");
     test.move_cursor(deep);
     support::settle(&mut test);
-    shot(&mut test);
 
     // Both kinds of row offer a hand, because both can be carried.
     let plan = support::point(&mut test, "Plan").expect("the document row");
@@ -256,7 +243,6 @@ fn hovering_a_row_shows_where_it_sits() {
 
     test.move_cursor((500., 400.));
     support::settle(&mut test);
-    shot(&mut test);
 
     drop(server);
 }
@@ -289,7 +275,6 @@ fn a_new_row_lands_where_the_selection_points() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    shot(&mut test);
     eventually_labels(&mut test, "the tree", |labels| {
         labels.contains("Work") && labels.contains("Root")
     });
@@ -312,7 +297,6 @@ fn a_new_row_lands_where_the_selection_points() {
             .filter(|one| one.folder_id.as_ref() == Some(&work))
             .map(|_| ())
     });
-    shot(&mut test);
 
     support::press_label(&mut test, text(Message::NewFolder).as_ref());
     support::settle(&mut test);
@@ -330,7 +314,6 @@ fn a_new_row_lands_where_the_selection_points() {
             .filter(|one| one.parent_id.as_ref() == Some(&work))
             .map(|_| ())
     });
-    shot(&mut test);
 
     // A document is selected: the buttons work at its own level.
     click(&mut test, "Root");
@@ -350,7 +333,6 @@ fn a_new_row_lands_where_the_selection_points() {
             .filter(|one| one.folder_id.is_none())
             .map(|_| ())
     });
-    shot(&mut test);
 
     // Root stays where it was.
     assert!(root.1 != root.0);
