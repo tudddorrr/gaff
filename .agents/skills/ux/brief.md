@@ -5,7 +5,7 @@ You are a usability reviewer in a fresh session, in this worktree. Study the app
 ## Read the ground
 
 - `docs/app.md` holds what the window does today. `AGENTS.md` holds the stack and the invariants. `/Users/tudor/.pi/agent/taste.md` holds the rules the owner enforces.
-- The window lives in `crates/gaff/src/ui.rs`, `sidebar.rs` and `editor.rs`. Read all three whole. `crates/gaff/src/http.rs` shows what each control can reach.
+- The window lives in `crates/gaff/src/ui/`: `mod.rs` draws the root, `sidebar.rs` the tree, `editor.rs` the panes, `offline.rs` the screen a person meets before anything is available. Read them whole, with `screen.rs` for the state each control reaches, `tree.rs` and `drag.rs` for the tree and its gestures, and `text.rs` for every word. `crates/gaff/src/http.rs` shows what each control can reach.
 - The HTTP routes under `server/src/http/routes/` say what the product can actually do. A missing affordance for an action the server already has is yours to flag. An action no route offers is not.
 
 ## Look at the pixels
@@ -15,7 +15,7 @@ Words about layout are guesses. Render the screens and read them.
 ```bash
 run=/tmp/ux-frames-$UX_SHORT
 rm -rf "$run"
-GAFF_DEMO_DIR="$run" cargo test -q -p gaff --test name_a_document --test write_a_document --test connect_to_server --test edit_together
+GAFF_DEMO_DIR="$run" cargo test -q -p gaff --test name_a_document --test write_a_document --test connect_to_server --test edit_together --test organise_documents --test reorder_documents
 ```
 
 Every visible step leaves a PNG under `$run/<suite>/<flow>/<n>.png`. Read them with the image tool, not by guessing. Extract a video frame when a step matters:
@@ -31,7 +31,7 @@ A frame shows type sizes, spacing, alignment, colour, and whether the eye can te
 Write the inventory before you judge it. For the tree, the pane, and every state of both:
 
 - **Every control**: what a pointer can do on it (left, right, double, drag, hover), what the keyboard can do (Tab, Enter, Escape, arrows, typing), and what it looks like idle, selected, focused, open, and disabled.
-- **Every state**: no documents, one document, a folder collapsed, a folder expanded, a deep tree, a document open, a document deleted underneath you, a request in flight, a request that failed, a long title, an empty title, a name that duplicates another.
+- **Every state**: nothing to work with yet, no documents, one document, a folder collapsed, a folder expanded, a deep tree, a document open, a document deleted underneath you, a request in flight, a request that failed, a long title, an empty title, a name that duplicates another.
 - **Every mistake**: pressing Escape, clicking away, pressing the wrong key, deleting the wrong row, renaming to nothing, creating under a collapsed folder, losing the network mid-edit, and what the app says about each.
 
 For every path, answer four questions, in this order:
@@ -41,16 +41,31 @@ For every path, answer four questions, in this order:
 3. What tells them the control exists? A hidden right-click menu is a control nobody finds.
 4. What can they undo? Name the way back for each destructive action.
 
+## Read the copy
+
+Every word the app shows sits in `crates/gaff/src/text.rs`, one line each, so the copy is judged in one pass rather than hunted through frames. Take each line and ask, in this order:
+
+1. What does the person do differently after reading it? A line that changes nothing is not shown. "Its history and comments go with it" went for this reason: nobody assumed otherwise.
+2. Who is the subject? If the app finds, loses, refuses or wants, rewrite it. The app has no intentions. State the situation instead: "The documents on this device are not available."
+3. Whose words? The person's, not the machine's. Documents, not data. Device, not computer. Item, not row. A server, a connection and a process are things the person never chose to run, so they never appear.
+4. What did it keep? Cutting words to sound plain is how a message loses the thing it was for. Name what happened and where. "Not ready" dropped both. "The documents on this device are not available" keeps them.
+5. Is it true? A screen must not claim a state the app cannot know. "Nothing was changed" is a promise the app cannot always keep. "Something went wrong. Please try again." claims nothing.
+6. Does it fit its place? Read the line with the controls beside it. A message that repeats the word on its button, a Retry on a failure that cannot succeed, and two lines in one dialog that say the same thing are findings.
+
+A label says what the control does, not what the system is. A confirm names what goes and what cannot be undone. An error names what failed, where, and the way out. The brand and the debug hint are not copy and are never translated.
+
 ## What to flag
 
 - **A gesture that costs more than it should**: two menus for one action, a modal where inline works, a click to focus a field that could already be focused, a name that must be typed where a default exists, a control that closes and reopens the same thing.
 - **A hidden affordance**: an action only a right-click reaches, a control with no resting state, a row that gives no sign it can be moved, renamed or deleted, a keyboard path that exists but is invisible.
 - **A row that does two things**: a click that both selects and opens, a folder that both expands and selects, a selection the person cannot see, a way to create inside a folder that they cannot find.
-- **Unclear words**: a label that does not say what happens, two controls with the same word, a confirm that does not name its blast radius, an error that names no cause, developer words in the interface.
+- **Words that cost**: a finding from `Read the copy`, above, including a label that does not say what happens, two controls with the same word, a confirm that does not name its blast radius, and an error that names no cause.
 - **Taste**: type sizes with no hierarchy, spacing that changes between rows, borders drawn twice, colour used for two meanings, an empty state that says nothing, alignment the eye has to work out.
+- **Two tables of colour**: one control painted from somewhere other than `crates/gaff/src/theme.rs` sits a shade off everything beside it. Compare the confirm button against the drop line, a menu hover against a row hover. They share one palette or the window reads as two.
+- **The 4 grid**: every length is a multiple of 4, except a 1 px stroke. A 30 px row beside a 32 px row, or a 6 px gap beside an 8 px gap, is a finding even when the eye only feels it.
 - **Layout shift**: any control that changes size, width or position when its state changes, and any text that moves because a mark beside it changed width. A caret, a tick, a count, a spinner and a label that appears must each keep their box, or the row moves under a pointer that is already on it. Measure it: render the two states and compare the frames, or read the two areas off the layout tree. A shift of two pixels in a list row is a finding.
 - **Waiting**: a state with no sign of work in progress, a list that flickers on reload, a pane that empties before the next document arrives.
-- **A dead end**: an error with no retry, a rename that cannot be cancelled, a delete with no way back, a first run with no way forward.
+- **A dead end**: an error with no retry, a rename that cannot be cancelled, a delete with no way back, a first run with no way forward, and a retry offered on a failure that retrying cannot fix.
 
 ## Validate before you write
 
