@@ -18,9 +18,8 @@ const UNTITLED: &str = "Untitled";
 
 #[derive(Clone)]
 pub struct Status {
-    /// The published address, which only a debug build puts on screen.
+    // A debug build puts it on screen; a release build does not.
     pub address: Option<String>,
-    /// What the person needs to read, or none when the workspace is up.
     pub detail: Option<Message>,
 }
 
@@ -35,7 +34,7 @@ pub struct Confirm {
 pub struct Screen {
     pub start: Start,
     pub status: Status,
-    /// Cleared when no server answers, or when the server has no user.
+    // Cleared when no server answers, or when the server has no user.
     pub base: Option<String>,
     pub user: Option<UserId>,
     pub folders: State<Vec<Folder>>,
@@ -52,15 +51,13 @@ pub struct Screen {
     pub notice: State<Option<String>>,
     pub drag: State<Option<Drag>>,
     pub press: State<Option<Press>>,
-    /// The row that just landed somewhere else, and how far it slid to get there.
+    // The row that just landed somewhere else, and how far it slid to get there.
     pub shift: State<Option<(Row, f32)>>,
-    /// The row under the pointer, which is the one whose nesting is drawn.
+    // The row whose nesting is drawn.
     pub hovered: State<Option<Row>>,
-    /// The row the next create belongs to.
     pub selected: State<Option<Row>>,
-    /// Where the pointer is, so a carried row can show a label beside it.
     pub pointer: State<Option<(f64, f64)>>,
-    /// The closed folder a carried row is waiting over, with the token of that wait.
+    // The second field is the token of that wait.
     pub dwell: State<Option<(FolderId, u64)>>,
     pub waits: State<u64>,
 }

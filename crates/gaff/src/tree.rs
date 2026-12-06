@@ -40,9 +40,8 @@ pub struct Press {
 /// The drop line: where it hangs, and how deep it sits.
 #[derive(Clone, PartialEq)]
 pub struct Line {
-    /// The row it is drawn under. `None` draws it above the first row of the tree.
+    // None draws it above the first row of the tree.
     pub under: Option<Row>,
-    /// The level that would take the row, counted from the root.
     pub depth: usize,
 }
 

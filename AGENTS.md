@@ -54,6 +54,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - One file per entity. Migrations come from `db:create --name <slug>`, are append-only, and are never edited after landing. The committed `.snapshot-*.json` is the diff base.
 - Table names come from the naming strategy, so `ExternalResource` is `external_resource`. Set `tableName` only when a shipped migration fixed the name.
 - Layers talk only to their neighbour. A route never reaches into a driver, a driver never renders.
+- One file per route under `server/src/http/routes/`, one per resource under `crates/gaff/src/http/`.
 - Colour comes from `crate::theme`. A view names no colour: it calls `theme_background()`, `theme_color()`, `body()`, `caption()`, or a field of `use_palette()`.
 - Name a colour by its role, never by the widget or hue that first needed it. `PANEL` and `BG` is how one window ends up with two palettes.
 - A colour with no `ColorsSheet` slot joins the `Palette` group. A size, radius or duration is not a colour, so it lives in a `const` and not in the theme.
