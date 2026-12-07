@@ -4,12 +4,16 @@ use freya::prelude::{Key, NamedKey};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
+use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
 use support::{
-    Server, answers, begin, click, eventually, eventually_labels, point, right_click, runner,
-    settle, shows, temp_dir,
+    Server, answers, begin, click, eventually, eventually_labels, point, press_chord, right_click,
+    runner, settle, shows, temp_dir,
 };
+
+// The letter a maker chord carries, which must never reach the document.
+const NEW_DOCUMENT_LETTER: &str = "n";
 
 fn published(dir: &std::path::Path) -> (String, UserId) {
     let server = discovery::resolve(None, dir).expect("the server published itself");
@@ -235,6 +239,121 @@ fn a_folder_named_from_its_menu_keeps_what_it_holds() {
             .collect::<Vec<_>>(),
         ["Build"]
     );
+
+    drop(server);
+}
+
+#[test]
+fn a_row_renames_from_its_chord() {
+    shows("The chord the menu shows opens the name with no menu open.");
+
+    let dir = temp_dir("naming-chord");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a new document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the row in the tree", |screen| {
+        screen.contains("Plan")
+    });
+
+    click(&mut test, "Plan");
+    settle(&mut test);
+
+    test.press_key(Key::Named(NamedKey::F2));
+    settle(&mut test);
+
+    test.write_text("Roadmap");
+    test.press_key(Key::Named(NamedKey::Enter));
+
+    eventually_labels(&mut test, "the new name in the tree", |labels| {
+        labels.contains("Roadmap") && !labels.contains("Plan")
+    });
+
+    drop(server);
+}
+
+#[test]
+fn a_maker_chord_answers_while_the_document_field_types() {
+    shows(
+        "The document field hands a chord to the window, so the maker runs and the letter is not typed.",
+    );
+
+    let dir = temp_dir("naming-maker-chord");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a new document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the row in the tree", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+
+    press_chord(&mut test, Action::NewDocument);
+
+    let listed = support::until(&mut test, "the second document", || {
+        let listed = sync::runtime()
+            .block_on(async { http::documents::list(&base).await })
+            .ok()?;
+
+        (listed.len() == 2).then_some(listed)
+    });
+
+    assert_eq!(listed.len(), 2);
+
+    let typed = support::paragraphs(&mut test)
+        .into_iter()
+        .filter(|line| line == NEW_DOCUMENT_LETTER)
+        .count();
+    assert_eq!(typed, 0, "the chord typed the letter into the body");
+
+    drop(server);
+}
+
+#[test]
+fn a_chord_stays_quiet_while_the_name_field_holds_the_keyboard() {
+    shows("A name being typed keeps the keyboard: a chord waits until the name is settled.");
+
+    let dir = temp_dir("naming-quiet-chord");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+
+    click(&mut test, text(Message::NewDocument).as_ref());
+    settle(&mut test);
+
+    press_chord(&mut test, Action::NewDocument);
+    settle(&mut test);
+
+    let stored = sync::runtime()
+        .block_on(async { http::documents::list(&base).await })
+        .expect("the document list");
+    assert_eq!(stored.len(), 1, "the chord made a second document");
 
     drop(server);
 }

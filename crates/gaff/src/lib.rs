@@ -2,6 +2,7 @@ pub mod discovery;
 pub mod drag;
 pub mod http;
 pub mod ids;
+pub mod keys;
 pub mod screen;
 pub mod startup;
 pub mod state;

@@ -9,6 +9,7 @@ pub const BRAND: &str = "gaff";
 pub enum Message {
     NewFolder,
     NewDocument,
+    CollapseAll,
     Rename,
     Delete,
     Cancel,
@@ -18,13 +19,21 @@ pub enum Message {
     PickDocument,
     NotSetUp,
     NotAvailable,
-    DeleteTitle { name: String },
+    DeleteTitle {
+        name: String,
+    },
     DeleteFolder,
-    DeleteFolderDocuments { count: usize },
+    DeleteFolderDocuments {
+        count: usize,
+    },
     Irreversible,
     FolderCycle,
     Missing,
     Failed,
+    WithChord {
+        message: Box<Message>,
+        chord: &'static str,
+    },
 }
 
 fn fixed(value: &'static str) -> Cow<'static, str> {
@@ -36,6 +45,7 @@ pub fn text(message: Message) -> Cow<'static, str> {
     match message {
         Message::NewFolder => fixed("New folder"),
         Message::NewDocument => fixed("New document"),
+        Message::CollapseAll => fixed("Collapse all"),
         Message::Rename => fixed("Rename"),
         Message::Delete => fixed("Delete"),
         Message::Cancel => fixed("Cancel"),
@@ -55,5 +65,8 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::FolderCycle => fixed("A folder cannot go inside itself."),
         Message::Missing => fixed("That document or folder is gone."),
         Message::Failed => fixed("Something went wrong. Please try again."),
+        Message::WithChord { message, chord } => {
+            Cow::Owned(format!("{} ({chord})", text(*message)))
+        }
     }
 }

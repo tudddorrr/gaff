@@ -48,10 +48,12 @@ pub fn app(start: Start) -> impl IntoElement {
     });
 
     let status = screen.status.clone();
+    // The document field holds the keyboard while a person types, so it names itself here.
+    let editing = use_a11y();
     let mut children = vec![ContextMenuViewer::new().into_element()];
 
     if screen.base.is_some() {
-        children.push(workspace(&screen));
+        children.push(workspace(&screen, editing));
 
         if let Some(ghost) = screen.ghost() {
             children.push(ghost);
@@ -64,13 +66,18 @@ pub fn app(start: Start) -> impl IntoElement {
         children.push(offline::offline(&status));
     }
 
-    let escape = {
+    let keys = {
         let screen = Rc::clone(&screen);
+        let mut chord = sidebar::keys(&screen, editing);
 
         move |event: Event<KeyboardEventData>| {
             if event.key == Key::Named(NamedKey::Escape) {
                 screen.cancel_delete();
+
+                return;
             }
+
+            chord(event);
         }
     };
 
@@ -97,7 +104,7 @@ pub fn app(start: Start) -> impl IntoElement {
         .theme_background()
         .theme_color()
         .font_size(font::XS)
-        .on_key_down(escape)
+        .on_global_key_down(keys)
         .on_global_pointer_move(follow)
         .on_global_pointer_up(let_go_wherever)
         .on_mouse_up(let_go)
@@ -116,12 +123,12 @@ pub fn first_row(screen: &Screen) -> Option<Row> {
     screen.children(None).first().map(Child::row)
 }
 
-fn workspace(screen: &Screen) -> Element {
+fn workspace(screen: &Screen, editing: AccessibilityId) -> Element {
     rect()
         .expanded()
         .horizontal()
         .child(sidebar::sidebar(screen))
-        .child(editor::pane(screen))
+        .child(editor::pane(screen, editing))
         .into_element()
 }
 

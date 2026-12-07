@@ -10,11 +10,13 @@ One window: a folder tree on the left, a document on the right. The tree comes f
 - The editor pane is `Input::multiline` over a `String`. A change becomes a diff of the common prefix and the common suffix, so one keystroke appends one small update to the `Y.Text`.
 - A remote update sets the pane text back, which replaces the editor content. The caret lands at the end.
 - The right half is `MarkdownViewer` over the same text, with a draggable handle between the halves.
-- The sidebar shows folders that expand, with their documents under each. A folder carries a chevron in a fixed box, so the name keeps its place when the chevron turns, and a folder mark beside it that opens with the folder. A document carries the document mark in the same column. A folder and a document take the same type. A guide line under each open chevron runs in the chevron's own column from the folder down to the row a drop would touch, one line per level, and only while that row is hovered or aimed at. A row past the pointer in the same level draws no guide. A row offers an open hand, and a closed one while it is carried. A document inside a folder lines up with that folder's mark and name, and a root document takes the same room, so the marks hold one column. With no document at all, the pane offers one New document button.
-- Two icon buttons in the sidebar header make a folder and a document. The selected row names the level: under the selected folder, or beside the selected document, and at the root when nothing is selected. A press on any row selects it, and the selected row is the one drawn grey. A new folder arrives as a row named `New folder`, already open for typing.
+- The sidebar shows folders that expand, with their documents under each. Every row draws its mark first, then its name, so a folder and a document at one level hold the same two columns. A level inside steps in by one indent and lands under the name above it. A folder's mark opens with the folder, so the shape says what a press will do. A folder and a document take the same type. A guide line under an open folder runs in that folder's mark column from the folder down to the row a drop would touch, one line per level, and only while that row is hovered or aimed at. A row past the pointer in the same level draws no guide. A row offers an open hand, and a closed one while it is carried. With no document at all, the pane offers one New document button.
+- Three icon buttons in the sidebar header make a document, make a folder, and close every folder, in that order. The last one leaves every row at its own level, and changes nothing on the server. The selected row names the level: under the selected folder, or beside the selected document, and at the root when nothing is selected. A press on any row selects it, and the selected row is the one drawn grey. A new folder arrives as a row named `New folder`, already open for typing.
 - A folder row's context menu makes a folder or a document inside it, so the row under the pointer names the place.
+- A row's menu holds one width, so the four actions read the same on a folder and on a document. Each action draws a mark, then its name, then its chord at the right edge, and the menu keeps a margin round them. A row highlights like a tree row does: the same corner, the same fill. A hairline stands above Delete, and Delete takes the danger colour.
+- The window answers those chords with no menu open: New folder, New document, Rename and Delete. The chord acts on the selected row, which is the row the menu would act on.
 - A new document does the same: the pane shows it and the tree takes its name. Its body opens as `# <title>`, written as the name is committed, so a document starts with the heading it is named by.
-- The row's menu opens its name for typing. The field starts empty and shows the old name as a hint, so the first keystroke replaces it. Enter, or a press on any other row or control, sends the `PATCH`. The keyboard leaving the field for anything else puts the old name back. Escape on a row that was never named removes it. A press on a folder row opens or closes it, and a press on a document row opens the document.
+- The row's menu opens its name for typing. The field starts empty and shows the old name as a hint, so the first keystroke replaces it. It takes the type of the name it replaces, so the row keeps its size. Enter, or a press on any other row or control, sends the `PATCH`. The keyboard leaving the field for anything else puts the old name back. Escape on a row that was never named removes it. A press on a folder row opens or closes it, and a press on a document row opens the document.
 - A carried row resting on a closed folder for 550 ms opens that folder, so a drop can aim inside it.
 - A carried row shows its name in a small chip beside the pointer, set 8px away so it stays close but never under the cursor. It appears as soon as the press travels 4px, before any target is found.
 - A landing that would leave the row where it already sits draws no mark: no line, no wash.
@@ -24,6 +26,8 @@ One window: a folder tree on the left, a document on the right. The tree comes f
 - A release anywhere ends a carry: on a row, on the header, on the page, or at the window edge.
 - A press is a carry only once it travels 4 px, and a release either finishes the carry or counts as a click on the row it started on, never both.
 - The row's context menu renames it or deletes it. The server answers 409 to a folder that would move inside itself.
+- The two maker chords answer the same as the header icons, so a chord shown in the menu and an icon in the header never disagree. The icons name their chord to a screen reader.
+- A chord stays quiet while a name field or the delete confirm holds the keyboard, and Delete stays quiet while the document field is focused. A typed key then edits text, and never removes a row.
 - A failed request puts one line above the tree with Retry beside it. The line stays until the request works or the person dismisses it.
 - Deleting a document takes its `document_update`, comment and `agent_edit_source` rows with it, through the foreign keys SQLite enforces.
 - Deleting a folder takes the folders under it and their documents. The confirm names how many documents go.
@@ -43,6 +47,8 @@ One window: a folder tree on the left, a document on the right. The tree comes f
 - The line a folder draws always sits under that folder row, never above it.
 - The folder that would take a carried row, and every row of it in sight, is washed in a faint accent, drawn as one block: rounded at its two ends and square between them. A folder offers neither itself nor anything it holds.
 - A new row takes one past its last sibling as `position`.
+- A chord lives in `keys.rs`, one entry per action: the modifier, the key and the printed glyph. The menu and the window read that one entry, so a chord shown is a chord that runs.
+- macOS takes the command key, Windows and Linux take control, chosen at build time from the target. A glyph sits beside its key, so a signpost cannot drift from the key it runs.
 
 ## Not now
 
@@ -52,4 +58,7 @@ One window: a folder tree on the left, a document on the right. The tree comes f
 - A trash. Delete is final, behind one confirm.
 - A title in the pane header. Renaming happens on the row.
 - A text size control. The default is fixed in the theme, and no settings surface exists to hold a choice.
+- Remapping a chord. `keys.rs` holds the map, one entry per action, and no surface reads it for a choice yet.
+- Arrow keys inside an open menu. Freya gives a menu its own focus, and its rows answer the pointer only.
+- A tooltip on the header icons naming their chord. The chord reaches the accessibility tree and the menu, not a hover.
 - A size that follows the operating system. Freya 0.5 scales the window by the display factor, and sends no text-only setting.
