@@ -4,11 +4,12 @@ use freya::prelude::{CursorIcon, Key, NamedKey};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
+use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
 use support::{
-    Server, answers, begin, click, eventually_labels, right_click, runner, settle, shows, temp_dir,
-    until,
+    Server, answers, begin, click, eventually_labels, press_chord, right_click, runner, settle,
+    shows, temp_dir, until,
 };
 
 fn published(dir: &std::path::Path) -> (String, UserId) {
@@ -58,11 +59,15 @@ fn a_document_in_a_folder_sits_under_it() {
         labels.contains("Plan")
     });
 
-    // The document sits under the folder's name, past the room its chevron takes.
+    // A folder and a document at one level hold one column, and a level inside steps in once.
     let folder_x = support::left_of(&mut test, "Work").expect("the folder name");
     let document_x = support::left_of(&mut test, "Plan").expect("the document name");
 
-    assert_eq!(folder_x, document_x, "{folder_x} != {document_x}");
+    assert_eq!(
+        document_x,
+        folder_x + gaff::theme::INDENT as f64,
+        "a level inside steps in once"
+    );
 
     support::click(&mut test, "Work");
     let labels = eventually_labels(&mut test, "the folder folded again", |labels| {
@@ -112,16 +117,16 @@ fn dismissing_a_new_row_leaves_nothing_behind() {
     support::eventually(&mut test, "the new row", |screen| {
         screen.contains("Untitled")
     });
+    // The field takes the keyboard a frame after the row appears, and Escape belongs to it.
+    settle(&mut test);
 
     test.press_key(Key::Named(NamedKey::Escape));
 
-    let labels = eventually_labels(&mut test, "the row to go", |labels| {
-        !labels.contains("Untitled")
+    // The row goes first, and the pane names the empty tree a frame or two after the list comes back.
+    let labels = eventually_labels(&mut test, "the empty tree", |labels| {
+        labels.contains(text(Message::EmptyList).as_ref())
     });
-    assert!(
-        labels.contains(text(Message::EmptyList).as_ref()),
-        "{labels}"
-    );
+    assert!(!labels.contains("Untitled"), "{labels}");
 
     let listed = sync::runtime()
         .block_on(async { http::documents::list(&base).await })
@@ -330,6 +335,148 @@ fn a_new_row_lands_where_the_selection_points() {
 
     // Root stays where it was.
     assert!(root.1 != root.0);
+
+    drop(server);
+}
+
+#[test]
+fn a_maker_chord_lands_in_the_selected_folder() {
+    shows("The maker chord reads the selection like the header button does.");
+
+    let dir = temp_dir("organise-chord");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let work = sync::runtime().block_on(async {
+        http::folders::create(&base, "Work", None)
+            .await
+            .expect("the folder")
+            .id
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually_labels(&mut test, "the folder in the tree", |labels| {
+        labels.contains("Work")
+    });
+
+    click(&mut test, "Work");
+    press_chord(&mut test, Action::NewDocument);
+
+    until(&mut test, "the document inside Work", || {
+        let stored = sync::runtime()
+            .block_on(async { http::documents::list(&base).await })
+            .ok()?;
+
+        stored
+            .iter()
+            .find(|one| one.folder_id.as_ref() == Some(&work))
+            .map(|_| ())
+    });
+
+    drop(server);
+}
+
+#[test]
+fn a_folder_menu_names_each_action_and_its_chord() {
+    shows("The folder menu lists its four actions, each with the mark and the key it carries.");
+
+    let dir = temp_dir("organise-menu");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::folders::create(&base, "Work", None)
+            .await
+            .expect("the folder");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually_labels(&mut test, "the folder in the tree", |labels| {
+        labels.contains("Work")
+    });
+
+    right_click(&mut test, "Work");
+    settle(&mut test);
+
+    eventually_labels(&mut test, "the menu with its chords", |labels| {
+        Action::ALL.into_iter().all(|action| {
+            let menu = match action {
+                Action::NewFolder => Message::NewFolder,
+                Action::NewDocument => Message::NewDocument,
+                Action::Rename => Message::Rename,
+                Action::Delete => Message::Delete,
+            };
+
+            labels.contains(text(menu).as_ref()) && labels.contains(action.chord().glyph)
+        })
+    });
+
+    // The pointer rests on the last action, so the hover shows how close it comes to the edge.
+    if let Some(at) = support::point(&mut test, text(Message::Delete).as_ref()) {
+        test.move_cursor(at);
+    }
+    settle(&mut test);
+
+    drop(server);
+}
+
+#[test]
+fn one_press_closes_every_folder() {
+    shows("The header button closes every folder, so the tree reads at one level again.");
+
+    let dir = temp_dir("organise-collapse");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        let work = http::folders::create(&base, "Work", None)
+            .await
+            .expect("the folder");
+        let more = http::folders::create(&base, "Notes", Some(&work.id))
+            .await
+            .expect("the folder inside it");
+
+        http::documents::create(&base, "Plan", Some(&more.id))
+            .await
+            .expect("the document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually_labels(&mut test, "the root folder", |labels| {
+        labels.contains("Work")
+    });
+
+    click(&mut test, "Work");
+    eventually_labels(&mut test, "the folder inside it", |labels| {
+        labels.contains("Notes")
+    });
+
+    click(&mut test, "Notes");
+    eventually_labels(&mut test, "the document under both", |labels| {
+        labels.contains("Plan")
+    });
+
+    support::press_label(&mut test, text(Message::CollapseAll).as_ref());
+
+    let labels = eventually_labels(&mut test, "the closed tree", |labels| {
+        !labels.contains("Notes") && labels.contains("Work")
+    });
+    assert!(!labels.contains("Plan"), "{labels}");
+
+    // The rows are still there, and a press opens the same folder again.
+    click(&mut test, "Work");
+    eventually_labels(&mut test, "the folder open again", |labels| {
+        labels.contains("Notes")
+    });
 
     drop(server);
 }

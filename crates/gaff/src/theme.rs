@@ -14,6 +14,7 @@ define_theme! {
         accent_soft: Color,
         muted: Color,
         scrim: Color,
+        danger: Color,
     }
 }
 
@@ -29,6 +30,8 @@ const ACCENT: Color = Color::from_rgb(86, 120, 214);
 // The wash a folder paints while a carried row would land inside it.
 const ACCENT_SOFT: Color = Color::from_argb(26, 86, 120, 214);
 const SCRIM: Color = Color::from_af32rgb(0.59, 0, 0, 0);
+// A red that reads on the raised menu, so the one action with no undo stands apart.
+const DANGER: Color = Color::from_rgb(226, 108, 108);
 
 pub mod space {
     pub const XXS: f32 = 2.;
@@ -64,6 +67,9 @@ pub mod stroke {
 
 // A row is held together by its glyph, so it does not come from the spacing scale.
 pub const ROW_HEIGHT: f32 = 32.;
+
+// One level of the tree steps in by this much, so a nested mark takes its place under the name above it.
+pub const INDENT: f32 = space::XL;
 
 pub fn gaff_theme() -> Theme {
     let mut theme = dark_theme();
@@ -105,6 +111,7 @@ pub fn gaff_theme() -> Theme {
             accent_soft: Preference::Specific(ACCENT_SOFT),
             muted: Preference::Reference("text_placeholder"),
             scrim: Preference::Reference("overlay"),
+            danger: Preference::Specific(DANGER),
         },
     );
 
@@ -146,6 +153,31 @@ pub fn gaff_theme() -> Theme {
         },
     );
 
+    // A menu row takes a small radius, so a hover reads as a row and not as a pill, and keeps a margin from the edge.
+    theme.set(
+        "menu_item",
+        MenuItemThemePreference {
+            background: Preference::Specific(Color::TRANSPARENT),
+            hover_background: Preference::Reference("surface_secondary"),
+            select_background: Preference::Reference("surface_primary"),
+            border_fill: Preference::Specific(Color::TRANSPARENT),
+            focus_border_fill: Preference::Reference("border_focus"),
+            corner_radius: Preference::Specific(CornerRadius::new_all(radius::SM)),
+            color: Preference::Reference("text_primary"),
+            select_color: Preference::Reference("text_primary"),
+        },
+    );
+    theme.set(
+        "menu_container",
+        MenuContainerThemePreference {
+            background: Preference::Reference("background"),
+            padding: Preference::Specific(Gaps::new_all(space::SM)),
+            shadow: Preference::Reference("shadow"),
+            border_fill: Preference::Reference("surface_primary"),
+            corner_radius: Preference::Specific(CornerRadius::new_all(radius::MD)),
+        },
+    );
+
     theme.set(
         "typography",
         TypographyThemePreference {
@@ -180,6 +212,16 @@ pub fn gaff_theme() -> Theme {
     );
 
     theme
+}
+
+/// The size the theme gives body text, which a field shows so its words match the row they edit.
+pub fn body_size() -> f32 {
+    get_theme!(
+        None::<TypographyThemePartial>,
+        TypographyThemePreference,
+        "typography"
+    )
+    .body
 }
 
 pub fn use_palette() -> PaletteTheme {

@@ -6,27 +6,35 @@ use freya::prelude::*;
 
 use crate::http::{Document, Folder};
 use crate::ids::FolderId;
+use crate::keys::Action;
 use crate::text::{BRAND, Message, text};
-use crate::theme::{self, font, radius, space, stroke, use_palette};
+use crate::theme::{self, PaletteTheme, font, radius, space, stroke, use_palette};
 use crate::ui::{self, Child, Drop, Line, Release, Row, Screen, write};
 
 const SIDEBAR_WIDTH: f32 = 240.;
 const HEADER_HEIGHT: f32 = 32.;
 const LIST_FOOT: f32 = space::SM;
 const DIALOG_WIDTH: f32 = 320.;
-const CARET_BOX: f32 = space::LG;
-const CARET_GLYPH: f32 = space::LG;
 const MARK_BOX: f32 = space::LG;
 const MARK_GLYPH: f32 = font::SM;
-const MARK_GAP: f32 = CARET_GAP + space::XXS;
-const CARET_GAP: f32 = space::XS;
-// The chevron's own left whitespace, so text to its left still lands on the mark's ink.
-const CARET_INK: f32 = space::XS;
+const MARK_GAP: f32 = space::XS + space::XXS;
+// The row's own left inset, so the brand and a mark sit on the same line.
+const MARK_INK: f32 = space::XS;
+// The air a mark keeps on its left, at every level, so a folder never crowds the guide.
+const MARK_INSET: f32 = space::XS;
 const NAME_HEIGHT: f32 = 24.;
 const SLIDE_MS: u64 = 180;
 const ICON_GLYPH: f32 = space::LG;
 const ICON_BOX: f32 = space::XL;
-const INDENT: f32 = space::MD;
+// One width for every row menu, so the chord column lands in the same place each time.
+// The menu takes the same room as before the padding, so the hover keeps its inset.
+const MENU_WIDTH: f32 = 216.;
+// The room a chord takes, wide enough for the longest one on any platform.
+const CHORD_BOX: f32 = 84.;
+const NAME_BOX: f32 = MENU_WIDTH - MARK_BOX - space::SM - CHORD_BOX;
+// A menu row keeps the same padding on both axes, so a hover holds its words evenly.
+const ITEM_PADDING: f32 = space::SM;
+const ITEM_BOX: f32 = MENU_WIDTH + ITEM_PADDING * 2.;
 // The room past the last row is two rows deep, so a carry to the foot of the list is easy to land.
 const TAIL_ROWS: f32 = 2.;
 
@@ -181,6 +189,14 @@ fn header(screen: &Screen) -> Element {
             screen.new_document(screen.create_parent());
         }
     };
+    let collapse_all = {
+        let screen = screen.clone();
+
+        move |_: Event<PressEventData>| {
+            screen.commit_rename();
+            screen.collapse_all();
+        }
+    };
 
     rect()
         .horizontal()
@@ -188,7 +204,7 @@ fn header(screen: &Screen) -> Element {
         .height(Size::px(HEADER_HEIGHT))
         .main_align(Alignment::SpaceBetween)
         .cross_align(Alignment::Center)
-        .padding((0., 0., 0., CARET_INK))
+        .padding((0., 0., 0., MARK_INK))
         .on_pointer_move(over_header)
         .on_mouse_up(let_go)
         .child(label().body().theme_color().text(BRAND).into_element())
@@ -197,16 +213,22 @@ fn header(screen: &Screen) -> Element {
                 .horizontal()
                 .spacing(space::XS)
                 .child(glyph(
+                    "file-plus",
+                    icons::lucide::file_plus(),
+                    hinted(Action::NewDocument),
+                    new_document,
+                ))
+                .child(glyph(
                     "folder-plus",
                     icons::lucide::folder_plus(),
-                    Message::NewFolder,
+                    hinted(Action::NewFolder),
                     new_folder,
                 ))
                 .child(glyph(
-                    "file-plus",
-                    icons::lucide::file_plus(),
-                    Message::NewDocument,
-                    new_document,
+                    "chevrons-down-up",
+                    icons::lucide::chevrons_down_up(),
+                    Message::CollapseAll,
+                    collapse_all,
                 ))
                 .into_element(),
         )
@@ -220,6 +242,8 @@ fn glyph(
     hint: Message,
     press: impl FnMut(Event<PressEventData>) + 'static,
 ) -> Element {
+    let palette = use_palette();
+
     rect()
         .width(Size::px(ICON_BOX))
         .height(Size::px(ICON_BOX))
@@ -227,27 +251,29 @@ fn glyph(
         .corner_radius(radius::SM)
         .cursor(CursorIcon::Pointer)
         .a11y_alt(text(hint).into_owned())
-        .child(icon(name, bytes, ICON_GLYPH))
+        .child(icon(name, bytes, ICON_GLYPH, palette.muted))
         .on_press(press)
         .into_element()
 }
 
-// An icon is a quiet mark, so it takes one colour and one of two sizes.
-fn icon(name: &'static str, bytes: Bytes, size: f32) -> impl IntoElement {
+// An icon is a quiet mark: the caller names its colour and its size.
+fn icon(name: &'static str, bytes: Bytes, size: f32, color: Color) -> impl IntoElement {
     SvgViewer::new((name, bytes))
-        .color(use_palette().muted)
+        .color(color)
         .width(Size::px(size))
         .height(Size::px(size))
 }
 
 // A row names its kind by shape, so a folder and a document read apart at a glance.
 fn mark(name: &'static str, bytes: Bytes) -> Element {
+    let palette = use_palette();
+
     rect()
         .width(Size::px(MARK_BOX))
         .height(Size::px(MARK_BOX))
-        .margin((0., MARK_GAP, 0., 0.))
+        .margin((0., MARK_GAP, 0., MARK_INSET))
         .center()
-        .child(icon(name, bytes, MARK_GLYPH))
+        .child(icon(name, bytes, MARK_GLYPH, palette.muted))
         .into_element()
 }
 
@@ -540,7 +566,7 @@ fn folder_row(screen: &Screen, folder: &Folder, depth: usize, open: bool, ctx: &
     let row = Row::Folder(folder.id.clone());
     let shown = folder.name.clone();
     let renaming = screen.renaming.read().as_ref() == Some(&row);
-    let menu = row_menu(&screen, &row, &folder.name);
+    let menu = row_menu(&screen, &row);
     let name = folder.name.clone();
     let row_content = content(&screen, *field, renaming, shown, &name);
 
@@ -553,7 +579,7 @@ fn folder_row(screen: &Screen, folder: &Folder, depth: usize, open: bool, ctx: &
         .cross_align(Alignment::Center)
         .children(
             left.into_iter()
-                .chain([caret(open), folder_mark(open), row_content])
+                .chain([folder_mark(open), row_content])
                 .collect::<Vec<_>>(),
         )
         .into_element();
@@ -581,7 +607,7 @@ fn document_row(screen: &Screen, document: &Document, depth: usize, ctx: &RowCtx
     let screen = screen.clone();
     let row = Row::Document(document.id.clone());
     let renaming = screen.renaming.read().as_ref() == Some(&row);
-    let menu = row_menu(&screen, &row, &document.title);
+    let menu = row_menu(&screen, &row);
     let title = document.title.clone();
     let row_content = content(&screen, *field, renaming, title.clone(), &title);
 
@@ -594,13 +620,7 @@ fn document_row(screen: &Screen, document: &Document, depth: usize, ctx: &RowCtx
         .cross_align(Alignment::Center)
         .children(
             left.into_iter()
-                .chain([
-                    rect()
-                        .width(Size::px(under_name(depth) - depth as f32 * INDENT))
-                        .into_element(),
-                    document_mark(),
-                    row_content,
-                ])
+                .chain([document_mark(), row_content])
                 .collect::<Vec<_>>(),
         )
         .into_element();
@@ -708,11 +728,11 @@ fn gutters(depth: usize, guides: &[bool]) -> Vec<Element> {
     let mut at = 0.;
 
     for level in 0..depth {
-        let centre = level as f32 * INDENT + CARET_BOX / 2.;
+        // A spine runs under the mark it hangs from, inside that level's band.
+        let spine = level as f32 * theme::INDENT + MARK_INSET + MARK_BOX / 2.;
 
-        if centre > at {
-            parts.push(space_of(centre - at));
-            at = centre;
+        if spine > at {
+            parts.push(space_of(spine - at));
         }
 
         let paint: Fill = if guides.get(level).copied().unwrap_or_default() {
@@ -728,10 +748,10 @@ fn gutters(depth: usize, guides: &[bool]) -> Vec<Element> {
                 .background(paint)
                 .into_element(),
         );
-        at += stroke::HAIRLINE;
+        at = spine + stroke::HAIRLINE;
     }
 
-    let end = depth as f32 * INDENT;
+    let end = depth as f32 * theme::INDENT;
 
     if end > at {
         parts.push(space_of(end - at));
@@ -746,10 +766,6 @@ fn space_of(width: f32) -> Element {
 
 // A document sits under the name of the folder that holds it, past the room its chevron takes.
 // A root document takes the same room, so the two kinds share a mark column.
-fn under_name(depth: usize) -> f32 {
-    depth.saturating_sub(1) as f32 * INDENT + CARET_BOX + CARET_GAP
-}
-
 fn row_shell(screen: &Screen, row: &Row, body: Element, slides: bool, branch: &[Row]) -> Rect {
     // A row in flight covers what it passes over; the rest only paint when they hold a mark.
     let paint = fill(screen, row);
@@ -770,7 +786,7 @@ fn row_shell(screen: &Screen, row: &Row, body: Element, slides: bool, branch: &[
 
 // The drop line takes a row of its own, so no guide can paint over it, and starts at its level.
 fn drop_line(depth: usize) -> Element {
-    let indent = depth as f32 * INDENT + CARET_INK + space::XXS;
+    let indent = depth as f32 * theme::INDENT + MARK_INK;
     let marker = use_palette().marker;
 
     rect()
@@ -827,31 +843,21 @@ fn content(
         true
     };
 
-    Input::new(value)
-        .a11y_id(field)
-        .auto_focus(true)
+    // The field shows the name it edits, so it takes the row's type from the box around it.
+    rect()
         .width(Size::fill())
         .height(Size::px(NAME_HEIGHT))
-        .placeholder(hint.to_string())
-        .on_submit(submit)
-        .on_pre_key_down(keys)
-        .into_element()
-}
-
-// One box for both states, with a gap before the name, so nothing moves when the folder opens.
-fn caret(open: bool) -> Element {
-    let (name, glyph) = if open {
-        ("chevron-down", icons::lucide::chevron_down())
-    } else {
-        ("chevron-right", icons::lucide::chevron_right())
-    };
-
-    rect()
-        .width(Size::px(CARET_BOX))
-        .height(Size::px(theme::ROW_HEIGHT))
-        .margin((0., CARET_GAP, 0., 0.))
-        .center()
-        .child(icon(name, glyph, CARET_GLYPH))
+        .font_size(theme::body_size())
+        .child(
+            Input::new(value)
+                .a11y_id(field)
+                .auto_focus(true)
+                .width(Size::fill())
+                .height(Size::fill())
+                .placeholder(hint.to_string())
+                .on_submit(submit)
+                .on_pre_key_down(keys),
+        )
         .into_element()
 }
 
@@ -924,6 +930,7 @@ fn pointer_down(
             && mouse.button == Some(MouseButton::Right)
         {
             screen.commit_rename();
+            screen.select(&row);
             ContextMenu::open_from_down(menu.clone());
 
             return;
@@ -967,12 +974,9 @@ fn click(screen: &Screen, row: &Row) {
     }
 }
 
-fn row_menu(screen: &Screen, row: &Row, name: &str) -> Menu {
-    let mut menu = Menu::new().child(
-        MenuButton::new()
-            .child(text(Message::Rename).into_owned())
-            .on_press(rename_handler(screen, row)),
-    );
+fn row_menu(screen: &Screen, row: &Row) -> Menu {
+    let palette = use_palette();
+    let mut menu = Menu::new();
 
     // A folder makes its own children: the row under the pointer names the place.
     if let Row::Folder(id) = row {
@@ -982,40 +986,127 @@ fn row_menu(screen: &Screen, row: &Row, name: &str) -> Menu {
         let for_document = screen.clone();
 
         menu = menu
-            .child(
-                MenuButton::new()
-                    .child(text(Message::NewFolder).into_owned())
-                    .on_press(move |_| {
-                        for_folder.new_folder(Some(inside_folder.clone()));
-                        ContextMenu::close();
-                    }),
-            )
-            .child(
-                MenuButton::new()
-                    .child(text(Message::NewDocument).into_owned())
-                    .on_press(move |_| {
-                        for_document.new_document(Some(inside_document.clone()));
-                        ContextMenu::close();
-                    }),
-            );
+            .child(menu_row(Action::NewFolder, &palette, move |_| {
+                for_folder.new_folder(Some(inside_folder.clone()));
+                ContextMenu::close();
+            }))
+            .child(menu_row(Action::NewDocument, &palette, move |_| {
+                for_document.new_document(Some(inside_document.clone()));
+                ContextMenu::close();
+            }));
     }
 
     let screen_here = screen.clone();
     let row_here = row.clone();
-    let title = text(Message::DeleteTitle {
-        name: name.to_string(),
-    })
-    .into_owned();
-    let detail = detail_for(screen, row).map(Cow::into_owned);
 
-    menu.child(
-        MenuButton::new()
-            .child(text(Message::Delete).into_owned())
-            .on_press(move |_| {
-                screen_here.ask_delete(row_here.clone(), title.clone(), detail.clone());
-                ContextMenu::close();
-            }),
-    )
+    menu.child(menu_row(
+        Action::Rename,
+        &palette,
+        rename_handler(screen, row),
+    ))
+    .child(separator(&palette))
+    .child(menu_row(Action::Delete, &palette, move |_| {
+        ask_delete(&screen_here, &row_here);
+        ContextMenu::close();
+    }))
+}
+
+// One menu row: mark, name, then the chord pushed to the right edge.
+fn menu_row(
+    action: Action,
+    palette: &PaletteTheme,
+    press: impl FnMut(Event<PressEventData>) + 'static,
+) -> MenuItem {
+    let chord = action.chord();
+    let color = tone(action, palette);
+
+    MenuItem::new()
+        .padding(Gaps::new_all(ITEM_PADDING))
+        .on_press(press)
+        .child(
+            rect()
+                .horizontal()
+                .width(Size::px(MENU_WIDTH))
+                .cross_align(Alignment::Center)
+                .child(action_mark(action, color))
+                .child(rect().width(Size::px(space::SM)).into_element())
+                .child(rect().width(Size::px(NAME_BOX)).child(names(action, color)))
+                .child(
+                    label()
+                        .caption()
+                        .color(color)
+                        .width(Size::px(CHORD_BOX))
+                        .text_align(TextAlign::End)
+                        .max_lines(1)
+                        .text(chord.glyph),
+                ),
+        )
+}
+
+// A mark stands in the same box as the rows, so the menu reads as part of the tree.
+fn action_mark(action: Action, color: Color) -> Element {
+    let (name, bytes) = match action {
+        Action::NewFolder => ("folder-plus", icons::lucide::folder_plus()),
+        Action::NewDocument => ("file-plus", icons::lucide::file_plus()),
+        Action::Rename => ("pencil", icons::lucide::pencil()),
+        Action::Delete => ("trash-2", icons::lucide::trash_2()),
+    };
+
+    rect()
+        .width(Size::px(MARK_BOX))
+        .height(Size::px(MARK_BOX))
+        .center()
+        .child(icon(name, bytes, MARK_GLYPH, color))
+        .into_element()
+}
+
+// The one action with no undo stands in the danger colour.
+fn tone(action: Action, palette: &PaletteTheme) -> Color {
+    match action {
+        Action::Delete => palette.danger,
+        _ => palette.muted,
+    }
+}
+
+fn words(action: Action) -> Message {
+    match action {
+        Action::NewFolder => Message::NewFolder,
+        Action::NewDocument => Message::NewDocument,
+        Action::Rename => Message::Rename,
+        Action::Delete => Message::Delete,
+    }
+}
+
+// A header icon names the chord the menu shows, so a reader hears the same key.
+fn hinted(action: Action) -> Message {
+    Message::WithChord {
+        message: Box::new(words(action)),
+        chord: action.chord().glyph,
+    }
+}
+
+fn names(action: Action, color: Color) -> impl IntoElement {
+    let label = label().body().max_lines(1).text(text(words(action)));
+
+    if action == Action::Delete {
+        return label.color(color).into_element();
+    }
+
+    label.theme_color().into_element()
+}
+
+// A hairline above Delete says the next action has no undo. It runs the width of a row, with air above and below.
+fn separator(palette: &PaletteTheme) -> Element {
+    rect()
+        .width(Size::px(ITEM_BOX))
+        .padding((space::SM, 0., space::SM, 0.))
+        .child(
+            rect()
+                .width(Size::fill())
+                .height(Size::px(stroke::HAIRLINE))
+                .background(palette.hairline),
+        )
+        .into_element()
 }
 
 fn rename_handler(screen: &Screen, row: &Row) -> impl FnMut(Event<PressEventData>) + 'static {
@@ -1028,6 +1119,17 @@ fn rename_handler(screen: &Screen, row: &Row) -> impl FnMut(Event<PressEventData
     }
 }
 
+// The menu and the chord both ask, so the confirm is built in one place.
+fn ask_delete(screen: &Screen, row: &Row) {
+    let Some(name) = screen.name_of(row) else {
+        return;
+    };
+    let title = text(Message::DeleteTitle { name }).into_owned();
+    let detail = detail_for(screen, row).map(Cow::into_owned);
+
+    screen.ask_delete(row.clone(), title, detail);
+}
+
 // A closed folder hides what it holds, so a folder says how much goes with it.
 fn detail_for(screen: &Screen, row: &Row) -> Option<Cow<'static, str>> {
     match row {
@@ -1036,5 +1138,54 @@ fn detail_for(screen: &Screen, row: &Row) -> Option<Cow<'static, str>> {
             count => Some(text(Message::DeleteFolderDocuments { count })),
         },
         Row::Document(_) => None,
+    }
+}
+
+/// The chords the menu shows, taken from the window while no menu is open.
+pub(crate) fn keys(
+    screen: &Screen,
+    editing: AccessibilityId,
+) -> impl FnMut(Event<KeyboardEventData>) + 'static {
+    let screen = screen.clone();
+
+    move |event: Event<KeyboardEventData>| {
+        // A name field and the confirm own the keys they need.
+        if screen.renaming.read().is_some() || screen.confirm.read().is_some() {
+            return;
+        }
+
+        let taken = Action::ALL
+            .into_iter()
+            .find(|action| action.chord().holds(&event.key, event.modifiers));
+        let Some(action) = taken else {
+            return;
+        };
+
+        // A text field answers the delete key itself, so the row keeps its place there.
+        if action == Action::Delete && editing.is_focused() {
+            return;
+        }
+
+        ContextMenu::close();
+        run(&screen, action);
+    }
+}
+
+fn run(screen: &Screen, action: Action) {
+    let selected = screen.selected.read().clone();
+
+    match action {
+        Action::NewFolder => screen.new_folder(screen.create_parent()),
+        Action::NewDocument => screen.new_document(screen.create_parent()),
+        Action::Rename => {
+            if let Some(row) = selected {
+                screen.start_rename(&row);
+            }
+        }
+        Action::Delete => {
+            if let Some(row) = selected {
+                ask_delete(screen, &row);
+            }
+        }
     }
 }

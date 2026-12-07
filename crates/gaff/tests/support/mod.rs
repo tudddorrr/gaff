@@ -11,9 +11,10 @@ use freya::prelude::{CursorPoint, Key, MouseButton};
 use freya_core::elements::label::LabelElement;
 use freya_core::elements::paragraph::ParagraphElement;
 use freya_core::elements::rect::RectElement;
-use freya_core::events::platform::{MouseEventName, PlatformEvent};
+use freya_core::events::platform::{KeyboardEventName, MouseEventName, PlatformEvent};
 use freya_testing::TestingRunner;
 use gaff::discovery;
+use gaff::keys::Action;
 use gaff::ui::{self, Start};
 
 const SIZE: (f32, f32) = (1280., 720.);
@@ -414,7 +415,9 @@ pub fn point_by_label(test: &mut Window, text: &str) -> Option<(f64, f64)> {
     test.find(|node, element| {
         let rect = (element as &dyn std::any::Any).downcast_ref::<RectElement>()?;
 
-        if rect.accessibility.builder.label() != Some(text) {
+        let label = rect.accessibility.builder.label()?;
+
+        if !reads_as(label, text) {
             return None;
         }
 
@@ -422,6 +425,27 @@ pub fn point_by_label(test: &mut Window, text: &str) -> Option<(f64, f64)> {
 
         Some((center.x as f64, center.y as f64))
     })
+}
+
+// A chord carries modifiers, so a plain press_key cannot stand in for one.
+pub fn press_chord(test: &mut Window, action: Action) {
+    let chord = action.chord();
+
+    test.send_event(PlatformEvent::Keyboard {
+        name: KeyboardEventName::KeyDown,
+        key: chord.key,
+        code: freya::prelude::Code::Unidentified,
+        modifiers: chord.modifiers,
+    });
+    test.sync_and_update();
+}
+
+// A header icon adds its chord to the label, so a name finds the control it names and nothing looser.
+fn reads_as(label: &str, text: &str) -> bool {
+    label == text
+        || label
+            .strip_prefix(text)
+            .is_some_and(|rest| rest.starts_with(" ("))
 }
 
 pub fn press_label(test: &mut Window, text: &str) {

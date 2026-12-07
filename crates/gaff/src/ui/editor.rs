@@ -1,10 +1,11 @@
 use freya::prelude::*;
 
+use crate::keys::Action;
 use crate::text::{Message, text};
 use crate::theme::{font, space, use_palette};
 use crate::ui::{self, Screen, write};
 
-pub fn pane(screen: &Screen) -> Element {
+pub fn pane(screen: &Screen, editing: AccessibilityId) -> Element {
     let let_go = ui::release_anywhere(screen);
 
     if screen.open.read().is_none() {
@@ -17,13 +18,20 @@ pub fn pane(screen: &Screen) -> Element {
         .child(
             ResizableContainer::new()
                 .direction(Direction::Horizontal)
-                .panel(ResizablePanel::new(PanelSize::percent(50.)).child(source(screen)))
+                .panel(ResizablePanel::new(PanelSize::percent(50.)).child(source(screen, editing)))
                 .panel(ResizablePanel::new(PanelSize::percent(50.)).child(preview(screen))),
         )
         .into_element()
 }
 
-fn source(screen: &Screen) -> Element {
+// A chord belongs to the window, so the field hands it over before it types the letter.
+fn hands_over(event: Event<KeyboardEventData>) -> bool {
+    !Action::ALL
+        .into_iter()
+        .any(|action| action.chord().holds(&event.key, event.modifiers))
+}
+
+fn source(screen: &Screen, editing: AccessibilityId) -> Element {
     let screen = screen.clone();
     let renaming = screen.renaming.read().is_some();
     let value = WritableSetter::new(screen.text, move |text: String| {
@@ -40,10 +48,12 @@ fn source(screen: &Screen) -> Element {
         .font_size(font::MD)
         .child(
             Input::new(value)
+                .a11y_id(editing)
                 .multiline(true)
                 .flat()
                 .expanded()
                 .auto_focus(!renaming)
+                .on_pre_key_down(hands_over)
                 .width(Size::fill())
                 .height(Size::fill()),
         )

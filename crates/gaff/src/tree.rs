@@ -519,6 +519,11 @@ impl Screen {
         write(self.expanded, expanded);
     }
 
+    /// Every folder closed, so the whole tree reads at one level.
+    pub fn collapse_all(&self) {
+        write(self.expanded, Vec::new());
+    }
+
     pub fn is_expanded(&self, folder: &FolderId) -> bool {
         self.expanded.read().contains(folder)
     }
