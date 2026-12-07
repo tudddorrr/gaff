@@ -96,6 +96,63 @@ fn a_document_in_a_folder_sits_under_it() {
 }
 
 #[test]
+fn every_level_steps_in_once() {
+    shows(
+        "A folder and a document at one level share a column, and each level inside steps in once.",
+    );
+
+    let dir = temp_dir("organise-guides");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        let work = http::folders::create(&base, "Work", None)
+            .await
+            .expect("a new folder");
+        let chapter = http::folders::create(&base, "Chapter", Some(&work.id))
+            .await
+            .expect("a folder inside Work");
+
+        http::documents::create(&base, "Plan", Some(&work.id))
+            .await
+            .expect("a document in Work");
+        http::documents::create(&base, "Leaf", Some(&chapter.id))
+            .await
+            .expect("a document in Chapter");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually_labels(&mut test, "the folder in the tree", |labels| {
+        labels.contains("Work")
+    });
+
+    click(&mut test, "Work");
+    eventually_labels(&mut test, "the rows inside Work", |labels| {
+        labels.contains("Chapter")
+    });
+
+    click(&mut test, "Chapter");
+    eventually_labels(&mut test, "the rows inside Chapter", |labels| {
+        labels.contains("Leaf")
+    });
+
+    let indent = gaff::theme::INDENT as f64;
+    let work = support::left_of(&mut test, "Work").expect("the root folder");
+    let chapter = support::left_of(&mut test, "Chapter").expect("the folder inside Work");
+    let plan = support::left_of(&mut test, "Plan").expect("the document inside Work");
+    let leaf = support::left_of(&mut test, "Leaf").expect("the document inside Chapter");
+
+    assert_eq!(chapter - work, indent, "one level inside steps in once");
+    assert_eq!(plan, chapter, "a folder and a document share a column");
+    assert_eq!(leaf - chapter, indent, "two levels inside steps in twice");
+
+    drop(server);
+}
+
+#[test]
 fn dismissing_a_new_row_leaves_nothing_behind() {
     shows(
         "Escape on a row that was never named removes it, so no stray Untitled is left in the tree.",
