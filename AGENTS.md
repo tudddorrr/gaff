@@ -78,7 +78,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 
 ```
 pnpm -C server install
-sh scripts/dev.sh             # server plus client, one command
+sh scripts/dev.sh             # server plus client; a save rebuilds the client and reopens it
 pnpm -C server dev            # server only, ports come from server.url
 pnpm -C server test
 pnpm -C server typecheck

@@ -7,7 +7,7 @@ use crate::http::{self, Document, Folder};
 use crate::ids::{DocumentId, FolderId, UserId};
 use crate::startup::Start;
 use crate::state;
-use crate::sync::{self, Replica, Sync};
+use crate::sync::{self, Live, Replica, Sync};
 use crate::text::{self, Message};
 use crate::tree::{Drag, Press, Row};
 use crate::ui::{take, write};
@@ -56,6 +56,8 @@ pub struct Screen {
     // The row whose nesting is drawn.
     pub hovered: State<Option<Row>>,
     pub selected: State<Option<Row>>,
+    // How the socket to the room stands, so the pane can word it.
+    pub live: State<Live>,
     pub pointer: State<Option<(f64, f64)>>,
     // The second field is the token of that wait.
     pub dwell: State<Option<(FolderId, u64)>>,
@@ -96,6 +98,7 @@ impl Screen {
             shift: State::create(None),
             hovered: State::create(None),
             selected: State::create(None),
+            live: State::create(Live::Open),
             pointer: State::create(None),
             dwell: State::create(None),
             waits: State::create(0),
@@ -146,8 +149,11 @@ impl Screen {
             return;
         }
 
+        let saved = state::load(&self.start.data_dir);
         let documents = self.documents.read();
-        let last = state::last_document(&self.start.data_dir)
+        let last = saved
+            .document
+            .clone()
             .filter(|id| documents.iter().any(|document| &document.id == id))
             .or_else(|| documents.first().map(|document| document.id.clone()));
 
@@ -156,16 +162,62 @@ impl Screen {
         if let Some(document) = last {
             self.open_document(document);
         }
+
+        self.restore(&saved);
+        // The open document saved the view before the restored folders and row went back in.
+        self.remember_view();
+    }
+
+    // A row or a folder the server no longer holds is dropped, so a stale file never hides the tree.
+    fn restore(&self, saved: &state::View) {
+        let folders = self.folders.read();
+        let kept = saved
+            .expanded
+            .iter()
+            .filter(|id| folders.iter().any(|folder| &folder.id == *id))
+            .cloned()
+            .collect();
+
+        drop(folders);
+        write(self.expanded, kept);
+
+        let Some(row) = saved.selected.clone().filter(|row| self.has_row(row)) else {
+            return;
+        };
+
+        write(self.selected, Some(row));
+    }
+
+    fn has_row(&self, row: &Row) -> bool {
+        match row {
+            Row::Folder(id) => self.folders.read().iter().any(|folder| &folder.id == id),
+            Row::Document(id) => self
+                .documents
+                .read()
+                .iter()
+                .any(|document| &document.id == id),
+        }
     }
 
     pub fn open_document(&self, document: DocumentId) {
-        state::remember(&self.start.data_dir, document.clone());
         write(self.selected, Some(Row::Document(document.clone())));
         write(self.open, Some(document));
+        self.remember_view();
     }
 
     pub fn select(&self, row: &Row) {
         write(self.selected, Some(row.clone()));
+        self.remember_view();
+    }
+
+    pub fn remember_view(&self) {
+        let view = state::View {
+            document: self.open.read().clone(),
+            expanded: self.expanded.read().clone(),
+            selected: self.selected.read().clone(),
+        };
+
+        state::save(&self.start.data_dir, &view);
     }
 
     /// Where a new row goes: under the selected folder, beside the selected document.
@@ -418,9 +470,11 @@ impl Screen {
         );
         let replica = session.replica();
         let mut changes = replica.changed();
+        let mut watched = replica.watched();
 
         write(self.replica, Some(Arc::clone(&replica)));
         write(self.text, replica.text());
+        write(self.live, replica.live());
         write(
             self.session,
             Some(sync::runtime().spawn(async move {
@@ -428,8 +482,23 @@ impl Screen {
             })),
         );
 
-        while changes.changed().await.is_ok() {
-            write(self.text, replica.text());
+        loop {
+            tokio::select! {
+                changed = changes.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+
+                    write(self.text, replica.text());
+                }
+                moved = watched.changed() => {
+                    if moved.is_err() {
+                        return;
+                    }
+
+                    write(self.live, *watched.borrow());
+                }
+            }
         }
     }
 }

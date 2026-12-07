@@ -43,6 +43,8 @@ pub async fn ask<T: Send + 'static>(task: impl Future<Output = T> + Send + 'stat
 // The socket shares the HTTP port; the server answers it next to /health.
 const PATH: &str = "/sync";
 const RETRY: Duration = Duration::from_millis(500);
+// Each failed attempt waits twice as long as the one before, up to this, so a server that stays down is not hammered.
+const RETRY_MAX: Duration = Duration::from_secs(5);
 // The server drops a client that says nothing for 60 s, and a fresh room replays its log.
 const KEEPALIVE: Duration = Duration::from_secs(20);
 
@@ -96,11 +98,22 @@ impl From<yrs::error::UpdateError> for Error {
     }
 }
 
+/// How the socket to the room stands, so the pane can word it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Live {
+    // No socket yet, or one that just ended: the retry loop is running.
+    Waiting,
+    Open,
+    // A refusal ends the retries, so this state stays until the document changes.
+    Refused,
+}
+
 pub struct Replica {
     doc: Doc,
     text: TextRef,
     outbox: mpsc::UnboundedSender<Vec<u8>>,
     changes: watch::Sender<u64>,
+    live: watch::Sender<Live>,
 }
 
 impl Replica {
@@ -112,12 +125,14 @@ impl Replica {
         });
         let text = doc.get_or_insert_text(TEXT);
         let (changes, _) = watch::channel(0);
+        let (live, _) = watch::channel(Live::Waiting);
 
         Self {
             doc,
             text,
             outbox,
             changes,
+            live,
         }
     }
 
@@ -157,6 +172,24 @@ impl Replica {
     // Wakes a reader after a remote update lands.
     pub fn changed(&self) -> watch::Receiver<u64> {
         self.changes.subscribe()
+    }
+
+    pub fn live(&self) -> Live {
+        *self.live.borrow()
+    }
+
+    // Wakes a reader when the socket opens, drops, or is refused.
+    pub fn watched(&self) -> watch::Receiver<Live> {
+        self.live.subscribe()
+    }
+
+    fn set_live(&self, now: Live) {
+        self.live.send_if_modified(|state| {
+            let seen = *state != now;
+            *state = now;
+
+            seen
+        });
     }
 
     fn state_vector(&self) -> StateVector {
@@ -228,11 +261,28 @@ impl Sync {
     // Ports change when the server restarts, so every attempt reads server.url again.
     // A refusal is terminal: the same attempt fails until the token or the document changes.
     pub async fn run(mut self) -> Error {
+        let mut wait = RETRY;
+
         loop {
-            match self.session().await {
-                Err(refused @ Error::Refused(_)) => return refused,
-                _ => tokio::time::sleep(RETRY).await,
+            let attempt = tokio::time::Instant::now();
+            let outcome = self.session().await;
+
+            match outcome {
+                Err(refused @ Error::Refused(_)) => {
+                    self.replica.set_live(Live::Refused);
+
+                    return refused;
+                }
+                _ => self.replica.set_live(Live::Waiting),
             }
+
+            // A session that held for a while says the server was there, so the next wait starts short.
+            if attempt.elapsed() > RETRY_MAX {
+                wait = RETRY;
+            }
+
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(RETRY_MAX);
         }
     }
 
@@ -248,6 +298,8 @@ impl Sync {
             outbox,
             ..
         } = self;
+
+        replica.set_live(Live::Open);
 
         sink.send(Frame::binary(auth_frame(document, token)))
             .await?;
