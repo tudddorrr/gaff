@@ -29,9 +29,10 @@ One window: a folder tree on the left, a document on the right. The tree comes f
 - The two maker chords answer the same as the header icons, so a chord shown in the menu and an icon in the header never disagree. The icons name their chord to a screen reader.
 - A chord stays quiet while a name field or the delete confirm holds the keyboard, and Delete stays quiet while the document field is focused. A typed key then edits text, and never removes a row.
 - A failed request puts one line above the tree with Retry beside it. The line stays until the request works or the person dismisses it.
+- A room that drops draws one line at the foot of the sidebar, Reconnecting..., and the line goes when the room answers again. A refusal draws Cannot open this document. instead, in the danger colour.
 - Deleting a document takes its `document_update`, comment and `agent_edit_source` rows with it, through the foreign keys SQLite enforces.
 - Deleting a folder takes the folders under it and their documents. The confirm names how many documents go.
-- The last opened document id sits in `state.json` in the data directory and opens again at the next launch.
+- `state.json` in the data directory holds the open document, the open folders and the selected row, so the window comes back as it was left. A row or a folder the server no longer holds is dropped from it.
 
 ## Rules
 
@@ -48,6 +49,7 @@ One window: a folder tree on the left, a document on the right. The tree comes f
 - The folder that would take a carried row, and every row of it in sight, is washed in a faint accent, drawn as one block: rounded at its two ends and square between them. A folder offers neither itself nor anything it holds.
 - A new row takes one past its last sibling as `position`.
 - A chord lives in `keys.rs`, one entry per action: the modifier, the key and the printed glyph. The menu and the window read that one entry, so a chord shown is a chord that runs.
+- A dropped room retries by itself, and each attempt waits twice as long as the one before, up to five seconds. A refusal ends the retries, because the same attempt fails until the token or the document changes.
 - macOS takes the command key, Windows and Linux take control, chosen at build time from the target. A glyph sits beside its key, so a signpost cannot drift from the key it runs.
 
 ## Not now

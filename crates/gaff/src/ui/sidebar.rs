@@ -7,6 +7,7 @@ use freya::prelude::*;
 use crate::http::{Document, Folder};
 use crate::ids::FolderId;
 use crate::keys::Action;
+use crate::sync::Live;
 use crate::text::{BRAND, Message, text};
 use crate::theme::{self, PaletteTheme, font, radius, space, stroke, use_palette};
 use crate::ui::{self, Child, Drop, Line, Release, Row, Screen, write};
@@ -131,6 +132,8 @@ pub fn sidebar(screen: &Screen) -> Element {
     rect()
         .width(Size::px(SIDEBAR_WIDTH))
         .height(Size::fill())
+        // Flex, so the tree takes the leftover height and the room's line keeps its own at the foot.
+        .content(Content::flex())
         .background(palette.raised)
         .padding(space::MD)
         .spacing(space::XS)
@@ -143,14 +146,35 @@ pub fn sidebar(screen: &Screen) -> Element {
         .child(header(&screen))
         .child(notice(&screen))
         .child(
-            ScrollView::new().expanded().show_scrollbar(true).child(
-                rect()
-                    .width(Size::fill())
-                    .padding((0., 0., LIST_FOOT, 0.))
-                    .children(listed)
-                    .into_element(),
+            // A scroll view always fills, so this box takes the flex and leaves the foot its height.
+            rect().width(Size::fill()).height(Size::flex(1.)).child(
+                ScrollView::new().expanded().show_scrollbar(true).child(
+                    rect()
+                        .width(Size::fill())
+                        .padding((0., 0., LIST_FOOT, 0.))
+                        .children(listed)
+                        .into_element(),
+                ),
             ),
         )
+        .child(live(&screen))
+        .into_element()
+}
+
+// The room's state sits at the foot of the tree, out of the way of the text.
+fn live(screen: &Screen) -> Element {
+    let palette = use_palette();
+    let (message, color) = match *screen.live.read() {
+        Live::Open => return rect().into_element(),
+        Live::Waiting => (Message::Reconnecting, palette.muted),
+        Live::Refused => (Message::RoomRefused, palette.danger),
+    };
+
+    label()
+        .caption()
+        .color(color)
+        .max_lines(3)
+        .text(text(message))
         .into_element()
 }
 

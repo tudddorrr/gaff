@@ -1,4 +1,5 @@
 use freya::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::http::{self, Document, Folder};
 use crate::ids::{DocumentId, FolderId};
@@ -8,7 +9,7 @@ use crate::theme;
 use crate::ui::write;
 
 /// What a row in the tree names. A folder and a document never share an id.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Row {
     Folder(FolderId),
     Document(DocumentId),
@@ -505,6 +506,7 @@ impl Screen {
 
         expanded.push(folder.clone());
         write(self.expanded, expanded);
+        self.remember_view();
     }
 
     pub fn toggle(&self, folder: &FolderId) {
@@ -517,11 +519,13 @@ impl Screen {
         let mut expanded = self.expanded.read().clone();
         expanded.retain(|one| one != folder);
         write(self.expanded, expanded);
+        self.remember_view();
     }
 
     /// Every folder closed, so the whole tree reads at one level.
     pub fn collapse_all(&self) {
         write(self.expanded, Vec::new());
+        self.remember_view();
     }
 
     pub fn is_expanded(&self, folder: &FolderId) -> bool {
