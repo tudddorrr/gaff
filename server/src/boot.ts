@@ -24,7 +24,7 @@ export async function start() {
 
   const owner = await localUser(orm.em)
   const sync = createSync(orm.em)
-  const http = await startHttp(PORT, sync.upgrade, { em: orm.em, owner })
+  const http = await startHttp(PORT, sync.upgrade, { em: orm.em, owner, rooms: sync.rooms })
   const url = `http://127.0.0.1:${bound(http.server).port}`
 
   await publish(url, owner)

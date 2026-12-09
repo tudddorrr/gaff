@@ -1,4 +1,4 @@
-use freya::prelude::{Key, Modifiers, NamedKey};
+use freya::prelude::{Event, Key, KeyboardEventData, Modifiers, NamedKey};
 
 /// One thing the row menu offers, with the chord that runs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,13 @@ impl Action {
             },
         }
     }
+}
+
+/// A field hands a chord to the window before it types the letter, so a chord runs wherever the caret sits.
+pub fn hands_over(event: Event<KeyboardEventData>) -> bool {
+    !Action::ALL
+        .into_iter()
+        .any(|action| action.chord().holds(&event.key, event.modifiers))
 }
 
 /// The modifier, the key and the printed glyph of one chord, kept together so a signpost cannot drift from its key.

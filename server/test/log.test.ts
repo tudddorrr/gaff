@@ -36,7 +36,7 @@ test('a flush whose document is gone gives up instead of retrying forever', asyn
 
   const log = new UpdateLog(app.orm.em)
 
-  log.buffer(document, new Uint8Array([1]), app.owner as UserId, 'user')
+  log.buffer(document, new Uint8Array([1]), app.owner as UserId, 'user', null)
 
   // The delete lands inside the one second the log holds the edit for.
   await em.fork().nativeDelete(Document, { id: document })

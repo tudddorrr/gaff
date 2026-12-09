@@ -10,8 +10,12 @@ import * as createDocument from './routes/create-document.ts'
 import * as createFolder from './routes/create-folder.ts'
 import * as deleteDocument from './routes/delete-document.ts'
 import * as deleteFolder from './routes/delete-folder.ts'
+import * as getAgentProfile from './routes/get-agent-profile.ts'
 import * as listDocuments from './routes/list-documents.ts'
 import * as listFolders from './routes/list-folders.ts'
+import * as listUsers from './routes/list-users.ts'
+import * as sendMessage from './routes/send-message.ts'
+import * as updateAgentProfile from './routes/update-agent-profile.ts'
 import * as updateDocument from './routes/update-document.ts'
 import * as updateFolder from './routes/update-folder.ts'
 
@@ -26,6 +30,10 @@ const ROUTES = [
   createDocument,
   updateDocument,
   deleteDocument,
+  sendMessage,
+  getAgentProfile,
+  updateAgentProfile,
+  listUsers,
 ]
 
 export function startHttp(port: number, upgrade: Upgrade, deps: Deps) {

@@ -1,5 +1,5 @@
 import { defineEntity, p } from '@mikro-orm/sql'
-import type { DocumentUpdateId, UserId } from '../ids.ts'
+import type { AgentRunId, DocumentUpdateId, UserId } from '../ids.ts'
 import { Document } from './Document.ts'
 
 export const DocumentUpdateSchema = defineEntity({
@@ -20,5 +20,6 @@ export const DocumentUpdateSchema = defineEntity({
 export class DocumentUpdate extends DocumentUpdateSchema.class {
   declare id: DocumentUpdateId
   declare actorId: UserId
+  declare runId: AgentRunId | null
 }
 DocumentUpdateSchema.setClass(DocumentUpdate)

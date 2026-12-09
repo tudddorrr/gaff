@@ -8,8 +8,8 @@ use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
 use support::{
-    Server, answers, begin, click, eventually, eventually_labels, point, press_chord, right_click,
-    runner, settle, shows, temp_dir,
+    Server, answers, begin, click, eventually, eventually_labels, point, press_chord, press_label,
+    right_click, runner, settle, shows, temp_dir,
 };
 
 // The letter a maker chord carries, which must never reach the document.
@@ -53,7 +53,10 @@ fn a_new_document_opens_its_name_for_typing() {
         labels.contains("Notes")
     });
 
-    // The body opens with the name it was just given.
+    // The body opens with the name it was just given. The pane shows it rendered, so the mark is
+    // in the field behind Edit.
+    press_label(&mut test, text(Message::Editor).as_ref());
+
     eventually(&mut test, "the heading in the pane", |screen| {
         screen.contains("# Notes")
     });

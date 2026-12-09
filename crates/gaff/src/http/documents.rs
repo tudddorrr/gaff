@@ -75,6 +75,21 @@ pub async fn place(
     Ok(answer.document)
 }
 
+#[derive(Serialize)]
+struct NewMessage<'a> {
+    text: &'a str,
+}
+
+/// Asks the room's agent. The answer arrives in the chat, not in this reply.
+pub async fn ask(base: &str, id: &DocumentId, text: &str) -> Result<(), Error> {
+    let body = NewMessage { text };
+    let request = client()
+        .post(format!("{base}{PATH}/{}/messages", id.as_str()))
+        .json(&body);
+
+    check(request).await
+}
+
 pub async fn delete(base: &str, id: &DocumentId) -> Result<(), Error> {
     let request = client().delete(format!("{base}{PATH}/{}", id.as_str()));
 

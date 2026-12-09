@@ -7,7 +7,8 @@ use gaff::http;
 use gaff::ids::{DocumentId, FolderId, UserId};
 use gaff::sync;
 use support::{
-    Band, Server, answers, begin, drag, eventually_labels, runner, shows, temp_dir, until,
+    Band, Server, answers, begin, drag, eventually_labels, runner, shows, temp_dir,
+    tree_eventually, until,
 };
 
 // The stored order of one level, by title.
@@ -218,7 +219,7 @@ fn dragging_a_document_onto_a_folder_puts_it_inside() {
     });
 
     // The closed folder keeps its name, its state and its child out of sight.
-    let labels = eventually_labels(&mut test, "the child to leave the root", |labels| {
+    let labels = tree_eventually(&mut test, "the child to leave the root", |labels| {
         !labels.contains("Plan")
     });
     assert!(labels.contains("Work"), "{labels}");
@@ -252,7 +253,7 @@ fn a_press_that_does_not_travel_opens_the_document() {
     test.release_cursor(at);
 
     // The pane holds the document, and its file is the one row in the tree.
-    let labels = eventually_labels(&mut test, "no rename, no move", |labels| {
+    let labels = tree_eventually(&mut test, "no rename, no move", |labels| {
         labels.contains("Alpha")
     });
 
@@ -332,7 +333,7 @@ fn a_document_dropped_on_a_closed_folder_lands_inside_it() {
 
     // The folder stayed closed, so its child is out of sight.
     // The tree takes the drop at once, so the child leaves the root without waiting on the request.
-    let labels = eventually_labels(&mut test, "the child to leave the root", |labels| {
+    let labels = tree_eventually(&mut test, "the child to leave the root", |labels| {
         !labels.contains("Plan")
     });
     assert!(labels.contains("Work"), "{labels}");
@@ -641,7 +642,7 @@ fn resting_on_a_closed_folder_opens_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    let labels = eventually_labels(&mut test, "the tree", |labels| {
+    let labels = tree_eventually(&mut test, "the tree", |labels| {
         labels.contains("Work") && labels.contains("Loose")
     });
 

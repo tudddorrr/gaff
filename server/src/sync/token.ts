@@ -1,4 +1,4 @@
-import type { UserId } from '../db/ids.ts'
+import type { AgentRunId, UserId } from '../db/ids.ts'
 import { asId } from '../db/ids.ts'
 
 export const ACTOR_KIND = {
@@ -12,6 +12,8 @@ export type ActorKind = (typeof ACTOR_KIND)[keyof typeof ACTOR_KIND]
 export type Actor = {
   actorId: UserId
   actorKind: ActorKind
+  // Names the run that wrote an agent edit, and is null for a person.
+  runId: AgentRunId | null
 }
 
 const KINDS = new Set<string>(Object.values(ACTOR_KIND))
@@ -37,5 +39,5 @@ export function actorFrom(token: string): Actor | null {
     return null
   }
 
-  return { actorId, actorKind: kind as ActorKind }
+  return { actorId, actorKind: kind as ActorKind, runId: null }
 }

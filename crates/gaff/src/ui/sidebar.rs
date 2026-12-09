@@ -12,8 +12,6 @@ use crate::text::{BRAND, Message, text};
 use crate::theme::{self, PaletteTheme, font, radius, space, stroke, use_palette};
 use crate::ui::{self, Child, Drop, Line, Release, Row, Screen, write};
 
-const SIDEBAR_WIDTH: f32 = 240.;
-const HEADER_HEIGHT: f32 = 32.;
 const LIST_FOOT: f32 = space::SM;
 const DIALOG_WIDTH: f32 = 320.;
 const MARK_BOX: f32 = space::LG;
@@ -130,11 +128,20 @@ pub fn sidebar(screen: &Screen) -> Element {
     }
 
     rect()
-        .width(Size::px(SIDEBAR_WIDTH))
+        .width(Size::fill())
         .height(Size::fill())
         // Flex, so the tree takes the leftover height and the room's line keeps its own at the foot.
         .content(Content::flex())
         .background(palette.raised)
+        // One line, on the side the pane sits, so a drag has an edge to read.
+        .border(
+            Border::new()
+                .width(BorderWidth {
+                    right: stroke::HAIRLINE,
+                    ..Default::default()
+                })
+                .fill(palette.hairline),
+        )
         .padding(space::MD)
         .spacing(space::XS)
         .on_pointer_leave({
@@ -225,7 +232,7 @@ fn header(screen: &Screen) -> Element {
     rect()
         .horizontal()
         .width(Size::fill())
-        .height(Size::px(HEADER_HEIGHT))
+        .height(Size::px(theme::BAR_HEIGHT))
         .main_align(Alignment::SpaceBetween)
         .cross_align(Alignment::Center)
         .padding((0., 0., 0., MARK_INK))
@@ -259,8 +266,8 @@ fn header(screen: &Screen) -> Element {
         .into_element()
 }
 
-// A small icon button in the header.
-fn glyph(
+// A small icon button in the header. The chat panel's header borrows it, so both read the same.
+pub(crate) fn glyph(
     name: &'static str,
     bytes: Bytes,
     hint: Message,

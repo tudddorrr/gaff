@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/sql'
 import { mergeUpdates } from 'yjs'
-import type { DocumentId, UserId } from '../db/ids.ts'
+import type { AgentRunId, DocumentId, UserId } from '../db/ids.ts'
 import type { ActorKind } from './token.ts'
 import { Document } from '../db/entities/Document.ts'
 import { DocumentUpdate } from '../db/entities/DocumentUpdate.ts'
@@ -13,6 +13,7 @@ type Buffered = {
   updates: Uint8Array[]
   actorId: UserId
   actorKind: ActorKind
+  runId: AgentRunId | null
   timer?: ReturnType<typeof setTimeout>
 }
 
@@ -40,11 +41,17 @@ export class UpdateLog {
   }
 
   // One row per second per room.
-  buffer(document: DocumentId, update: Uint8Array, actorId: UserId, actorKind: ActorKind): void {
+  buffer(
+    document: DocumentId,
+    update: Uint8Array,
+    actorId: UserId,
+    actorKind: ActorKind,
+    runId: AgentRunId | null,
+  ): void {
     const entry = this.buffered.get(document)
 
     if (entry === undefined) {
-      this.buffered.set(document, { updates: [update], actorId, actorKind })
+      this.buffered.set(document, { updates: [update], actorId, actorKind, runId })
       this.schedule(document)
       return
     }
@@ -53,6 +60,7 @@ export class UpdateLog {
     if (entry.updates.length === 0) {
       entry.actorId = actorId
       entry.actorKind = actorKind
+      entry.runId = runId
     }
 
     entry.updates.push(update)
@@ -87,11 +95,11 @@ export class UpdateLog {
       return
     }
 
-    const { actorId, actorKind } = entry
+    const { actorId, actorKind, runId } = entry
 
     try {
       await this.serial(document, () =>
-        this.append(document, mergeUpdates(updates), actorId, actorKind),
+        this.append(document, mergeUpdates(updates), actorId, actorKind, runId),
       )
     } catch (error) {
       entry.updates.unshift(...updates)
@@ -159,6 +167,7 @@ export class UpdateLog {
     payload: Uint8Array,
     actorId: UserId,
     actorKind: ActorKind,
+    runId: AgentRunId | null,
   ): Promise<void> {
     const em = this.em.fork()
     const seq = this.nextSeq.get(document) ?? 1
@@ -172,7 +181,7 @@ export class UpdateLog {
         payload,
         actorId,
         actorKind,
-        runId: null,
+        runId,
         createdAt: new Date(),
       }),
     )

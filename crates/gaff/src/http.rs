@@ -1,5 +1,7 @@
+pub mod agent;
 pub mod documents;
 pub mod folders;
+pub mod users;
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -8,8 +10,10 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+pub use agent::Profile;
 pub use documents::Document;
 pub use folders::Folder;
+pub use users::Person;
 
 pub const HEALTH: &str = "/health";
 const TIMEOUT: Duration = Duration::from_secs(5);

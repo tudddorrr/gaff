@@ -4,9 +4,17 @@ use freya::prelude::*;
 
 use crate::theme::{self, font};
 
+// A panel narrower than this stops being useful, so the drag stops there.
+const MIN_SIDEBAR: f32 = 160.;
+const MIN_CHAT: f32 = 240.;
+
+pub(crate) mod button;
+pub(crate) mod chat;
 mod editor;
 pub(crate) mod offline;
+pub(crate) mod settings;
 pub(crate) mod sidebar;
+pub(crate) mod switch;
 
 pub use crate::screen::{Screen, Status};
 pub use crate::startup::{Start, start_from_env};
@@ -53,14 +61,19 @@ pub fn app(start: Start) -> impl IntoElement {
     let mut children = vec![ContextMenuViewer::new().into_element()];
 
     if screen.base.is_some() {
-        children.push(workspace(&screen, editing));
+        // A page holds the whole window, so the tree and the chat stand down behind it.
+        if screen.settings.read().is_some() {
+            children.push(settings::screen(&screen));
+        } else {
+            children.push(workspace(&screen, editing));
 
-        if let Some(ghost) = screen.ghost() {
-            children.push(ghost);
-        }
+            if let Some(ghost) = screen.ghost() {
+                children.push(ghost);
+            }
 
-        if let Some(dialog) = sidebar::dialog(&screen) {
-            children.push(dialog);
+            if let Some(dialog) = sidebar::dialog(&screen) {
+                children.push(dialog);
+            }
         }
     } else {
         children.push(offline::offline(&status));
@@ -73,6 +86,7 @@ pub fn app(start: Start) -> impl IntoElement {
         move |event: Event<KeyboardEventData>| {
             if event.key == Key::Named(NamedKey::Escape) {
                 screen.cancel_delete();
+                screen.close_settings();
 
                 return;
             }
@@ -124,11 +138,27 @@ pub fn first_row(screen: &Screen) -> Option<Row> {
 }
 
 fn workspace(screen: &Screen, editing: AccessibilityId) -> Element {
+    // The tree and the chat take a drag from their starting width, and the pane keeps the rest.
     rect()
         .expanded()
-        .horizontal()
-        .child(sidebar::sidebar(screen))
-        .child(editor::pane(screen, editing))
+        .child(
+            ResizableContainer::new()
+                .direction(Direction::Horizontal)
+                .panel(
+                    ResizablePanel::new(PanelSize::px(theme::SIDEBAR))
+                        .min_size(MIN_SIDEBAR)
+                        .child(sidebar::sidebar(screen)),
+                )
+                .panel(
+                    ResizablePanel::new(PanelSize::percent(100.))
+                        .child(editor::pane(screen, editing)),
+                )
+                .panel(
+                    ResizablePanel::new(PanelSize::px(theme::CHAT))
+                        .min_size(MIN_CHAT)
+                        .child(chat::panel(screen)),
+                ),
+        )
         .into_element()
 }
 

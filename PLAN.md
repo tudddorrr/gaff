@@ -6,18 +6,13 @@ This is the work document for v1. When a step lands, delete it here: the code be
 
 ## Where it stands
 
-The tree boots a server and a window with a folder tree, a plain text pane and a rendered preview. A document is a row plus a room; HTTP creates the row. [docs/app.md](docs/app.md) holds how the window works, [docs/sync.md](docs/sync.md) how the room does.
+The tree boots a server and a window with a folder tree, a document that opens rendered, and a chat column beside it. A document is a row plus a room; HTTP creates the row. An agent runs from the chat and writes the room through its tools. [docs/app.md](docs/app.md) holds how the window works, [docs/sync.md](docs/sync.md) how the room does, [docs/agents.md](docs/agents.md) how a run works.
 
 ## 2. Local agents
 
-- Chat panel per document, `Y.Array('chat')`, shared by everyone in the room.
-- One agent per user: name, instructions, model, base URL, key. Attributed messages.
-- Tools: `read_document`, `insert_markdown`, `replace_region`, `delete_region`, `fetch_source`, `list_used_context`.
-- Agent regions carry `<!-- agent owner:u_1 id:r_88 -->`; refresh replaces a region, a human edit inside it is lost, and the UI tints it.
-- One run per document at a time, claimed through `Y.Map('locks')` with an expiry.
-- Every agent action is one transaction tagged `{ actor, actorKind: 'agent', runId }`, so it lands atomically and reverts as a group.
-- Refuse to write where another client has a caret.
-- Jira connector: email plus API token, ADF to markdown, `external_resource` cache, `agent_edit_source` and `agent_edit_ref` rows.
+- Jira connector: email plus API token, ADF to markdown, `external_resource` cache, and the `agent_edit_ref` rows that make a citation.
+- A tint on the block an agent wrote. The marker is a comment today, and the preview has no hook per block.
+- Refuse to write where another client has a caret. The client sends no awareness yet.
 
 Done when: paste a Jira ticket into the chat, get a document, ask for citations, see them.
 

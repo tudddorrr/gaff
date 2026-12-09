@@ -68,6 +68,16 @@ pub mod stroke {
 // A row is held together by its glyph, so it does not come from the spacing scale.
 pub const ROW_HEIGHT: f32 = 32.;
 
+// The width the tree starts at. A flow reads the tree through it, so a pane title is never a row.
+pub const SIDEBAR: f32 = 240.;
+
+// The width the chat starts at. Both panels take a drag from there.
+pub const CHAT: f32 = 320.;
+
+// The strip at the top of a pane. The sidebar's header and the pane's bar share it, so a mark,
+// a title and the switcher stand on one line.
+pub const BAR_HEIGHT: f32 = 32.;
+
 // One level of the tree steps in by this much, so a nested mark takes its place under the name above it.
 pub const INDENT: f32 = space::XL;
 
@@ -153,6 +163,27 @@ pub fn gaff_theme() -> Theme {
         },
     );
 
+    // A button takes the window's own radius, so no corner is rounder than a row's.
+    theme.set(
+        "button_layout",
+        ButtonLayoutThemePreference {
+            // A word takes more room beside it than above it, so the button sits wide and low.
+            padding: Preference::Specific(Gaps::new(space::SM, space::LG, space::SM, space::LG)),
+            margin: Preference::Specific(Gaps::new_all(0.)),
+            corner_radius: Preference::Specific(CornerRadius::new_all(radius::SM)),
+            width: Preference::Specific(Size::Inner),
+            height: Preference::Specific(Size::Inner),
+        },
+    );
+    // A divider the pointer finds and the eye does not, so both panels keep their own edge.
+    theme.set(
+        "resizable_handle",
+        ResizableHandleThemePreference {
+            background: Preference::Specific(Color::TRANSPARENT),
+            hover_background: Preference::Reference("primary"),
+            corner_radius: Preference::Specific(CornerRadius::new_all(radius::SM)),
+        },
+    );
     // A menu row takes a small radius, so a hover reads as a row and not as a pill, and keeps a margin from the edge.
     theme.set(
         "menu_item",

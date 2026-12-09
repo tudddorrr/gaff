@@ -1,0 +1,133 @@
+mod support;
+
+use std::path::Path;
+
+use freya::prelude::{Key, NamedKey};
+use gaff::discovery;
+use gaff::http;
+use gaff::ids::UserId;
+use gaff::sync;
+use gaff::text::{Message, text};
+use support::{
+    Server, answers, begin, click, eventually, point_by_label, press_label, runner, settle, shows,
+    temp_dir,
+};
+
+fn published(dir: &Path) -> (String, UserId) {
+    let server = discovery::resolve(None, dir).expect("the server published itself");
+
+    (
+        server.http.clone(),
+        server.user.clone().expect("a published user"),
+    )
+}
+
+// The gear lives in the chat's header, and the screen it opens holds the whole window.
+fn gear(test: &mut support::Window) {
+    let at = point_by_label(test, text(Message::Settings).as_ref()).expect("the settings button");
+
+    test.click_cursor(at);
+    settle(test);
+}
+
+#[test]
+fn the_gear_opens_a_screen_with_a_rail_of_pages() {
+    shows(
+        "The gear opens the settings screen, on the agent page, and Escape puts the window back.",
+    );
+
+    let dir = temp_dir("settings-screen");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+
+    gear(&mut test);
+
+    // The rail names both pages, and the body holds the agent form.
+    eventually(&mut test, "the agent page", |screen| {
+        screen.contains(text(Message::Agents).as_ref())
+            && screen.contains(text(Message::Appearance).as_ref())
+            && screen.contains(text(Message::Model).as_ref())
+            && screen.contains(text(Message::ApiKey).as_ref())
+            && screen.contains(text(Message::KeyOnDevice).as_ref())
+    });
+
+    // A press on the rail's other page moves the body to it.
+    click(&mut test, text(Message::Appearance).as_ref());
+
+    eventually(&mut test, "the appearance page", |screen| {
+        screen.contains(text(Message::OpensOn).as_ref())
+            && screen.contains(text(Message::Editor).as_ref())
+    });
+
+    test.press_key(Key::Named(NamedKey::Escape));
+
+    eventually(&mut test, "the workspace again", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+            && !screen.contains(text(Message::OpensOn).as_ref())
+    });
+
+    drop(server);
+}
+
+#[test]
+fn the_window_opens_on_the_view_a_person_chose() {
+    shows("A person picks the editor in settings, and the next launch brings the field back.");
+
+    let dir = temp_dir("settings-view");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let start = begin(Some(&base), Some(user.as_str()), &dir);
+
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a new document");
+    });
+
+    let mut first = runner(start.clone());
+
+    eventually(&mut first, "the document in the bar", |screen| {
+        screen.contains("Plan")
+    });
+
+    // Write the mark through the editor, so the two views can be told apart by eye.
+    press_label(&mut first, text(Message::Editor).as_ref());
+    settle(&mut first);
+    first.write_text("# Ship it");
+
+    eventually(&mut first, "the typed text", |screen| {
+        screen.contains("# Ship it")
+    });
+
+    // Choose the editor as the view the window opens on.
+    gear(&mut first);
+    click(&mut first, text(Message::Appearance).as_ref());
+
+    eventually(&mut first, "the appearance page", |screen| {
+        screen.contains(text(Message::OpensOn).as_ref())
+    });
+
+    click(&mut first, text(Message::Editor).as_ref());
+
+    drop(first);
+
+    let mut again = runner(start);
+
+    // The preview renders the mark away, so the mark on screen is the field itself.
+    eventually(&mut again, "the field after a reopen", |screen| {
+        screen.contains("# Ship it")
+    });
+
+    drop(server);
+}
