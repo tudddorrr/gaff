@@ -2,19 +2,32 @@ import type { WebSocketLike } from '@hocuspocus/server'
 import type { EntityManager } from '@mikro-orm/sql'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
+import type * as Y from 'yjs'
 import { Hocuspocus } from '@hocuspocus/server'
 import nodeAdapter from 'crossws/adapters/node'
 import { applyUpdate } from 'yjs'
-import type { DocumentId, UserId } from '../db/ids.ts'
+import type { AgentRunId, DocumentId, UserId } from '../db/ids.ts'
 import type { ActorKind } from './token.ts'
 import { Document } from '../db/entities/Document.ts'
 import { asId } from '../db/ids.ts'
 import { UpdateLog } from './log.ts'
 import { actorFrom } from './token.ts'
 
-type Context = {
+export type Context = {
   actorId: UserId
   actorKind: ActorKind
+  runId: AgentRunId | null
+}
+
+// A room that a server-side writer holds open, so an agent writes into the same copy as every client.
+export type Room = {
+  read: <T>(view: (doc: Y.Doc) => T) => Promise<T>
+  transact: (write: (doc: Y.Doc) => void) => Promise<void>
+  close: () => Promise<void>
+}
+
+export type Rooms = {
+  open: (document: DocumentId, context: Context) => Promise<Room>
 }
 
 type Connection = ReturnType<Hocuspocus<Context>['handleConnection']>
@@ -63,7 +76,13 @@ export function createSync(em: EntityManager) {
       }
     },
     async onChange({ documentName, update, context }) {
-      log.buffer(documentId(documentName), update, context.actorId, context.actorKind)
+      log.buffer(
+        documentId(documentName),
+        update,
+        context.actorId,
+        context.actorKind,
+        context.runId,
+      )
     },
     async beforeUnloadDocument({ documentName }) {
       const document = documentId(documentName)
@@ -72,6 +91,26 @@ export function createSync(em: EntityManager) {
       log.forget(document)
     },
   })
+
+  const rooms: Rooms = {
+    async open(document, context) {
+      const connection = await hocuspocus.openDirectConnection(document, context)
+
+      return {
+        async read<T>(view: (doc: Y.Doc) => T) {
+          let seen: T
+
+          await connection.transact((doc) => {
+            seen = view(doc)
+          })
+
+          return seen!
+        },
+        transact: (write) => connection.transact((doc) => write(doc)),
+        close: () => connection.disconnect(),
+      }
+    },
+  }
 
   // hocuspocus's Server class opens its own port, so its core is mounted here.
   const adapter = nodeAdapter({
@@ -103,6 +142,7 @@ export function createSync(em: EntityManager) {
     upgrade: (request: IncomingMessage, socket: Duplex, head: Buffer) => {
       void adapter.handleUpgrade(request, socket, head)
     },
+    rooms,
     async close() {
       await log.flushAll()
       await adapter.close()

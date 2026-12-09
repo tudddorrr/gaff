@@ -3,11 +3,11 @@ use std::sync::Arc;
 use freya::prelude::*;
 
 use crate::discovery;
-use crate::http::{self, Document, Folder};
+use crate::http::{self, Document, Folder, Person, Profile};
 use crate::ids::{DocumentId, FolderId, UserId};
 use crate::startup::Start;
 use crate::state;
-use crate::sync::{self, Live, Replica, Sync};
+use crate::sync::{self, ChatEntry, Live, Replica, Sync};
 use crate::text::{self, Message};
 use crate::tree::{Drag, Press, Row};
 use crate::ui::{take, write};
@@ -21,6 +21,17 @@ pub struct Status {
     // A debug build puts it on screen; a release build does not.
     pub address: Option<String>,
     pub detail: Option<Message>,
+}
+
+/// One page of the settings screen. The rail lists them in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Agents,
+    Appearance,
+}
+
+impl Section {
+    pub const ALL: [Section; 2] = [Section::Agents, Section::Appearance];
 }
 
 #[derive(Clone)]
@@ -41,6 +52,20 @@ pub struct Screen {
     pub documents: State<Vec<Document>>,
     pub open: State<Option<DocumentId>>,
     pub text: State<String>,
+    // The window shows the rendered text until a person asks to write in it.
+    pub edit: State<bool>,
+    pub chat: State<Vec<ChatEntry>>,
+    pub draft: State<String>,
+    pub people: State<Vec<Person>>,
+    pub profile: State<Option<Profile>>,
+    // The settings screen holds the window while a section is named.
+    pub settings: State<Option<Section>>,
+    pub opens_in_editor: State<bool>,
+    pub agent_name: State<String>,
+    pub agent_instructions: State<String>,
+    pub agent_model: State<String>,
+    pub agent_base: State<String>,
+    pub agent_key: State<String>,
     pub replica: State<Option<Arc<Replica>>>,
     pub session: State<Option<tokio::task::JoinHandle<()>>>,
     pub expanded: State<Vec<FolderId>>,
@@ -85,6 +110,18 @@ impl Screen {
             documents: State::create(Vec::new()),
             open: State::create(None),
             text: State::create(String::new()),
+            edit: State::create(false),
+            chat: State::create(Vec::new()),
+            draft: State::create(String::new()),
+            people: State::create(Vec::new()),
+            profile: State::create(None),
+            settings: State::create(None),
+            opens_in_editor: State::create(false),
+            agent_name: State::create(String::new()),
+            agent_instructions: State::create(String::new()),
+            agent_model: State::create(String::new()),
+            agent_base: State::create(String::new()),
+            agent_key: State::create(String::new()),
             replica: State::create(None),
             session: State::create(None),
             expanded: State::create(Vec::new()),
@@ -140,7 +177,160 @@ impl Screen {
 
     pub async fn load(&self) {
         self.refresh().await;
+        self.load_people().await;
         self.reopen();
+    }
+
+    // The switcher names the view it switches to, so the pane answers with that view.
+    pub fn show_edit(&self, edit: bool) {
+        write(self.edit, edit);
+    }
+
+    // A chat line names its writer, and the name comes from the server's list of people.
+    pub fn person_name(&self, author: &UserId) -> Option<String> {
+        self.people
+            .read()
+            .iter()
+            .find(|person| &person.id == author)
+            .map(|person| person.display_name.clone())
+    }
+
+    async fn load_people(&self) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+
+        if let Ok(people) = sync::ask(async move { http::users::list(&base).await }).await {
+            write(self.people, people);
+        }
+    }
+
+    pub fn open_settings(&self) {
+        write(self.settings, Some(Section::Agents));
+
+        let screen = self.clone();
+
+        spawn_in_window(async move { screen.fill_profile().await });
+    }
+
+    pub fn close_settings(&self) {
+        write(self.settings, None);
+    }
+
+    pub fn show_section(&self, section: Section) {
+        write(self.settings, Some(section));
+
+        if section != Section::Agents || self.profile.read().is_some() {
+            return;
+        }
+
+        let screen = self.clone();
+
+        spawn_in_window(async move { screen.fill_profile().await });
+    }
+
+    // The appearance choice decides the view the window opens on, and it applies here and now.
+    pub fn set_opens_in_editor(&self, edit: bool) {
+        write(self.opens_in_editor, edit);
+        write(self.edit, edit);
+        self.remember_view();
+    }
+
+    async fn fill_profile(&self) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+
+        let found = sync::ask(async move { http::agent::get(&base).await }).await;
+
+        match found {
+            Ok(profile) => {
+                write(self.agent_name, profile.display_name.clone());
+                write(
+                    self.agent_instructions,
+                    profile.instructions.clone().unwrap_or_default(),
+                );
+                write(self.agent_model, profile.model.clone());
+                write(
+                    self.agent_base,
+                    profile.base_url.clone().unwrap_or_default(),
+                );
+                // The key never leaves the server, so its box opens blank.
+                write(self.agent_key, String::new());
+                write(self.profile, Some(profile));
+            }
+            Err(error) => self.fail(error),
+        }
+    }
+
+    pub fn save_agent(&self) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let screen = self.clone();
+        let typed = self.agent_name.read().trim().to_string();
+        // An empty name box leaves the name the server holds, so the form never sends a blank.
+        let display_name = match typed.is_empty() {
+            true => self
+                .profile
+                .read()
+                .as_ref()
+                .map(|profile| profile.display_name.clone())
+                .unwrap_or_default(),
+            false => typed,
+        };
+        let instructions = self.agent_instructions.read().trim().to_string();
+        let model = self.agent_model.read().trim().to_string();
+        let address = self.agent_base.read().trim().to_string();
+        let key = self.agent_key.read().trim().to_string();
+
+        spawn_in_window(async move {
+            let saved = sync::ask(async move {
+                http::agent::save(
+                    &base,
+                    &display_name,
+                    (!instructions.is_empty()).then_some(instructions.as_str()),
+                    &model,
+                    (!address.is_empty()).then_some(address.as_str()),
+                    (!key.is_empty()).then_some(key.as_str()),
+                )
+                .await
+            })
+            .await;
+
+            match saved {
+                Ok(profile) => write(screen.profile, Some(profile)),
+                Err(error) => screen.fail(error),
+            }
+        });
+    }
+
+    /// Sends the draft and leaves the rest to the run, which answers in the chat.
+    pub fn send(&self) {
+        let draft = self.draft.read().trim().to_string();
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let Some(document) = self.open.read().clone() else {
+            return;
+        };
+
+        if draft.is_empty() {
+            return;
+        }
+
+        let screen = self.clone();
+
+        spawn_in_window(async move {
+            let asked =
+                sync::ask(async move { http::documents::ask(&base, &document, &draft).await })
+                    .await;
+
+            match asked {
+                Ok(()) => write(screen.draft, String::new()),
+                Err(error) => screen.fail(error),
+            }
+        });
     }
 
     // Only the last document opens by itself, and only while it still exists.
@@ -150,6 +340,9 @@ impl Screen {
         }
 
         let saved = state::load(&self.start.data_dir);
+
+        write(self.opens_in_editor, saved.opens_in_editor);
+
         let documents = self.documents.read();
         let last = saved
             .document
@@ -161,6 +354,11 @@ impl Screen {
 
         if let Some(document) = last {
             self.open_document(document);
+        }
+
+        // The window opens on the view the person chose, and the switcher takes it from there.
+        if saved.opens_in_editor {
+            write(self.edit, true);
         }
 
         self.restore(&saved);
@@ -215,6 +413,7 @@ impl Screen {
             document: self.open.read().clone(),
             expanded: self.expanded.read().clone(),
             selected: self.selected.read().clone(),
+            opens_in_editor: *self.opens_in_editor.read(),
         };
 
         state::save(&self.start.data_dir, &view);
@@ -455,6 +654,7 @@ impl Screen {
         let Some(document) = document else {
             write(self.replica, None);
             write(self.text, String::new());
+            write(self.chat, Vec::new());
 
             return;
         };
@@ -474,6 +674,7 @@ impl Screen {
 
         write(self.replica, Some(Arc::clone(&replica)));
         write(self.text, replica.text());
+        write(self.chat, replica.chat());
         write(self.live, replica.live());
         write(
             self.session,
@@ -490,6 +691,7 @@ impl Screen {
                     }
 
                     write(self.text, replica.text());
+                    write(self.chat, replica.chat());
                 }
                 moved = watched.changed() => {
                     if moved.is_err() {
@@ -507,6 +709,8 @@ impl Screen {
 fn refusal(code: &str) -> Message {
     match code {
         "folder_cycle" => Message::FolderCycle,
+        "agent_busy" => Message::AgentBusy,
+        "agent_not_set_up" => Message::AgentNotSetUp,
         "no_such_folder" | "no_such_document" => Message::Missing,
         _ => Message::Failed,
     }

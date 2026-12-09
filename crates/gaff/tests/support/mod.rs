@@ -297,6 +297,36 @@ pub fn paragraphs(test: &mut Window) -> Vec<String> {
     })
 }
 
+// The words the sidebar draws. A note the pane shows in its bar is not a row.
+pub fn tree_labels(test: &mut Window) -> Vec<String> {
+    test.sync_and_update();
+
+    test.find_many(|node, element| {
+        let label = (element as &dyn std::any::Any).downcast_ref::<LabelElement>()?;
+
+        (node.layout().area.min_x() < gaff::theme::SIDEBAR).then(|| label.text.to_string())
+    })
+}
+
+// The same wait, over the tree's own words.
+pub fn tree_eventually(test: &mut Window, what: &str, check: impl Fn(&str) -> bool) -> String {
+    let deadline = Instant::now() + PATIENCE;
+
+    loop {
+        let seen = tree_labels(test).join("\n");
+
+        if check(&seen) {
+            return seen;
+        }
+
+        if Instant::now() > deadline {
+            panic!("timed out waiting for {what}. The tree reads:\n{seen}");
+        }
+
+        test.poll_n(STEP, 5);
+    }
+}
+
 // The same wait, over the words in the tree rather than the whole screen.
 pub fn eventually_labels(test: &mut Window, what: &str, check: impl Fn(&str) -> bool) -> String {
     let deadline = Instant::now() + PATIENCE;

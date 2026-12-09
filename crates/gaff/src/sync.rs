@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message as Frame;
 use yrs::encoding::read::{Cursor, Read};
@@ -13,14 +14,25 @@ use yrs::sync::SyncMessage;
 use yrs::updates::decoder::{Decode, DecoderV1};
 use yrs::updates::encoder::{Encode, Encoder, EncoderV1};
 use yrs::{
-    Doc, GetString, OffsetKind, Options, ReadTxn, StateVector, Text, TextRef, Transact,
-    TransactionMut, Update,
+    Array, ArrayRef, Doc, GetString, OffsetKind, Options, ReadTxn, StateVector, Text, TextRef,
+    Transact, TransactionMut, Update,
 };
 
 use crate::discovery;
 use crate::ids::{DocumentId, UserId};
 
 pub const TEXT: &str = "content";
+// The lines the room's people and agents wrote, in the order they arrived.
+pub const CHAT: &str = "chat";
+
+/// One line of the room's chat, as the server stores it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ChatEntry {
+    #[serde(rename = "authorId")]
+    pub author: UserId,
+    pub agent: bool,
+    pub text: String,
+}
 
 // A socket and a timer need a reactor, and the window keeps its own executor.
 pub fn runtime() -> &'static tokio::runtime::Runtime {
@@ -111,6 +123,7 @@ pub enum Live {
 pub struct Replica {
     doc: Doc,
     text: TextRef,
+    chat: ArrayRef,
     outbox: mpsc::UnboundedSender<Vec<u8>>,
     changes: watch::Sender<u64>,
     live: watch::Sender<Live>,
@@ -124,12 +137,14 @@ impl Replica {
             ..Default::default()
         });
         let text = doc.get_or_insert_text(TEXT);
+        let chat = doc.get_or_insert_array(CHAT);
         let (changes, _) = watch::channel(0);
         let (live, _) = watch::channel(Live::Waiting);
 
         Self {
             doc,
             text,
+            chat,
             outbox,
             changes,
             live,
@@ -139,6 +154,25 @@ impl Replica {
     pub fn text(&self) -> String {
         let txn = self.doc.transact();
         self.text.get_string(&txn)
+    }
+
+    // An entry the client cannot read is skipped, so one bad line never hides the rest of the room.
+    pub fn chat(&self) -> Vec<ChatEntry> {
+        let txn = self.doc.transact();
+        let mut entries = Vec::new();
+
+        for index in 0..self.chat.len(&txn) {
+            let raw = match self.chat.get(&txn, index) {
+                Some(yrs::Out::Any(yrs::Any::String(text))) => text.to_string(),
+                _ => continue,
+            };
+
+            if let Ok(entry) = serde_json::from_str::<ChatEntry>(&raw) {
+                entries.push(entry);
+            }
+        }
+
+        entries
     }
 
     pub fn insert(&self, index: u32, text: &str) {

@@ -1,0 +1,122 @@
+mod support;
+
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+
+use freya::prelude::{Key, NamedKey};
+use gaff::discovery;
+use gaff::http;
+use gaff::ids::UserId;
+use gaff::sync;
+use gaff::text::{Message, text};
+use support::{Server, answers, begin, eventually, press_label, runner, settle, shows, temp_dir};
+
+const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server");
+
+// A model that answers one tool call and one line of text. The flow runs the real agent against it.
+struct Stub {
+    child: Child,
+}
+
+impl Stub {
+    fn spawn() -> (Self, String) {
+        let mut child = Command::new("node")
+            .arg("test/stub-model.ts")
+            .current_dir(SERVER)
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("node runs the stub model");
+        let stdout = child.stdout.take().expect("the stub prints its url");
+        let mut line = String::new();
+
+        BufReader::new(stdout)
+            .read_line(&mut line)
+            .expect("the stub url");
+
+        (Self { child }, line.trim().to_string())
+    }
+}
+
+impl Drop for Stub {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn published(dir: &Path) -> (String, UserId) {
+    let server = discovery::resolve(None, dir).expect("the server published itself");
+
+    (
+        server.http.clone(),
+        server.user.clone().expect("a published user"),
+    )
+}
+
+// The agent is set up once and kept, so the flow shows asking rather than typing a url.
+fn set_up(base: &str, url: &str) {
+    sync::runtime().block_on(async {
+        http::agent::save(
+            base,
+            "You",
+            Some("Write a short block."),
+            "stub",
+            Some(url),
+            Some("sk-stub"),
+        )
+        .await
+        .expect("the agent settings");
+    });
+}
+
+#[test]
+fn asking_the_agent_writes_a_block_into_the_document() {
+    shows("Ask in the chat, and the answer arrives with a marked block in the document.");
+
+    let dir = temp_dir("agent-ask");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let (stub, url) = Stub::spawn();
+
+    set_up(&base, &url);
+
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a new document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+
+    // The chat stands beside the document, and its field takes the keyboard on a press.
+    press_label(&mut test, text(Message::AskPlaceholder).as_ref());
+    settle(&mut test);
+
+    test.write_text("Write the ticket into the document.");
+    test.press_key(Key::Named(NamedKey::Enter));
+
+    eventually(&mut test, "the reply in the chat", |screen| {
+        screen.contains("I wrote the block.")
+    });
+    eventually(&mut test, "the block in the rendered document", |screen| {
+        screen.contains("Ticket ABC-1")
+    });
+
+    // The mark the block carries is a comment, so the source is where it shows.
+    press_label(&mut test, text(Message::Editor).as_ref());
+
+    eventually(&mut test, "the marker in the source", |screen| {
+        screen.contains("<!-- agent owner:")
+    });
+
+    drop(stub);
+    drop(server);
+}

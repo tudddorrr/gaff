@@ -17,6 +17,9 @@ pub struct View {
     pub expanded: Vec<FolderId>,
     #[serde(default)]
     pub selected: Option<Row>,
+    // The view the window opens on. The preview, unless a person chose the editor.
+    #[serde(default)]
+    pub opens_in_editor: bool,
 }
 
 pub fn load(dir: &Path) -> View {
@@ -56,6 +59,7 @@ mod tests {
             selected: Some(Row::Folder(
                 "6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b".parse().unwrap(),
             )),
+            opens_in_editor: true,
         };
 
         save(&dir, &view);
@@ -63,7 +67,8 @@ mod tests {
         let back = load(&dir);
         let same = back.document == view.document
             && back.expanded == view.expanded
-            && back.selected == view.selected;
+            && back.selected == view.selected
+            && back.opens_in_editor == view.opens_in_editor;
 
         assert!(same, "the saved view came back changed");
     }
@@ -86,6 +91,7 @@ mod tests {
         );
         assert!(back.expanded.is_empty());
         assert!(back.selected.is_none());
+        assert!(!back.opens_in_editor);
     }
 
     #[test]

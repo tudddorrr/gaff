@@ -18,9 +18,11 @@
     "db:up": "mikro-orm migration:up --config mikro-orm.config.ts"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.100",
     "@hocuspocus/server": "^4.9.0",
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/sql": "^7.2.13",
+    "ai": "^7.1.1",
     "crossws": "^0.4.17",
     "fastify": "^5.12.8",
     "yjs": "^13.6.33"

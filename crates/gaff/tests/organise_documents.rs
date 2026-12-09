@@ -9,7 +9,7 @@ use gaff::sync;
 use gaff::text::{Message, text};
 use support::{
     Server, answers, begin, click, eventually_labels, press_chord, right_click, runner, settle,
-    shows, temp_dir, until,
+    shows, temp_dir, tree_eventually, until,
 };
 
 fn published(dir: &std::path::Path) -> (String, UserId) {
@@ -47,7 +47,7 @@ fn a_document_in_a_folder_sits_under_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    let labels = eventually_labels(&mut test, "the folder in the tree", |labels| {
+    let labels = tree_eventually(&mut test, "the folder in the tree", |labels| {
         labels.contains("Work")
     });
 
@@ -55,7 +55,7 @@ fn a_document_in_a_folder_sits_under_it() {
     assert!(!labels.contains("Plan"), "{labels}");
 
     support::click(&mut test, "Work");
-    eventually_labels(&mut test, "the document under the open folder", |labels| {
+    tree_eventually(&mut test, "the document under the open folder", |labels| {
         labels.contains("Plan")
     });
 
@@ -70,7 +70,7 @@ fn a_document_in_a_folder_sits_under_it() {
     );
 
     support::click(&mut test, "Work");
-    let labels = eventually_labels(&mut test, "the folder folded again", |labels| {
+    let labels = tree_eventually(&mut test, "the folder folded again", |labels| {
         !labels.contains("Plan")
     });
     assert!(labels.contains("Work"), "{labels}");
@@ -524,7 +524,7 @@ fn one_press_closes_every_folder() {
 
     support::press_label(&mut test, text(Message::CollapseAll).as_ref());
 
-    let labels = eventually_labels(&mut test, "the closed tree", |labels| {
+    let labels = tree_eventually(&mut test, "the closed tree", |labels| {
         !labels.contains("Notes") && labels.contains("Work")
     });
     assert!(!labels.contains("Plan"), "{labels}");
