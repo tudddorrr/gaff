@@ -12,20 +12,26 @@ up() {
   [ -n "$url" ] && curl -fsS -m 1 "$url/health" >/dev/null 2>&1
 }
 
+# The build and the server boot do not wait on each other.
+cargo build -q -p gaff &
+build=$!
+
 if ! up; then
   (cd server && node --env-file-if-exists=.env --watch src/main.ts &)
   trap 'kill 0' EXIT INT TERM
 
   waited=0
   while ! up; do
-    if [ "$waited" -ge 25 ]; then
+    if [ "$waited" -ge 100 ]; then
       echo "server did not start, see the log above" >&2
       exit 1
     fi
 
-    sleep 0.2
+    sleep 0.05
     waited=$((waited + 1))
   done
 fi
 
-GAFF_DATA_DIR=./data cargo run -q -p gaff
+wait "$build"
+
+GAFF_DATA_DIR=./data ./target/debug/gaff
