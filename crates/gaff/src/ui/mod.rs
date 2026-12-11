@@ -4,10 +4,6 @@ use freya::prelude::*;
 
 use crate::theme::{self, font};
 
-// A panel narrower than this stops being useful, so the drag stops there.
-const MIN_SIDEBAR: f32 = 160.;
-const MIN_CHAT: f32 = 240.;
-
 pub(crate) mod button;
 pub(crate) mod chat;
 mod editor;
@@ -146,7 +142,7 @@ fn workspace(screen: &Screen, editing: AccessibilityId) -> Element {
                 .direction(Direction::Horizontal)
                 .panel(
                     ResizablePanel::new(PanelSize::px(theme::SIDEBAR))
-                        .min_size(MIN_SIDEBAR)
+                        .min_size(theme::SIDEBAR_FLOOR)
                         .child(sidebar::sidebar(screen)),
                 )
                 .panel(
@@ -155,7 +151,7 @@ fn workspace(screen: &Screen, editing: AccessibilityId) -> Element {
                 )
                 .panel(
                     ResizablePanel::new(PanelSize::px(theme::CHAT))
-                        .min_size(MIN_CHAT)
+                        .min_size(theme::CHAT_FLOOR)
                         .child(chat::panel(screen)),
                 ),
         )

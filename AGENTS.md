@@ -122,6 +122,7 @@ Then boot the server on a temp `GAFF_DATA_DIR` and confirm `server.url` and `/he
 ## Where things live
 
 ```
+DESIGN.md                      the visual identity, as tokens and the rules that hold them
 crates/gaff/src/theme.rs       tokens, gaff_theme(), use_palette()
 crates/gaff/src/text.rs        the words the client shows
 crates/gaff/src/screen.rs      Screen state and the requests that change it

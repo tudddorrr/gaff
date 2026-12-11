@@ -27,6 +27,8 @@ const GUIDE: Color = Color::from_rgb(58, 58, 66);
 const TEXT: Color = Color::from_rgb(228, 228, 231);
 const MUTED: Color = Color::from_rgb(128, 128, 136);
 const ACCENT: Color = Color::from_rgb(86, 120, 214);
+// The only fill that carries white text, so it goes one step darker than the accent.
+const ACCENT_FILL: Color = Color::from_rgb(78, 110, 204);
 // The wash a folder paints while a carried row would land inside it.
 const ACCENT_SOFT: Color = Color::from_argb(26, 86, 120, 214);
 const SCRIM: Color = Color::from_af32rgb(0.59, 0, 0, 0);
@@ -71,8 +73,12 @@ pub const ROW_HEIGHT: f32 = 32.;
 // The width the tree starts at. A flow reads the tree through it, so a pane title is never a row.
 pub const SIDEBAR: f32 = 240.;
 
+// A panel narrower than this stops holding the words, so a drag on its edge stops there.
+pub const SIDEBAR_FLOOR: f32 = 160.;
+
 // The width the chat starts at. Both panels take a drag from there.
 pub const CHAT: f32 = 320.;
+pub const CHAT_FLOOR: f32 = 240.;
 
 // The strip at the top of a pane. The sidebar's header and the pane's bar share it, so a mark,
 // a title and the switcher stand on one line.
@@ -175,6 +181,17 @@ pub fn gaff_theme() -> Theme {
             height: Preference::Specific(Size::Inner),
         },
     );
+    // A filled button puts its word on the accent, so the fill goes a step darker than the mark.
+    theme.set(
+        "filled_button",
+        ButtonColorsThemePreference {
+            background: Preference::Specific(ACCENT_FILL),
+            hover_background: Preference::Specific(ACCENT_FILL * 0.9),
+            border_fill: Preference::Specific(Color::TRANSPARENT),
+            focus_border_fill: Preference::Reference("secondary"),
+            color: Preference::Specific(Color::WHITE),
+        },
+    );
     // A divider the pointer finds and the eye does not, so both panels keep their own edge.
     theme.set(
         "resizable_handle",
@@ -257,4 +274,134 @@ pub fn body_size() -> f32 {
 
 pub fn use_palette() -> PaletteTheme {
     get_theme!(None::<PaletteThemePartial>, PaletteThemePreference, "gaff")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::*;
+
+    // WCAG relative luminance, which a contrast ratio divides.
+    fn luminance(color: Color) -> f32 {
+        let channel = |c: u8| {
+            let c = f32::from(c) / 255.;
+
+            if c <= 0.03928 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+
+        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+    }
+
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (lighter, darker) = if luminance(a) > luminance(b) {
+            (a, b)
+        } else {
+            (b, a)
+        };
+
+        (luminance(lighter) + 0.05) / (luminance(darker) + 0.05)
+    }
+
+    #[test]
+    fn the_filled_button_word_clears_aa() {
+        let rest = contrast(Color::WHITE, ACCENT_FILL);
+        let hover = contrast(Color::WHITE, ACCENT_FILL * 0.9);
+
+        assert!(rest >= 4.5, "white on the filled button reads {rest:.2}:1");
+        assert!(
+            hover >= 4.5,
+            "white on the filled button hovered reads {hover:.2}:1"
+        );
+    }
+
+    // Every colour token, under the name DESIGN.md gives it.
+    const COLORS: &[(&str, Color)] = &[
+        ("canvas", CANVAS),
+        ("raised", RAISED),
+        ("selected", SELECTED),
+        ("hairline", HAIRLINE),
+        ("guide", GUIDE),
+        ("text", TEXT),
+        ("muted", MUTED),
+        ("primary", ACCENT),
+        ("primary-fill", ACCENT_FILL),
+        ("primary-wash", ACCENT_SOFT),
+        ("on-primary", Color::WHITE),
+        ("scrim", SCRIM),
+        ("danger", DANGER),
+    ];
+
+    const TYPE: &[(&str, f32)] = &[
+        ("xs", font::XS),
+        ("sm", font::SM),
+        ("md", font::MD),
+        ("lg", font::LG),
+        ("xl", font::XL),
+        ("2xl", font::XXL),
+        ("3xl", font::XXXL),
+        ("4xl", font::XXXXL),
+    ];
+
+    const SPACING: &[(&str, f32)] = &[
+        ("xxs", space::XXS),
+        ("xs", space::XS),
+        ("sm", space::SM),
+        ("md", space::MD),
+        ("lg", space::LG),
+        ("xl", space::XL),
+        ("indent", INDENT),
+        ("row", ROW_HEIGHT),
+        ("bar", BAR_HEIGHT),
+        ("sidebar", SIDEBAR),
+        ("sidebar-floor", SIDEBAR_FLOOR),
+        ("chat", CHAT),
+        ("chat-floor", CHAT_FLOOR),
+    ];
+
+    const RADIUS: &[(&str, f32)] = &[("sm", radius::SM), ("md", radius::MD)];
+
+    fn design_md() -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../DESIGN.md");
+
+        fs::read_to_string(&path).expect("DESIGN.md sits at the root")
+    }
+
+    fn hex(color: Color) -> String {
+        let (r, g, b, a) = (color.r(), color.g(), color.b(), color.a());
+
+        if a == u8::MAX {
+            format!("#{r:02X}{g:02X}{b:02X}")
+        } else {
+            format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+        }
+    }
+
+    #[test]
+    fn design_md_names_what_the_theme_holds() {
+        let doc = design_md();
+
+        for (name, color) in COLORS {
+            let line = format!("  {name}: '{}'", hex(*color));
+
+            assert!(doc.contains(&line), "DESIGN.md has no line `{line}`");
+        }
+
+        for (name, size) in TYPE {
+            let block = format!("  {name}:\n    fontFamily: System UI\n    fontSize: {size}px");
+
+            assert!(doc.contains(&block), "DESIGN.md has no `{block}`");
+        }
+
+        for (name, length) in SPACING.iter().chain(RADIUS) {
+            let line = format!("  {name}: {length}px");
+
+            assert!(doc.contains(&line), "DESIGN.md has no line `{line}`");
+        }
+    }
 }
