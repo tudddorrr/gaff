@@ -422,6 +422,31 @@ pub fn left_of(test: &mut Window, text: &str) -> Option<f64> {
     exact.or(loose).map(|(_, x)| *x)
 }
 
+// Where a label draws: its left edge, its top and its height, so a test can compare two parts.
+// A part that took another token shows here as a height or an edge that does not match.
+pub fn box_of(test: &mut Window, text: &str) -> Option<(f64, f64, f64)> {
+    test.sync_and_update();
+
+    let shown: Vec<(String, (f64, f64, f64))> = test.find_many(|node, element| {
+        let label = (element as &dyn std::any::Any).downcast_ref::<LabelElement>()?;
+        let area = node.layout().area;
+
+        Some((
+            label.text.to_string(),
+            (
+                area.min_x() as f64,
+                area.min_y() as f64,
+                area.height() as f64,
+            ),
+        ))
+    });
+
+    let exact = shown.iter().find(|(shown, _)| shown == text);
+    let loose = shown.iter().find(|(shown, _)| shown.contains(text));
+
+    exact.or(loose).map(|(_, at)| *at)
+}
+
 // Press on one row and let go over another, the way a person reorders a list.
 pub fn drag(test: &mut Window, from: &str, to: &str, band: Band) {
     let start = point(test, from).unwrap_or_else(|| panic!("no label reads {from}"));

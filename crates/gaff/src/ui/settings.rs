@@ -4,6 +4,7 @@ use freya::prelude::*;
 use crate::screen::Section;
 use crate::text::{Message, text};
 use crate::theme::{self, font, radius, space, stroke, use_palette};
+use crate::ui::sidebar;
 use crate::ui::switch::{Choice, switch};
 use crate::ui::{Screen, button};
 
@@ -13,12 +14,7 @@ const BODY_WIDTH: f32 = 480.;
 // One field: the inset all four sides share, so its text sits in the middle of its box.
 const FIELD_PAD: f32 = space::MD;
 const FIELD_LINE: f32 = space::XL;
-// The rail's head and its rows share these, so a mark sits under the back arrow and a name under
-// the word Settings.
-const ROW_INSET: f32 = space::SM;
-const MARK_GAP: f32 = space::XS + space::XXS;
 const FIELD_HEIGHT: f32 = FIELD_LINE + FIELD_PAD * 2.;
-const SECTION_MARK: f32 = space::LG;
 
 /// The settings screen: a rail of pages on the left, and the chosen page on the right.
 pub fn screen(screen: &Screen) -> Element {
@@ -59,14 +55,14 @@ fn rail(screen: &Screen) -> Element {
                 .width(Size::fill())
                 .height(Size::px(theme::BAR_HEIGHT))
                 .cross_align(Alignment::Center)
-                .padding((0., ROW_INSET, 0., ROW_INSET))
-                .spacing(MARK_GAP)
-                .child(glyph(
-                    "arrow-left",
-                    icons::lucide::arrow_left(),
-                    Message::Back,
-                    back,
-                ))
+                .padding((0., space::SM, 0., space::XXS))
+                .child(
+                    sidebar::mark("arrow-left", icons::lucide::arrow_left())
+                        .corner_radius(radius::SM)
+                        .cursor(CursorIcon::Pointer)
+                        .a11y_alt(text(Message::Back).into_owned())
+                        .on_press(back),
+                )
                 .child(label().body().theme_color().text(text(Message::Settings)))
                 .into_element(),
         )
@@ -93,14 +89,8 @@ fn row(screen: &Screen, section: Section) -> Element {
         .corner_radius(radius::SM)
         .cursor(CursorIcon::Pointer)
         .maybe(shown, |row| row.background(palette.selected))
-        .padding((0., ROW_INSET, 0., ROW_INSET))
-        .spacing(MARK_GAP)
-        .child(
-            SvgViewer::new((icon, mark))
-                .color(palette.muted)
-                .width(Size::px(SECTION_MARK))
-                .height(Size::px(SECTION_MARK)),
-        )
+        .padding((0., space::SM, 0., space::XXS))
+        .child(sidebar::mark(icon, mark))
         .child(label().body().theme_color().text(text(name)))
         .on_press(press)
         .into_element()
@@ -231,31 +221,5 @@ fn field(title: Message, value: State<String>, multiline: bool) -> Element {
                     false => FIELD_HEIGHT,
                 })),
         )
-        .into_element()
-}
-
-// A quiet mark in the rail: the caller names its message, and the rail names its colour and size.
-fn glyph(
-    name: &'static str,
-    bytes: Bytes,
-    hint: Message,
-    press: impl FnMut(Event<PressEventData>) + 'static,
-) -> Element {
-    let palette = use_palette();
-
-    rect()
-        .width(Size::px(SECTION_MARK))
-        .height(Size::px(SECTION_MARK))
-        .center()
-        .corner_radius(radius::SM)
-        .cursor(CursorIcon::Pointer)
-        .a11y_alt(text(hint).into_owned())
-        .child(
-            SvgViewer::new((name, bytes))
-                .color(palette.muted)
-                .width(Size::px(SECTION_MARK))
-                .height(Size::px(SECTION_MARK)),
-        )
-        .on_press(press)
         .into_element()
 }

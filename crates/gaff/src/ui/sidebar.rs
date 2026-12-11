@@ -295,8 +295,9 @@ fn icon(name: &'static str, bytes: Bytes, size: f32, color: Color) -> impl IntoE
         .height(Size::px(size))
 }
 
-// A row names its kind by shape, so a folder and a document read apart at a glance.
-fn mark(name: &'static str, bytes: Bytes) -> Element {
+// A row names its kind by shape, so a folder and a document read apart at a glance. The settings
+// rail takes this mark too, so a name starts at one x wherever a row stands.
+pub(crate) fn mark(name: &'static str, bytes: Bytes) -> Rect {
     let palette = use_palette();
 
     rect()
@@ -305,20 +306,20 @@ fn mark(name: &'static str, bytes: Bytes) -> Element {
         .margin((0., MARK_GAP, 0., MARK_INSET))
         .center()
         .child(icon(name, bytes, MARK_GLYPH, palette.muted))
-        .into_element()
 }
 
 // A folder that holds what is in sight shows an open mark, so the shape agrees with the chevron.
 fn folder_mark(open: bool) -> Element {
-    if open {
-        return mark("folder-open", icons::lucide::folder_open());
-    }
+    let (name, bytes) = match open {
+        true => ("folder-open", icons::lucide::folder_open()),
+        false => ("folder", icons::lucide::folder()),
+    };
 
-    mark("folder", icons::lucide::folder())
+    mark(name, bytes).into_element()
 }
 
 fn document_mark() -> Element {
-    mark("file-text", icons::lucide::file_text())
+    mark("file-text", icons::lucide::file_text()).into_element()
 }
 
 // A failure sits above the tree, says what it was, and offers the same request again.

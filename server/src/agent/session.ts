@@ -11,7 +11,7 @@ function host(baseUrl: string): string | null {
   }
 }
 
-/// A stable session per document, for the one endpoint that asks for it.
+// A stable session per document, for the one endpoint that asks for it.
 export function sessionHeaders(baseUrl: string, document: DocumentId): Record<string, string> {
   if (host(baseUrl) !== GATEWAY) {
     return {}
