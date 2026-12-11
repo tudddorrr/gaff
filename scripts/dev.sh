@@ -28,36 +28,4 @@ if ! up; then
   done
 fi
 
-# A plain debug build puts the window's binary here, and the watcher runs it direct.
-client=${CARGO_TARGET_DIR:-target}/debug/gaff
-
-# A save rebuilds the client and reopens the window. A build that fails leaves the window alone.
-stamp=$(mktemp)
-window=
-
-launch() {
-  touch "$stamp"
-
-  if ! cargo build -q -p gaff; then
-    echo "the client did not build, so the window is still the last good one" >&2
-    return
-  fi
-
-  if [ -n "$window" ]; then
-    kill "$window" 2>/dev/null || true
-    wait "$window" 2>/dev/null || true
-  fi
-
-  GAFF_DATA_DIR=./data "$client" &
-  window=$!
-}
-
-launch
-
-while :; do
-  sleep 0.5
-
-  if [ -n "$(find crates -type f -newer "$stamp" -print -quit)" ]; then
-    launch
-  fi
-done
+GAFF_DATA_DIR=./data cargo run -q -p gaff
