@@ -1,16 +1,41 @@
-use freya::icons;
 use freya::prelude::*;
 
 use crate::keys;
 use crate::sync::ChatEntry;
 use crate::text::{Message, text};
 use crate::theme::{self, radius, space, stroke, use_palette};
-use crate::ui::{Screen, button, sidebar, write};
+use crate::ui::{Screen, button, write};
 
 const LINE_HEIGHT: f32 = space::MD * 3.;
 
 /// The room's chat beside the document. A message goes to the server, and the run answers here.
-pub fn panel(screen: &Screen) -> Element {
+pub struct Chat {
+    screen: Screen,
+}
+
+impl Chat {
+    pub fn new(screen: &Screen) -> Self {
+        Self {
+            screen: screen.clone(),
+        }
+    }
+}
+
+// The signals decide what the chat draws, so one window stands for the same chat.
+impl PartialEq for Chat {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+// A component, so a window that shows no chat leaves its hooks out of the window's own count.
+impl Component for Chat {
+    fn render(&self) -> impl IntoElement {
+        panel(&self.screen)
+    }
+}
+
+fn panel(screen: &Screen) -> Element {
     let palette = use_palette();
     let field = use_a11y();
 
@@ -29,32 +54,19 @@ pub fn panel(screen: &Screen) -> Element {
         )
         .padding(space::MD)
         .spacing(space::SM)
-        .child(header(screen))
+        .child(header())
         .child(lines(screen))
         .child(composer(screen, field))
         .into_element()
 }
 
-fn header(screen: &Screen) -> Element {
-    let settings = {
-        let screen = screen.clone();
-
-        move |_: Event<PressEventData>| screen.open_settings()
-    };
-
+fn header() -> Element {
     rect()
         .horizontal()
         .width(Size::fill())
         .height(Size::px(theme::BAR_HEIGHT))
         .cross_align(Alignment::Center)
-        .main_align(Alignment::SpaceBetween)
         .child(label().body().theme_color().text(text(Message::Chat)))
-        .child(sidebar::glyph(
-            "settings",
-            icons::lucide::settings(),
-            Message::Settings,
-            settings,
-        ))
         .into_element()
 }
 
@@ -116,17 +128,6 @@ fn line(screen: &Screen, entry: &ChatEntry) -> Element {
 }
 
 fn composer(screen: &Screen, field: AccessibilityId) -> Element {
-    let palette = use_palette();
-
-    // A message needs a document to answer about, and the field would ask into nothing.
-    if screen.open.read().is_none() {
-        return label()
-            .caption()
-            .color(palette.muted)
-            .text(text(Message::AskNeedsDocument))
-            .into_element();
-    }
-
     let screen_for_value = screen.clone();
     let value = WritableSetter::new(screen.draft, move |draft: String| {
         write(screen_for_value.draft, draft);

@@ -10,9 +10,13 @@ use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
-use support::{Server, answers, begin, eventually, press_label, runner, settle, shows, temp_dir};
+use support::{
+    Server, answers, begin, click, eventually, press_label, runner, screen, settle, shows, temp_dir,
+};
 
 const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server");
+// The name a document holds until a person gives it one, stored by the server.
+const UNNAMED: &str = "Untitled";
 
 // A model that answers one tool call and one line of text. The flow runs the real agent against it.
 struct Stub {
@@ -68,6 +72,54 @@ fn set_up(base: &str, url: &str) {
         .await
         .expect("the agent settings");
     });
+}
+
+#[test]
+fn the_chat_stands_only_beside_a_named_document() {
+    shows("A document holds a room once it has a name, so the chat waits for the name.");
+
+    let dir = temp_dir("no-document-no-chat");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+
+    let empty = screen(&mut test);
+
+    assert!(
+        !empty.contains(text(Message::Chat).as_ref()),
+        "the chat stands with no document open:\n{empty}"
+    );
+    assert!(
+        !empty.contains(text(Message::Send).as_ref()),
+        "the field to ask stands with no document open:\n{empty}"
+    );
+
+    click(&mut test, text(Message::NewDocument).as_ref());
+    eventually(&mut test, "the new row", |screen| screen.contains(UNNAMED));
+    settle(&mut test);
+
+    let unnamed = screen(&mut test);
+
+    assert!(
+        !unnamed.contains(text(Message::Chat).as_ref()),
+        "the chat stands beside a document with no name yet:\n{unnamed}"
+    );
+
+    test.write_text("Plan");
+    test.press_key(Key::Named(NamedKey::Enter));
+
+    eventually(&mut test, "the chat beside the named document", |screen| {
+        screen.contains(text(Message::Chat).as_ref())
+    });
+
+    drop(server);
 }
 
 #[test]

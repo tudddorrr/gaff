@@ -22,7 +22,7 @@ fn published(dir: &Path) -> (String, UserId) {
     )
 }
 
-// The gear lives in the chat's header, and the screen it opens holds the whole window.
+// The gear lives in the sidebar header, and the screen it opens holds the whole window.
 fn gear(test: &mut support::Window) {
     let at = point_by_label(test, text(Message::Settings).as_ref()).expect("the settings button");
 

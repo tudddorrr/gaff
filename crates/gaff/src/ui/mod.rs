@@ -3,6 +3,7 @@ use std::rc::Rc;
 use freya::prelude::*;
 
 use crate::theme::{self, font};
+use crate::ui::chat::Chat;
 
 pub(crate) mod button;
 pub(crate) mod chat;
@@ -134,6 +135,18 @@ pub fn first_row(screen: &Screen) -> Option<Row> {
 }
 
 fn workspace(screen: &Screen, editing: AccessibilityId) -> Element {
+    // A room holds the chat, so a window shows none until a document has a name.
+    let room = screen
+        .open
+        .read()
+        .clone()
+        .filter(|document| screen.named(document))
+        .map(|_| {
+            ResizablePanel::new(PanelSize::px(theme::CHAT))
+                .min_size(theme::CHAT_FLOOR)
+                .child(Chat::new(screen))
+        });
+
     // The tree and the chat take a drag from their starting width, and the pane keeps the rest.
     rect()
         .expanded()
@@ -149,11 +162,7 @@ fn workspace(screen: &Screen, editing: AccessibilityId) -> Element {
                     ResizablePanel::new(PanelSize::percent(100.))
                         .child(editor::pane(screen, editing)),
                 )
-                .panel(
-                    ResizablePanel::new(PanelSize::px(theme::CHAT))
-                        .min_size(theme::CHAT_FLOOR)
-                        .child(chat::panel(screen)),
-                ),
+                .panel(room),
         )
         .into_element()
 }

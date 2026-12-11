@@ -403,6 +403,12 @@ impl Screen {
         self.remember_view();
     }
 
+    /// A document holds a room once a person has named it, and the placeholder name is no name.
+    pub fn named(&self, document: &DocumentId) -> bool {
+        self.name_of(&Row::Document(document.clone()))
+            .is_some_and(|name| name != UNTITLED)
+    }
+
     pub fn select(&self, row: &Row) {
         write(self.selected, Some(row.clone()));
         self.remember_view();

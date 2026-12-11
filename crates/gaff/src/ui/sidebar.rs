@@ -228,6 +228,11 @@ fn header(screen: &Screen) -> Element {
             screen.collapse_all();
         }
     };
+    let settings = {
+        let screen = screen.clone();
+
+        move |_: Event<PressEventData>| screen.open_settings()
+    };
 
     rect()
         .horizontal()
@@ -261,12 +266,18 @@ fn header(screen: &Screen) -> Element {
                     Message::CollapseAll,
                     collapse_all,
                 ))
+                .child(glyph(
+                    "settings",
+                    icons::lucide::settings(),
+                    Message::Settings,
+                    settings,
+                ))
                 .into_element(),
         )
         .into_element()
 }
 
-// A small icon button in the header. The chat panel's header borrows it, so both read the same.
+// A small icon button in the tree. Its header and its notice draw one, so both read the same.
 pub(crate) fn glyph(
     name: &'static str,
     bytes: Bytes,
