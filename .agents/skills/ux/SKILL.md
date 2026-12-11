@@ -1,46 +1,49 @@
 ---
 name: ux
-description: Send a fresh agent to walk every path a person can take through a screen or flow, count what each one costs, and report back into this session. Use when a screen, flow or control has just landed and you want it judged as a person would use it, or when someone says a flow is a nightmare to use.
+description: Keep what a person sees and reads right while you build it, in a screen, a panel, a row, a menu, a control, an empty state or a label. Use before the first line of UI code, when a design feels off, and when a fix changes what a person sees.
 ---
 
-# UX study
+# UX
 
-The code review asks whether the code is right. This asks whether the thing is good to use. A fresh agent takes the whole surface apart: every control, every state, every mistake a person can make, and what each one costs in clicks, in clarity, and in taste. It reports back here.
+A person judges the screen, not the code that drew it. This runs while you build, so the flow arrives right. `ux-review` sends a fresh agent to judge a flow that has already landed, and `demo` shows it moving.
 
-## Run it once the flow has stopped moving
+## 1. Read the ground
 
-Run it after the flow works and before the demo recording: a video made before the fixes is thrown away by them.
+- The part that plays the same role as the one you are about to draw: the row beside it, the panel behind it, the field above it, the other view of the same pane.
+- `docs/app.md` for what the window does today, including what each control does in each state.
+- `AGENTS.md` for the values that are fixed, `crates/gaff/src/theme.rs` for colour and length, `crates/gaff/src/text.rs` for every word.
+- `text.rs` whole when the work touches words, so one message does not read two ways.
 
-```
-sh .agents/skills/ux/run.sh
-```
+## 2. Name what the person does
 
-Say one line: the tab and the handle. Then stop. The study arrives here as a user message that starts `UX REVIEW of your work:`.
+Write the states before you draw them: idle, hover, selected, focused, open, disabled, empty, one item, many, a long name, a request in flight, a request that failed. For each, name what the control shows and what a press does.
 
-If nothing arrives, `orca terminal list --worktree active --json` finds the tab by its `ux-<short>` title. `orca terminal read --terminal <handle> --json` prints whatever it wrote, and the rest holds.
+Then name every way a gesture can end: release on a row, on the header, on the page, at the window edge, Escape mid-gesture, the window losing focus. Each one ends with the control at rest.
 
-## When the study arrives
+## 3. Draw from the values
 
-It is a review of the flow, not of the code. It needs no permission to act on.
+- Every length is a multiple of 4, every colour a role named in the theme, every word a message in `text.rs`.
+- A thing that appears twice takes the same token both times: a menu hover and a row hover, an input and the text it replaces, a folder and a document at one level.
+- A part that plays a role twice takes one size and one edge: a title with a title, a row in one panel with a row in the next, the two views of one pane.
+- Align every row to one left guide, so the mark, the name and the indent share it.
+- A control keeps its shape when its content changes. A caret that swaps for a spinner, a row that gains a name, a field that opens: none of them move the box the pointer is already on.
 
-1. Fix what is real, smallest fix that removes the friction. A finding is a claim: check it against the code and the frames before changing anything.
-2. Keep the taste rules in `AGENTS.md` and `/Users/tudor/.pi/agent/taste.md`. A fix that adds a control is a cost, not a win, unless it removes two.
-3. Re-run the checks the fixes touch, then the demo, so the video shows the corrected flow.
-4. Answer in two parts.
+## 4. Keep the copy
 
-`## Study` — the study verbatim, minus its first line. No trimming, no merged findings.
+- Copy is one person talking to another. The app has no intentions, and a machine the reader never chose to run stays out of the sentence.
+- Name nothing the reader has not met: no trade word, no word from the code, no word the app invented.
+- Shorten by cutting what the reader already knows, never by dropping a fact.
+- A refusal says what happened and the way out. It claims nothing the app cannot know.
 
-`## Disposition` — one row per finding, in the study's order.
+`.agents/skills/ux-review/brief.md` holds the long form of these questions and the list of what to flag.
 
-| # | Verdict | Change or reason |
-|---|---|---|
-| 1 | fixed | `sidebar.rs:345` put Move beside Rename in the row menu |
-| 4 | skipped | a drag is more code than the tree earns at this size |
+## 5. Change what the work names
 
-Verdicts: `fixed`, `skipped`, `not an issue` (say why the study is wrong), `later` (name what unblocks it).
+- Change the property the work names and put the rest back: a size, an item, a word that was already there. "Align these" is not "make them bigger", and "more padding" is not "more gap".
+- A control shows only what it can do. Draw no mark for a landing that cannot happen, and offer no affordance for an action no route answers.
+- A feature ships on and in place. A switch, a flag or a popup only when the work asks for one, except a confirm before a destructive act.
+- Remove a control only when the work says so. Say in one line what went and why.
 
-A finding absent from the table is one you cannot judge.
+## 6. Look at the frame
 
-## Write a study
-
-The brief lives in `brief.md` next to this file. Change the brief when the product changes under it: a study that asks about a flow the code no longer has wastes the agent.
+Take a frame with `sh .agents/skills/demo/shot.sh <suite>` and read it. `demo` says which parts to compare and what a difference between them costs.

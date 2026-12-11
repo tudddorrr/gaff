@@ -4,7 +4,7 @@ set -e
 skill=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 cd "$skill/../../.."
 
-orig="${ORCA_TERMINAL_HANDLE:?not an Orca terminal - run the ux skill from one}"
+orig="${ORCA_TERMINAL_HANDLE:?not an Orca terminal - run the ux-review skill from one}"
 short=$(uuidgen | tr 'A-Z' 'a-z' | cut -c1-8)
 session=$(uuidgen | tr 'A-Z' 'a-z')
 

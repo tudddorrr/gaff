@@ -4,6 +4,10 @@ gaff is a local-first desktop app: markdown documents, live collaboration, and a
 
 [PLAN.md](PLAN.md) holds what is left to build for v1. This file holds what stays true after v1.
 
+Before you draw or change what a person sees or reads, run `.agents/skills/ux/SKILL.md`. It holds the rules the owner enforces on a screen, a control and a word.
+
+The owner has not written Rust or Freya. Report what the window does, and name a Freya type only when the choice turns on it.
+
 ## Stack, settled
 
 | Layer | Choice |
@@ -60,10 +64,12 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - A colour with no `ColorsSheet` slot joins the `Palette` group. A size, radius or duration is not a colour, so it lives in a `const` and not in the theme.
 - Every length is a multiple of 4, except `space::XXS` at 2, and strokes: a 1 px hairline and a 2 px marker. Type keeps its own scale, xs 12 to 4xl 36, so a type size sits off that grid.
 - A row's left edge is its depth times `theme::INDENT`. `every_level_steps_in_once` fails when a level drifts.
+- A test for where a row lands, or for what the pointer is over, walks every case in one run and names each failing one: each kind of row against each place it can land, and the cases that must do nothing. A test per report leaves the other cases broken. The cases come from `docs/app.md`, not from the code.
 - Every sentence the app shows comes from `text::text(Message::…)`. The brand and developer text are not sentences.
 - A refusal is a code, never a sentence. The server sends `{ error: { code, params } }` and the client words it.
 - `ui::tests::ui_names_no_raw_value` fails on a raw value outside `theme.rs` and on a literal outside `text.rs`. Fix the call site, not the test.
-- Comments only for a gotcha, a required order, or a fact that lives in another file. `///` sits on a type, a function or a method. `//` sits on a constant, a field and a note inside a body.
+- Comments only for a gotcha, a required order, or a fact that lives in another file. In Rust, `///` sits on a type, a function or a method, and `//` sits on a constant, a field and a note inside a body. In TypeScript, `//` only: `///` there is a directive.
+- A part that plays a role twice takes one size and one edge. `the_settings_rail_keeps_the_window_s_one_size_and_one_line` fails when a title, a row or a field drifts from its twin.
 - User-facing text states what is true. Developer instructions appear only in debug builds.
 - Commit subject only, lowercase, imperative, 72 characters maximum.
 

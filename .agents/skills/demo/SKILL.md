@@ -13,6 +13,10 @@ Run the recording after `/review` has come back and you have applied what you ac
 
 To look at a flow while working, run `sh .agents/skills/demo/shot.sh <suite>` and read the PNGs it prints. The gallery is for the end of the work, not for looking.
 
+## Compare what plays one role
+
+A frame shows what no check does. Compare the parts that play one role: a title with a title, a row in one panel with a row in the next, a field with the field under it, a button with the button beside it, the two views of one pane. A size, an edge or a gap that differs is a defect the user reports back. Measure the frame, fix it, take the frame again.
+
 After a follow-up, judge it yourself. Record again when the follow-up changes what a user sees or does. Skip it for a rename, a comment, a lint fix, or anything a reader could not notice.
 
 Do not run it at all when the change has nothing to watch. Say so in one line.
@@ -47,3 +51,5 @@ The gallery groups flows by suite and walks all of them with the same controls. 
 ## Report
 
 Give the path and name the suite. Frames are deleted once a flow is stitched.
+
+Record and report only the flows this change touches. When no flow shows the change, say so in one line.
