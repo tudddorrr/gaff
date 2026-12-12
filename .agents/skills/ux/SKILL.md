@@ -9,6 +9,7 @@ A person judges the screen, not the code that drew it. This runs while you build
 
 ## 1. Read the ground
 
+- The design the work names, at its current revision: the canvas, frame or page, or the worktree or branch a screenshot came from. Draw from its measurements. Do not draw from memory, an older revision, or another worktree's theme and docs. Read it again when the work says the designs changed.
 - The part that plays the same role as the one you are about to draw: the row beside it, the panel behind it, the field above it, the other view of the same pane.
 - `docs/app.md` for what the window does today, including what each control does in each state.
 - `AGENTS.md` for the values that are fixed, `crates/gaff/src/theme.rs` for colour and length, `crates/gaff/src/text.rs` for every word.
@@ -47,3 +48,5 @@ Then name every way a gesture can end: release on a row, on the header, on the p
 ## 6. Look at the frame
 
 Take a frame with `sh .agents/skills/demo/shot.sh <suite>` and read it. `demo` says which parts to compare and what a difference between them costs.
+
+- A design frame does not draw the traffic lights. Align a part to them by the leading inset the platform reports and by element rects in a frame. Never align to them by eye from the design.

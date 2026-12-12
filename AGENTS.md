@@ -75,9 +75,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 
 ## Widgets
 
-- A shared widget earns its place when it removes a decision from the call site, not when it shortens a name. `rect()`, `label()`, `paragraph()` and `SvgViewer` are the atoms.
-- A hook may not sit behind a condition. `app` renders the sidebar only when `base.is_some()`.
-- `Screen` is not `PartialEq`, because it holds a `JoinHandle` and an `Arc<Replica>`. A `Component` that holds one writes `PartialEq` by hand and leaves its handlers out.
+- A shared widget earns its place when it removes a decision from the call site, not when it shortens a name.
 - Only a `Screen` method speaks to `http`.
 
 ## Commands
