@@ -14,6 +14,11 @@ export async function freeName(
     siblings.filter((folder) => folder.id !== itself).map((folder) => folder.name),
   )
 
+  return nextFree(wanted, taken)
+}
+
+// A taken name gets the next number, so two rows never read the same.
+export function nextFree(wanted: string, taken: Set<string>): string {
   if (!taken.has(wanted)) {
     return wanted
   }

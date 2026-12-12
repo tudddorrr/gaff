@@ -1,10 +1,11 @@
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row, text, text_input};
 use rune_kit::Kit;
 
+use crate::icons as marks;
 use crate::ids::DocumentId;
 use crate::screen::Screen;
 use crate::text::{self as words, Message};
-use crate::theme::{self, icon as marks, space};
+use crate::theme::{self, space};
 use crate::tree::Row;
 
 /// One line of the palette: the document, and the folder that holds it.

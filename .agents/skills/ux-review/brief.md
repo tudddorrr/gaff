@@ -49,7 +49,7 @@ Every word the app shows sits in `crates/gaff/src/text.rs`, one line each, so th
 2. Who is the subject? If the app finds, loses, refuses or wants, rewrite it. The app has no intentions. State the situation instead: "The documents on this device are not available."
 3. Whose words? The person's, not the machine's. Documents, not data. Device, not computer. Item, not row. A server, a connection and a process are things the person never chose to run, so they never appear.
 4. What did it keep? Cutting words to sound plain is how a message loses the thing it was for. Name what happened and where. "Not ready" dropped both. "The documents on this device are not available" keeps them.
-5. Is it true? A screen must not claim a state the app cannot know. "Nothing was changed" is a promise the app cannot always keep. "Something went wrong. Please try again." claims nothing.
+5. Is it true? A screen must not claim a state the app cannot know. "Nothing was changed" is a promise the app cannot always keep. "Something went wrong." claims nothing.
 6. Does it fit its place? Read the line with the controls beside it. A message that repeats the word on its button, a Retry on a failure that cannot succeed, and two lines in one dialog that say the same thing are findings.
 
 A label says what the control does, not what the system is. A confirm names what goes and what cannot be undone. An error names what failed, where, and the way out. The brand and the debug hint are not copy and are never translated.

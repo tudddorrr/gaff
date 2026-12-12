@@ -142,8 +142,10 @@ fn gaps(marks: &[f64]) -> Vec<f64> {
 }
 
 #[test]
-fn a_narrow_tree_keeps_its_header_whole() {
-    shows("A tree dragged to its floor keeps the brand and the makers where they stand.");
+fn both_panels_stop_at_one_floor() {
+    shows(
+        "A drag past the floor leaves the tree and the chat at the same width, and the tree's head whole.",
+    );
 
     let dir = temp_dir("resize-floor");
     let server = Server::spawn(&dir);
@@ -151,17 +153,65 @@ fn a_narrow_tree_keeps_its_header_whole() {
     sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
+
+    seed(&base);
+
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    eventually(&mut test, "the empty workspace", |screen| {
-        screen.contains(text(Message::EmptyList).as_ref())
+    eventually(&mut test, "the folder in the tree", |screen| {
+        screen.contains("Work")
+    });
+
+    crate::support::eventually_labels(&mut test, "the folder row", |labels| {
+        labels.contains("Work")
+    });
+    crate::support::click(&mut test, "Work");
+
+    eventually(&mut test, "the document inside it", |screen| {
+        screen.contains("Plan")
+    });
+    crate::support::click(&mut test, "Plan");
+
+    eventually(&mut test, "the chat beside it", |screen| {
+        screen.contains(text(Message::Chat).as_ref())
+            && screen.contains(text(Message::AskPlaceholder).as_ref())
     });
 
     let wide = makers(&mut test);
     let brand = support::box_of(&mut test, BRAND).expect("the brand");
 
-    // One drag well past the floor leaves the tree at its narrowest.
+    // One drag well past the floor takes the tree as narrow as it goes.
     drag_sideways(&mut test, theme::SIDEBAR as f64 + 2., 40.);
+
+    let tree = support::boxes_by_key(&mut test, "sidebar")
+        .first()
+        .map(|panel| panel.2)
+        .unwrap_or_default();
+
+    assert!(
+        (tree - theme::PANEL_FLOOR as f64).abs() <= 1.,
+        "the tree stopped at {tree}, not the floor {}",
+        theme::PANEL_FLOOR
+    );
+
+    // The chat's grip is on its own edge, and a drag well to the right takes it to the same floor.
+    let edge = test.inner.find("chat-grip").expect("the chat's grip");
+    let edge = f64::from(edge.0);
+
+    drag_sideways(&mut test, edge, edge + 400.);
+
+    // The wrap keeps 8 either side of the card, so it stands at the floor plus that.
+    let chat = support::boxes_by_key(&mut test, "chat-wrap")
+        .first()
+        .map(|panel| panel.2)
+        .unwrap_or_default();
+
+    assert!(
+        (chat - 8. - theme::PANEL_FLOOR as f64).abs() <= 1.,
+        "the chat stopped at {}, not the floor {}",
+        chat - 8.,
+        theme::PANEL_FLOOR
+    );
 
     let narrow = makers(&mut test);
     let kept = support::box_of(&mut test, BRAND).expect("the brand");

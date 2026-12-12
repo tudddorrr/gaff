@@ -24,7 +24,8 @@ One hue, a blue deep enough to sit inside a dark window. Everything else is a gr
 - **border_base:** the one edge a panel draws, and the line under the pane bar.
 - **text_base:** body and labels. Not white, so a white glyph still leads.
 - **text_faint:** a caption, a marker, the placeholder.
-- **danger:** Delete in a confirm, and the line that says a document will not open.
+- **danger:** Delete in a confirm, the line that says a document will not open, and the line that says a service refused a key.
+- **success:** what a check answered. The one green in the window, and the only place it is used.
 - **scrim:** behind the confirm card, which dims the window while it stands.
 
 ## Typography
@@ -63,9 +64,9 @@ typography:
 
 ## Layout
 
-Three panels in a row, each with its own edge. The tree starts at 240 px and stops at 160. The chat starts at 320 and stops at 240. The pane takes what is left, and a drag on a divider sets both widths.
+Three panels in a row, each with its own edge. The tree starts at 240 px and the chat at 320, and either stops at the same floor, 240. The pane takes what is left, and a drag on a divider sets both widths.
 
-Every length is a multiple of 4, except the 2 px half step and the two strokes. One level of the tree steps in 16 px, which is the kit sidebar's own indent, so a child's mark lands under the name above it. A row is 28 px with 4 between rows, and the first line of the tree is 32 px, so it matches the strip at the head of the chat's card.
+Every length is a multiple of 4, except the 2 px half step and the two strokes. One level of the tree steps in 16 px, which is the kit sidebar's own indent, so a child's mark lands under the name above it. A row is 28 px with 4 between rows, and the first line of the tree is one row tall, so the brand and the makers stand in the tree's own rhythm.
 
 ```yaml
 spacing:
@@ -85,9 +86,8 @@ spacing:
   palette: 560px
   palette-top: 120px
   sidebar: 240px
-  sidebar-floor: 160px
   chat: 320px
-  chat-floor: 240px
+  panel-floor: 240px
   grip: 6px
   form: 480px
   dialog: 320px
@@ -124,6 +124,10 @@ Every sentence the window shows comes from `crates/gaff/src/text.rs`, one `Messa
 The copy is one person talking to another. No trade word, no word the app invented, no "we". A label names what a press does: New folder, New document, Rename, Delete, Retry. A name the person typed comes back as they typed it, and the server adds a number where a level would repeat one, so a folder arrives as `Report`, then `Report 2`.
 
 A line in the chat carries its writer's name, and an agent's line marks that name with the accent and nothing else.
+
+## Marks
+
+Every mark comes from Tabler Icons, listed in `crates/gaff/src/icons.rs`: one family, drawn on a 24 grid with a 1.5 stroke, so a mark holds its weight beside a hairline. The kit draws its own glyphs, and the window hands the five it uses over to the same set when it starts, so a tree row and the rail beside it are one family.
 
 ## Components
 

@@ -41,7 +41,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 
 - Documents live on the device until shared. No account, no telemetry, no network contact before that.
 - Agent context stays on the device. It never syncs, never enters the document, and never indexes for other members.
-- Provenance is internal: `agent_edit_source` plus `agent_edit_ref` link an edit to its sources. Citations appear only when the user asks.
+- Where a block came from stays internal: `agent_edit_source` plus `agent_edit_ref` link an edit to its sources. Citations appear only when the user asks.
 - The user brings their own AI key. Gaff never spends tokens on anyone's behalf.
 - History is derived from `document_update`, never stored twice. `src/history/revisions.ts` owns the grouping rule.
 - Growth is capped by data, not by hope: `document_update` is pruned behind a snapshot at about 1 MB, `external_resource` expires after 30 days, `activity` keeps 90 days.
@@ -121,6 +121,7 @@ Then boot the server on a temp `GAFF_DATA_DIR` and confirm `server.url` and `/he
 ```
 DESIGN.md                      the visual identity, as tokens and the rules that hold them
 crates/gaff/src/theme.rs       tokens, gaff_theme(), use_palette()
+crates/gaff/src/icons.rs       every mark the window draws, from Tabler
 crates/gaff/src/text.rs        the words the client shows
 crates/gaff/src/screen.rs      Screen state and the requests that change it
 crates/gaff/src/tree.rs        Row, Child, Drop, and the tree algebra
@@ -132,6 +133,7 @@ server/src/env.ts              ports, host, data dir
 server/src/address.ts          publishes and checks server.url
 server/src/db/                 ORM config, entities, naming strategy, migrations runner
 server/src/history/            revision grouping
+server/src/connectors/         one module per service: links, requests, markdown, cache
 server/src/http/               Fastify
 server/src/http/refusals.ts    codes and the server's English, for logs
 server/src/sync/               Hocuspocus

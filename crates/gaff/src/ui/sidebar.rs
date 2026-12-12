@@ -4,10 +4,11 @@ use rune::{
 use rune_kit::shell::SidebarRow;
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Kit};
 
+use crate::icons as marks;
 use crate::keys::Action;
 use crate::screen::{Confirm, Screen};
 use crate::text::{self as words, BRAND, Message};
-use crate::theme::{self, font, icon as marks, space, stroke};
+use crate::theme::{self, font, space, stroke};
 use crate::tree::{Child, Drop, Row};
 
 // The room past the last row is two rows deep, so a carry to the foot of the list is easy to land.
@@ -122,9 +123,11 @@ pub fn sidebar(s: &Screen, k: &Kit) -> El {
         .h_full()
         .min_w(0.0)
         .fill(k.c.page)
-        // The panel keeps the same 8 round it that the settings rail does, so a row of one and a
-        // row of the other stand on one edge.
-        .padding(space::SM)
+        // The sides keep the rail's 8, so a row of one and a row of the other stand on one edge.
+        // The top is 4, so the brand does not hang a band below the bar.
+        .px(space::SM)
+        .pt(space::XS)
+        .pb(space::SM)
         .border_sides([0.0, stroke::HAIRLINE, 0.0, 0.0], k.c.border_base)
         .child(head)
         .child(
@@ -201,7 +204,7 @@ fn header(k: &Kit) -> El {
     row()
         .key("sidebar-header")
         .w_full()
-        .h(theme::space::XXXL)
+        .h(theme::ROW_HEIGHT)
         .px(space::XS)
         .items_center()
         .justify_between()
@@ -399,12 +402,12 @@ fn pick(s: &mut Screen, row: &Row, picked: Option<&str>, tx: &mut Tx) {
 pub fn confirm(confirm: &Confirm, k: &Kit, layer: &mut Vec<El>) {
     let cancel = Button::new(words::text(Message::Cancel).into_owned())
         .variant(ButtonVariant::Ghost)
-        .on_press(|s: &mut Screen| s.cancel_delete())
+        .on_press(|s: &mut Screen| s.cancel_confirm())
         .build(k)
         .key("cancel-delete");
-    let remove = Button::new(words::text(Message::Delete).into_owned())
+    let remove = Button::new(words::text(confirm.verb.clone()).into_owned())
         .variant(ButtonVariant::Danger)
-        .on_press(|s: &mut Screen| s.delete_confirmed())
+        .on_press(|s: &mut Screen| s.act_confirmed())
         .build(k)
         .key("confirm-delete");
     let footer = row()
@@ -418,15 +421,23 @@ pub fn confirm(confirm: &Confirm, k: &Kit, layer: &mut Vec<El>) {
         .width(theme::DIALOG)
         .body_padded(true)
         .footer(footer)
-        .on_close(|s: &mut Screen| s.cancel_delete())
+        .on_close(|s: &mut Screen| s.cancel_confirm())
+        // Body type, in the colour a sentence is read in: the card is the last thing a person
+        // reads before a delete, so it is not a caption.
         .child(
             text(words::text(Message::Irreversible).into_owned())
-                .font(k.ty.small)
-                .color(k.c.text_faint),
+                .font(k.ty.ui)
+                .color(k.c.text_muted),
         );
 
     if let Some(detail) = &confirm.detail {
-        dialog = dialog.child(text(detail.clone()).font(k.ty.small).color(k.c.text_muted));
+        dialog = dialog.child(
+            text(detail.clone())
+                .wrap()
+                .w_full()
+                .font(k.ty.ui)
+                .color(k.c.text_muted),
+        );
     }
 
     dialog.build(k, layer);

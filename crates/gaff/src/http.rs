@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod connector;
 pub mod documents;
 pub mod folders;
 pub mod users;
@@ -11,6 +12,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 pub use agent::Profile;
+pub use connector::Connector;
 pub use documents::Document;
 pub use folders::Folder;
 pub use users::Person;

@@ -10,6 +10,7 @@ export type WorkspaceId = Id<'Workspace'>
 export type FolderId = Id<'Folder'>
 export type DocumentId = Id<'Document'>
 export type CommentId = Id<'Comment'>
+export type ConnectorId = Id<'Connector'>
 export type AgentProfileId = Id<'AgentProfile'>
 export type AgentRunId = Id<'AgentRun'>
 export type ExternalResourceId = Id<'ExternalResource'>

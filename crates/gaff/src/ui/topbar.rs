@@ -1,10 +1,11 @@
 use rune::{Color, El, Tx, icon, row, text};
 use rune_kit::Kit;
 
+use crate::icons as marks;
 use crate::keys;
 use crate::screen::Screen;
 use crate::text::{self as words, Message};
-use crate::theme::{self, icon as marks, space, stroke};
+use crate::theme::{self, space, stroke};
 use crate::tree::Row;
 
 /// The window's bar: the documents a person has open at the leading edge, the search at the
