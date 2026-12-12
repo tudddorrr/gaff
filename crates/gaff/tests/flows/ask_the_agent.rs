@@ -243,6 +243,10 @@ fn a_long_question_wraps_inside_the_chat_card() {
         screen.contains("Plan")
     });
 
+    eventually(&mut test, "the chat field", |screen| {
+        screen.contains(text(Message::AskPlaceholder).as_ref())
+    });
+
     press_label(&mut test, text(Message::AskPlaceholder).as_ref());
     settle(&mut test);
 
