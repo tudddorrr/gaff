@@ -33,10 +33,6 @@ jobs:
     # The sync suite spawns the real server, so this job installs node and the server deps too.
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # Debug info is most of the link time, and no test reads it.
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@v7
       # freya's Linux build deps, from its development setup page.

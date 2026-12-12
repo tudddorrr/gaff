@@ -100,12 +100,13 @@ sh .agents/skills/demo/shot.sh [suite] [flow]       # record flows, print PNG pa
 cargo test -p gaff
 cargo fmt --all
 cargo clippy -p gaff --all-targets -- -D warnings
+sh scripts/check.sh          # the verify block below, one command
 
 docker build -f docker/Dockerfile -t gaff:dev .
 docker compose -f docker/compose.example.yaml up
 ```
 
-Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps, fetches crates, writes `server/.env` naming a per-worktree data dir, and copies the primary checkout's `data/app.db` into a worktree that holds none, so a new worktree opens with your documents and agent settings. It skips the copy while the primary's server answers `/health`, and says why.
+Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps, fetches crates, writes `server/.env` naming a per-worktree data dir, and copies the primary checkout's `data/app.db` into a worktree that holds none, so a new worktree opens with your documents and agent settings. It skips the copy while the primary's server answers `/health`, and says why. Each worktree builds into its own `target`, so a check never waits on another worktree's build.
 
 ## Verify before reporting
 

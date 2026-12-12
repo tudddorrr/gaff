@@ -10,6 +10,8 @@ rust-version = "1.100"
 
 [profile.dev]
 opt-level = 1
+# No check reads debug info, and it is most of the link time.
+debug = 0
 
 [profile.dev.package."*"]
 opt-level = 2
