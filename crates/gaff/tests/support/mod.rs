@@ -12,10 +12,11 @@ use gaff::keys::Action;
 use gaff::screen::Screen;
 use gaff::ui::{self, Start};
 use rune::{
-    ChordKey, ChordMod, ElementInfo, Env, Key, KeyEvent, KeyPlatform, Mods, PointerButton, Runtime,
+    Chord, ChordKey, ChordMod, ElementInfo, Env, Key, KeyEvent, KeyPlatform, Mods, PointerButton,
+    Runtime,
 };
 
-const SIZE: (f32, f32) = (1280., 720.);
+pub const SIZE: (f32, f32) = (1280., 720.);
 // Mirrors `theme::ROW_HEIGHT`, so a band can be aimed at from a label's centre.
 const ROW_HEIGHT: f64 = gaff::theme::ROW_HEIGHT as f64;
 
@@ -588,7 +589,11 @@ pub fn point_by_label(test: &mut Window, text: &str) -> Option<(f64, f64)> {
 
 // A chord carries modifiers, so a plain press_key cannot stand in for one.
 pub fn press_chord(test: &mut Window, action: Action) {
-    let chord = action.chord();
+    press_keys(test, action.chord());
+}
+
+// A chord that answers no row action, such as the gear's, is pressed by its own entry.
+pub fn press_keys(test: &mut Window, chord: Chord) {
     let mut mods = Mods::default();
 
     for modifier in chord.mods_on(KeyPlatform::current()) {

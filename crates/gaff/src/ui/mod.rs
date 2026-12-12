@@ -173,6 +173,14 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
+    // The gear's chord opens the page it names, from wherever the keyboard was.
+    if keys::settings_chord().matches(event) {
+        s.open_settings();
+        tx.instant();
+
+        return true;
+    }
+
     let Some(action) = keys::taken(event) else {
         return false;
     };

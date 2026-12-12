@@ -78,6 +78,18 @@ fn fixed(value: &'static str) -> Cow<'static, str> {
     Cow::Borrowed(value)
 }
 
+/// The name a control reads out: its own message, and the chord it answers when it has one.
+pub fn labelled(message: &Message, chord: Option<String>) -> String {
+    match chord {
+        Some(chord) => text(Message::WithChord {
+            message: Box::new(message.clone()),
+            chord,
+        })
+        .into_owned(),
+        None => text(message.clone()).into_owned(),
+    }
+}
+
 // English is the only locale, so every arm borrows a literal. A catalogue swaps the bodies.
 pub fn text(message: Message) -> Cow<'static, str> {
     match message {

@@ -143,9 +143,7 @@ fn gaps(marks: &[f64]) -> Vec<f64> {
 
 #[test]
 fn a_narrow_tree_keeps_its_header_whole() {
-    shows(
-        "A tree dragged to its floor keeps the three makers where they stand and the gear at its edge.",
-    );
+    shows("A tree dragged to its floor keeps the brand and the makers where they stand.");
 
     let dir = temp_dir("resize-floor");
     let server = Server::spawn(&dir);
@@ -160,18 +158,12 @@ fn a_narrow_tree_keeps_its_header_whole() {
     });
 
     let wide = makers(&mut test);
-    let gear = support::row_of(&mut test, text(Message::Settings).as_ref())
-        .expect("the settings row")
-        .0;
     let brand = support::box_of(&mut test, BRAND).expect("the brand");
 
     // One drag well past the floor leaves the tree at its narrowest.
     drag_sideways(&mut test, theme::SIDEBAR as f64 + 2., 40.);
 
     let narrow = makers(&mut test);
-    let held = support::row_of(&mut test, text(Message::Settings).as_ref())
-        .expect("the settings row")
-        .0;
     let kept = support::box_of(&mut test, BRAND).expect("the brand");
 
     // The makers keep the room they were drawn with, so the line reads the same at either width.
@@ -183,15 +175,8 @@ fn a_narrow_tree_keeps_its_header_whole() {
         narrow.last().copied().unwrap_or_default()
     );
 
-    // The brand keeps the window's leading edge, and the settings row keeps the tree's own left
-    // edge, whatever the width.
+    // The brand keeps the window's leading edge, whatever room the tree takes.
     assert_eq!(brand.0, kept.0, "the brand moved at the floor");
-    assert_eq!(gear, held, "the settings row moved at the floor");
-    assert!(
-        held < f64::from(theme::SIDEBAR_FLOOR),
-        "the settings row starts at {held} in a tree {} wide",
-        theme::SIDEBAR_FLOOR
-    );
 
     drop(server);
 }

@@ -1,6 +1,7 @@
 use rune::{Color, El, Tx, icon, row, text};
 use rune_kit::Kit;
 
+use crate::keys;
 use crate::screen::Screen;
 use crate::text::{self as words, Message};
 use crate::theme::{self, icon as marks, space, stroke};
@@ -28,6 +29,7 @@ pub fn topbar(s: &Screen, k: &Kit, insets: rune::ChromeInsets) -> El {
                     k,
                     &marks::SEARCH,
                     Message::SearchDocuments,
+                    None,
                     // The search keeps the fill while its palette shows, as the chat does.
                     s.searching,
                     |s: &mut Screen, tx: &mut Tx| match s.searching {
@@ -42,6 +44,7 @@ pub fn topbar(s: &Screen, k: &Kit, insets: rune::ChromeInsets) -> El {
                     k,
                     &marks::CHAT,
                     Message::Chat,
+                    None,
                     // A mark that holds something open takes the fill a tab takes, so the bar
                     // says what is showing.
                     s.chat_open,
@@ -52,6 +55,19 @@ pub fn topbar(s: &Screen, k: &Kit, insets: rune::ChromeInsets) -> El {
                 )),
         )
         .child(tabs(s, k))
+        // The gear ends the bar: it opens another page rather than a surface on this one, so it
+        // stands apart from the marks at the leading edge.
+        .child(mark(
+            k,
+            &marks::SETTINGS,
+            Message::Settings,
+            Some(keys::settings_chord().label()),
+            false,
+            |s: &mut Screen, tx: &mut Tx| {
+                s.open_settings();
+                tx.instant();
+            },
+        ))
 }
 
 // A tab for every document a person has open, in the order they were opened.
@@ -74,18 +90,22 @@ fn tabs(s: &Screen, k: &Kit) -> El {
     row
 }
 
-// A mark in the bar: an icon button that names what it does.
+// A mark in the bar: an icon button that names what it does, and the chord it answers when it has
+// one.
 fn mark(
     k: &Kit,
     glyph: &'static rune::Icon,
     name: Message,
+    chord: Option<String>,
     held: bool,
     press: impl Fn(&mut Screen, &mut Tx) + 'static,
 ) -> El {
+    let label = words::labelled(&name, chord);
+
     row()
         .key(format!("bar/{name:?}"))
         .role("button")
-        .label(words::text(name).into_owned())
+        .label(label)
         .size(theme::ROW_HEIGHT, theme::ROW_HEIGHT)
         .center()
         .radius(k.radius.sm)
