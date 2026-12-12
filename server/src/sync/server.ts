@@ -19,6 +19,9 @@ export type Context = {
   runId: AgentRunId | null
 }
 
+// The Y.Text a document's pane holds, named the same in crates/gaff/src/sync.rs.
+export const TEXT = 'content'
+
 // A room that a server-side writer holds open, so an agent writes into the same copy as every client.
 export type Room = {
   read: <T>(view: (doc: Y.Doc) => T) => Promise<T>

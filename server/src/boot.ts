@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net'
 import { assertFreeServer, publish, unpublish } from './address.ts'
 import { localUser } from './db/local-user.ts'
 import { createOrm } from './db/orm.ts'
+import { starterDocument } from './db/starter-document.ts'
 import { PORT } from './env.ts'
 import { startHttp } from './http/app.ts'
 import { createSync } from './sync/server.ts'
@@ -23,6 +24,9 @@ export async function start() {
   await orm.migrator.up()
 
   const owner = await localUser(orm.em)
+
+  await starterDocument(orm.em, owner)
+
   const sync = createSync(orm.em)
   const http = await startHttp(PORT, sync.upgrade, { em: orm.em, owner, rooms: sync.rooms })
   const url = `http://127.0.0.1:${bound(http.server).port}`

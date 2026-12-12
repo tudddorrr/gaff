@@ -35,7 +35,32 @@ pub struct Server {
 }
 
 impl Server {
+    // A device the flow owns: the tour a server writes into a device with no documents goes
+    // before the window opens, so a flow starts from the list it makes itself.
     pub fn spawn(dir: &Path) -> Self {
+        let server = Self::spawn_as_is(dir);
+
+        gaff::sync::runtime().block_on(async {
+            answers(dir).await;
+
+            let published = discovery::resolve(None, dir).expect("the server published itself");
+            let documents = gaff::http::documents::list(&published.http)
+                .await
+                .expect("the document list");
+
+            for document in documents {
+                gaff::http::documents::delete(&published.http, &document.id)
+                    .await
+                    .expect("a deleted document");
+            }
+        });
+
+        server
+    }
+
+    // A device that already holds what the flow needs: the tour, or what a flow wrote before it
+    // restarted the server.
+    pub fn spawn_as_is(dir: &Path) -> Self {
         let child = Command::new("node")
             .arg("src/main.ts")
             .current_dir(SERVER)
@@ -325,7 +350,12 @@ fn all_shown(test: &mut Window) -> Vec<(ElementInfo, Option<String>, (f64, f64))
         .map(|info| {
             let (x, y, w, h) = (info.rect[0], info.rect[1], info.rect[2], info.rect[3]);
             let center = ((x + w / 2.) as f64, (y + h / 2.) as f64);
-            let word = info.text.clone().or_else(|| info.label.clone());
+            // An empty field reports an empty word, so the label is what the row reads as.
+            let word = info
+                .text
+                .clone()
+                .filter(|word| !word.is_empty())
+                .or_else(|| info.label.clone());
 
             (info, word, center)
         })
@@ -579,7 +609,11 @@ pub fn point_by_label(test: &mut Window, text: &str) -> Option<(f64, f64)> {
     all_shown(test)
         .into_iter()
         .find(|(info, _, _)| {
-            let name = info.accessible_name.clone().or_else(|| info.label.clone());
+            let name = info
+                .accessible_name
+                .clone()
+                .filter(|name| !name.is_empty())
+                .or_else(|| info.label.clone());
 
             name.is_some_and(|name| reads_as(&name, text))
         })

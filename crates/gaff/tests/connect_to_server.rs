@@ -4,7 +4,13 @@ use gaff::discovery;
 use gaff::http;
 use gaff::sync;
 use gaff::text::{Message, text};
-use support::{Server, answers, begin, eventually, runner, shows, temp_dir};
+use support::{
+    Server, answers, begin, eventually, eventually_labels, runner, settle, shows, temp_dir,
+};
+
+// The title the server writes into a device with no documents, named in
+// server/src/db/starter-document.ts.
+const WELCOME: &str = "Welcome to Gaff";
 
 #[test]
 fn a_first_launch_with_no_data_says_so() {
@@ -22,11 +28,11 @@ fn a_first_launch_with_no_data_says_so() {
 #[test]
 fn the_app_finds_a_running_server_without_configuration() {
     shows(
-        "A server starts, publishes its port, and the app opens its empty workspace without a word of configuration.",
+        "A server starts, publishes its port, and the app opens the tour a device with no documents comes with, without a word of configuration.",
     );
 
     let dir = temp_dir("discovery-online");
-    let server = Server::spawn(&dir);
+    let server = Server::spawn_as_is(&dir);
 
     sync::runtime().block_on(answers(&dir));
 
@@ -38,14 +44,20 @@ fn the_app_finds_a_running_server_without_configuration() {
     );
     let mut test = runner(start);
 
-    let seen = eventually(&mut test, "the empty workspace", |screen| {
-        screen.contains(text(Message::EmptyList).as_ref())
+    // The tree lands with the document the device has never held before, so the row proves the
+    // server answered.
+    let seen = eventually_labels(&mut test, "the document on the device", |labels| {
+        labels.contains(WELCOME)
     });
 
+    assert!(!seen.contains(text(Message::EmptyList).as_ref()), "{seen}");
     assert!(
         !seen.contains(text(Message::NotAvailable).as_ref()),
         "{seen}"
     );
+
+    // The row lands in the tree, and the window draws it on the next frame.
+    settle(&mut test);
 
     drop(server);
 }
@@ -100,7 +112,7 @@ fn a_room_that_drops_says_it_is_reconnecting() {
     );
 
     // A server that comes back clears the line without a restart.
-    let again = Server::spawn(&dir);
+    let again = Server::spawn_as_is(&dir);
 
     sync::runtime().block_on(answers(&dir));
 
