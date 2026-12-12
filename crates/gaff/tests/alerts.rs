@@ -159,7 +159,7 @@ fn the_form_says_a_base_url_is_not_an_address_above_save() {
         screen.contains(text(Message::EmptyList).as_ref())
     });
 
-    click(&mut test, text(Message::Settings).as_ref());
+    press_label(&mut test, text(Message::Settings).as_ref());
     eventually(&mut test, "the agent page", |screen| {
         screen.contains(text(Message::BaseUrl).as_ref())
     });

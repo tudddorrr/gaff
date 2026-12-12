@@ -4,12 +4,12 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 
 ## How it works
 
-- The window draws its own bar across the top, 44 tall. The platform's traffic lights sit at its leading edge, then two marks: the search and the chat. A tab for every document a person has open follows them, and the empty stretch drags the window.
+- The window draws its own bar across the top, 44 tall. The platform's traffic lights sit at its leading edge, then two marks: the search and the chat. A tab for every document a person has open follows them, and the empty stretch drags the window. The gear ends the bar, past every tab, so it never moves as documents open.
 - A tab names its document and takes the card's fill while the pane shows it. Its name stops at 160 px and the rest elides, so three open documents never squeeze the bar. The mark on the tab in force closes it, and the pane falls back to the tab beside it. A press on a tab shows that document.
 - The search mark opens a palette over the window: a field at its head and, under it, the documents whose name holds the words, each with the folder that holds it. A folder that is closed still gives up what it hides. The arrows move, Enter or a press opens the document the row names, and Escape, a press outside, or the mark again puts the palette away. ⌘K on a Mac, Ctrl+K elsewhere, opens it wherever the keyboard was.
 - Both bar marks take the tab's fill under the pointer, and the chat mark keeps it while the chat shows.
 - The chat mark puts the chat away and brings it back. A window with no room open shows no chat at all.
-- The foot of the tree holds how the room stands, then the Settings row that opens the agent page.
+- The foot of the tree holds how the room stands. Nothing else stands down there.
 - A search narrows the tree: a row whose name holds the words stays, with the folders over it, and a folder opens to show a match inside it. An empty field leaves every row where it was.
 - The key is the one thing the device reads back: `GET /agent-profile/key` answers it, for the page that masks, reveals and replaces it. Every other answer leaves it out, and the remote role must never register that route.
 - The server mints one local `User` on first boot and publishes its id under the URL in `server.url`. The client reads that line, so every document it creates has an owner and every room has an actor.
@@ -27,7 +27,7 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - The tree and the chat take a drag from their own edge, so a person sets how much room each holds. A drag stops at a width that still holds the words: 160 px for the tree, 240 for the chat, and the pane keeps whatever is left.
 - While the agent has no model, no address or no key, which are the three a run needs, the chat is one block and no field: the robot's mark, No agent yet, what an agent reads and where the key lives, then Set up an agent, which opens the page that holds the three. A message is never typed into a room that cannot answer it.
 - The chat is a card on the window rather than a third column: it keeps a small margin on every side but the one the drag finds, its own hairline, fill and small corner. It stands on the right, and only beside a document that has a name. A document holds `Untitled` until a person names it, so a new document takes its room and its chat together. The column lists the room's lines, each under its writer's name, and an agent's line carries the accent colour on that name.
-- The Settings row at the foot of the tree puts a page in place of the workspace, so the tree and the chat stand down while it holds. The page draws the same bar as the window, holding the way back and the page's name. Its rail takes the tree's width and edge, and lists the pages as rows: a mark, then the name, and the page in force takes the row's selected fill. The form is one column 480 wide, centred, with a label over each field. Escape, or the back mark, returns the window to where it stood.
+- The gear at the bar's trailing edge puts a page in place of the workspace, so the tree and the chat stand down while it holds. ⌘, on a Mac, Ctrl+, elsewhere, opens it wherever the keyboard was, and its name carries the chord. The page draws the same bar as the window, holding the way back and the page's name. Its rail takes the tree's width and edge, and lists the pages as rows: a mark, then the name, and the page in force takes the row's selected fill. The form is one column 480 wide, centred, with a label over each field. Escape, or the back mark, returns the window to where it stood.
 - The Agents page holds the form: name, instructions, model, base URL, key. Each box carries its own label, and each but the key names what it wants while it holds nothing. The key box opens under dots when the device holds a key and plain when it holds none, so it can be typed in. An eye at its end hides or reads it. Save puts a held key back under dots.
 - Save can always be pressed. The four boxes a run needs — name, model, base URL and key — say *This field is required.* under themselves when they are empty, and a base URL that is not one says so, so nothing is sent until they stand. The instructions may stay empty.
 - The sidebar draws one hairline, on its right edge, so the window reads as two rooms with a card on the right.
@@ -39,7 +39,7 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - A press is a carry only once the pointer travels, so a press that never moves is a click on the row it started on.
 - A failed request says so in a toast centred over the window's foot, clear of the chat's field and the tree's own row: the sentence is read whole wherever the person was. A tree request's toast carries Retry; every toast carries a close mark and stays until the request works or the person dismisses it.
 - A box of the settings form that cannot be sent as it stands says so under itself, in the danger colour, with its edge drawn to match: an address that is not one is answered at the base URL, not at the foot of the page, and it says what the box wants: must be a web address, starting with http:// or https://. The line goes as soon as the box is edited.
-- A room that drops draws one line at the foot of the sidebar, Reconnecting..., and the line goes when the room answers again. A refusal draws Cannot open this document. instead, in the danger colour.
+- A room that drops draws one line at the foot of the sidebar, Reconnecting..., and the line goes when the room answers again. A window with no document open has no room, so the foot stays quiet. A refusal draws Cannot open this document. instead, in the danger colour.
 - Deleting a document takes its `document_update`, comment and `agent_edit_source` rows with it, through the foreign keys SQLite enforces.
 - Deleting a folder takes the folders under it and their documents. The confirm names how many documents go.
 - `state.json` in the data directory holds the open document, the open folders and the selected row, so the window comes back as it was left. A row or a folder the server no longer holds is dropped from it.
@@ -72,6 +72,8 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - Remapping a chord. `keys.rs` holds the map, one entry per action, and no surface reads it for a choice yet.
 - The row menu under test. The platform draws it, and a headless run cannot click it, so the chords carry the coverage and the menu shares their table.
 - A tooltip on the header icons naming their chord. The chord reaches the accessibility tree and the menu, not a hover.
+- A Settings entry in the tree. The bar's gear opens the page, so the foot of the tree holds the room's state alone and the tree's head keeps its makers.
+- The gear drawn on the page it opens. That bar holds the way back and the page's name, and no mark stands where a press would do nothing.
 - The nesting guide. The kit row steps in by its indent and draws no line per level, so a deep tree reads by indentation alone.
 - The wash over a whole branch. The kit row paints one fill for the row it lands in, so the folder it takes is marked and its holders are not.
 - A chat that follows the newest line. A line arrives below the fold, and a person scrolls.

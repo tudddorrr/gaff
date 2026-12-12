@@ -22,7 +22,7 @@ A right press on a row opens its menu. A folder's menu makes a folder or a docum
 
 ## The agent
 
-The Settings row at the foot of the tree opens the page that holds an agent. A run needs four things: a name, a model, an address that starts with http:// or https://, and your own key. The key stays on this device, and Gaff never spends tokens of its own.
+The gear at the end of the bar opens the page that holds an agent. A run needs four things: a name, a model, an address that starts with http:// or https://, and your own key. The key stays on this device, and Gaff never spends tokens of its own.
 
 ## Where your writing lives
 

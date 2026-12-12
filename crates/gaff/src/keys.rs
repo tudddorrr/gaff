@@ -46,6 +46,11 @@ const DELETE: &str = if cfg!(target_os = "macos") {
     "mod+delete"
 };
 
+/// The chord the gear prints and the window answers: what a person reads is what runs.
+pub fn settings_chord() -> Chord {
+    "mod+,".parse().expect("a chord this app writes parses")
+}
+
 /// The action a key press takes, if any.
 pub fn taken(event: &KeyEvent) -> Option<Action> {
     Action::ALL
@@ -60,9 +65,12 @@ mod tests {
 
     // The key a person presses for one action: its key, and the modifiers the chord names.
     fn press(action: Action) -> KeyEvent {
+        press_chord(action.chord())
+    }
+
+    fn press_chord(chord: Chord) -> KeyEvent {
         use rune::{ChordKey, ChordMod, KeyPlatform};
 
-        let chord = action.chord();
         let mut mods = Mods::default();
 
         for modifier in chord.mods_on(KeyPlatform::current()) {
@@ -122,6 +130,21 @@ mod tests {
         event.mods.alt = true;
 
         assert!(taken(&event).is_none());
+    }
+
+    // The gear's chord takes the comma with the modifier held, and a bare comma names nothing.
+    #[test]
+    fn the_settings_chord_needs_its_modifier() {
+        let bare = KeyEvent {
+            key: Key::Command(','),
+            mods: Mods::default(),
+        };
+
+        assert!(settings_chord().matches(&press_chord(settings_chord())));
+        assert!(
+            !settings_chord().matches(&bare),
+            "a bare comma opens no page"
+        );
     }
 
     #[test]

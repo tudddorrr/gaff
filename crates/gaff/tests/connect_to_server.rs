@@ -63,6 +63,38 @@ fn the_app_finds_a_running_server_without_configuration() {
 }
 
 #[test]
+fn an_empty_workspace_says_nothing_about_a_room() {
+    shows("An empty workspace has no room to report on, so the tree's foot stays quiet.");
+
+    let dir = temp_dir("no-room");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let published = discovery::resolve(None, &dir).expect("the server published itself");
+    let start = begin(
+        Some(&published.http),
+        published.user.as_ref().map(|user| user.as_str()),
+        &dir,
+    );
+    let mut test = runner(start);
+
+    eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+    settle(&mut test);
+
+    let seen = support::screen(&mut test);
+
+    assert!(
+        !seen.contains(text(Message::Reconnecting).as_ref()),
+        "a window with no document claims a room: {seen}"
+    );
+
+    drop(server);
+}
+
+#[test]
 fn a_room_that_drops_says_it_is_reconnecting() {
     shows("The server stops, and the pane says it is reconnecting while the app reaches for it.");
 
