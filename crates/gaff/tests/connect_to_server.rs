@@ -4,7 +4,7 @@ use gaff::discovery;
 use gaff::http;
 use gaff::sync;
 use gaff::text::{Message, text};
-use support::{Server, answers, begin, eventually, runner, shows, temp_dir};
+use support::{Server, answers, begin, eventually, runner, settle, shows, temp_dir};
 
 #[test]
 fn a_first_launch_with_no_data_says_so() {
@@ -45,6 +45,38 @@ fn the_app_finds_a_running_server_without_configuration() {
     assert!(
         !seen.contains(text(Message::NotAvailable).as_ref()),
         "{seen}"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn an_empty_workspace_says_nothing_about_a_room() {
+    shows("An empty workspace has no room to report on, so the tree's foot stays quiet.");
+
+    let dir = temp_dir("no-room");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let published = discovery::resolve(None, &dir).expect("the server published itself");
+    let start = begin(
+        Some(&published.http),
+        published.user.as_ref().map(|user| user.as_str()),
+        &dir,
+    );
+    let mut test = runner(start);
+
+    eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+    settle(&mut test);
+
+    let seen = support::screen(&mut test);
+
+    assert!(
+        !seen.contains(text(Message::Reconnecting).as_ref()),
+        "a window with no document claims a room: {seen}"
     );
 
     drop(server);

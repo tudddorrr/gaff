@@ -120,6 +120,8 @@ fn quiet() -> Waker {
 /// How the socket to the room stands, so the pane can word it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Live {
+    /// No room is open, because the window holds no document: there is nothing to word.
+    Idle,
     /// The first attempt, before anything has been reached: a room opening is not news, so this
     /// says nothing on screen.
     Opening,

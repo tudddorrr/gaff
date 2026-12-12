@@ -179,7 +179,7 @@ impl Screen {
             drag: None,
             holding: None,
             selected: None,
-            live: Live::Waiting,
+            live: Live::Idle,
             sidebar: crate::theme::SIDEBAR,
             chat_width: crate::theme::CHAT,
             grip_from: None,
@@ -840,7 +840,7 @@ impl Screen {
             self.body = TextEdit::default();
             self.synced = String::new();
             self.chat.clear();
-            self.live = Live::Waiting;
+            self.live = Live::Idle;
 
             return;
         };

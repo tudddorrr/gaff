@@ -22,7 +22,7 @@ fn published(dir: &Path) -> (String, UserId) {
     )
 }
 
-// The gear lives in the sidebar header, and the screen it opens holds the whole window.
+// The gear ends the window's bar, and the screen it opens holds the whole window.
 fn gear(test: &mut support::Window) {
     let at = point_by_label(test, text(Message::Settings).as_ref()).expect("the settings button");
 
@@ -59,6 +59,101 @@ fn the_gear_opens_the_agent_page_and_escape_puts_the_window_back() {
     eventually(&mut test, "the workspace again", |screen| {
         screen.contains(text(Message::EmptyList).as_ref())
             && !screen.contains(text(Message::Model).as_ref())
+    });
+
+    drop(server);
+}
+
+#[test]
+fn the_gear_ends_the_bar_and_the_foot_of_the_tree_holds_the_room_alone() {
+    shows(
+        "The gear stands past every tab at the bar's trailing edge, and the tree's foot holds no row.",
+    );
+
+    let dir = temp_dir("settings-gear-place");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("the document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually_labels(&mut test, "the document", |labels| labels.contains("Plan"));
+    click(&mut test, "Plan");
+    eventually(&mut test, "the tab", |screen| screen.contains("Plan"));
+
+    let at = point_by_label(&mut test, text(Message::Settings).as_ref()).expect("the gear");
+    // The tab's own name, drawn in the bar and not in the tree below it.
+    let tab = test
+        .inner
+        .elements()
+        .into_iter()
+        .filter(|info| !info.exiting && info.rect[1] < gaff::theme::TOPBAR)
+        .filter(|info| {
+            info.text.as_deref() == Some("Plan") || info.label.as_deref() == Some("Plan")
+        })
+        .map(|info| f64::from(info.rect[0] + info.rect[2]))
+        .next()
+        .expect("the tab's name");
+
+    // The tabs grow into whatever room the bar has left, so the gear's place may not depend on
+    // how many of them a person has open.
+    assert!(
+        at.0 > tab,
+        "the gear at {} stands over the tab's name, which ends at {tab}",
+        at.0
+    );
+
+    // The bar keeps 12 past its last mark, so the gear ends the band the tabs grow into.
+    let edge = at.0 + f64::from(gaff::theme::ROW_HEIGHT) / 2. + f64::from(gaff::theme::space::MD);
+
+    assert!(
+        (edge - f64::from(support::SIZE.0)).abs() <= 1.,
+        "the gear ends at {edge} in a window {} wide",
+        support::SIZE.0
+    );
+
+    // The row that used to open the page is gone, so nothing but the room's state holds the foot.
+    assert!(
+        support::row_of(&mut test, text(Message::Settings).as_ref()).is_none(),
+        "a Settings row still stands in the tree"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn the_gear_s_chord_opens_the_page_wherever_the_keyboard_was() {
+    shows("The gear's chord opens the settings page, and Escape puts the window back.");
+
+    let dir = temp_dir("settings-chord");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+
+    support::press_keys(&mut test, gaff::keys::settings_chord());
+
+    eventually(&mut test, "the agent page", |screen| {
+        screen.contains(text(Message::Agents).as_ref())
+    });
+
+    test.press_key(Key::Escape);
+
+    eventually(&mut test, "the workspace again", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
     });
 
     drop(server);

@@ -136,25 +136,14 @@ pub fn sidebar(s: &Screen, k: &Kit) -> El {
                 .scroll(ScrollSpec::default())
                 .child(rows),
         )
-        // The foot of the tree: how the room stands, and the page that sets the agent up.
+        // The foot of the tree: how the room stands. Nothing else stands down here, so the words
+        // of a dropped room sit alone.
         .child(
             col()
                 .key("sidebar-foot")
                 .w_full()
                 .pt(space::XS)
-                .gap(space::XS)
-                .child(live(s, k))
-                .child(
-                    SidebarRow::new(words::text(Message::Settings).into_owned())
-                        .icon(&marks::SETTINGS)
-                        .height(theme::ROW_HEIGHT)
-                        .on_select(|s: &mut Screen, tx: &mut Tx| {
-                            s.open_settings();
-                            tx.instant();
-                        })
-                        .build(k)
-                        .key("settings"),
-                ),
+                .child(live(s, k)),
         )
 }
 
@@ -175,14 +164,7 @@ fn renaming_field(built: SidebarRow, s: &Screen, renaming: bool) -> SidebarRow {
 // The head of the tree: the brand, then the three marks that make a row or close every folder.
 fn header(k: &Kit) -> El {
     let glyph = |mark: &'static rune::Icon, name: Message, chord: Option<Action>| {
-        let label = match chord {
-            Some(action) => words::text(Message::WithChord {
-                message: Box::new(name),
-                chord: action.printed(),
-            })
-            .into_owned(),
-            None => words::text(name).into_owned(),
-        };
+        let label = words::labelled(&name, chord.map(Action::printed));
         let mut button = IconButton::new(mark)
             .variant(IconButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
@@ -256,8 +238,10 @@ fn header(k: &Kit) -> El {
 
 fn live(s: &Screen, k: &Kit) -> El {
     let (message, color) = match s.live {
-        // A room that is opening, or already open, says nothing.
-        crate::sync::Live::Opening | crate::sync::Live::Open => return el(),
+        // A window with no room, a room that is opening and one that is open all say nothing.
+        crate::sync::Live::Idle | crate::sync::Live::Opening | crate::sync::Live::Open => {
+            return el();
+        }
         crate::sync::Live::Waiting => (Message::Reconnecting, k.c.text_muted),
         crate::sync::Live::Refused => (Message::RoomRefused, k.c.danger.fg),
     };
