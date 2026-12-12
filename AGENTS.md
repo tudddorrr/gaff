@@ -105,7 +105,7 @@ docker build -f docker/Dockerfile -t gaff:dev .
 docker compose -f docker/compose.example.yaml up
 ```
 
-Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps, fetches crates, and writes `server/.env` naming a per-worktree data dir.
+Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps, fetches crates, writes `server/.env` naming a per-worktree data dir, and copies the primary checkout's `data/app.db` into a worktree that holds none, so a new worktree opens with your documents and agent settings. It skips the copy while the primary's server answers `/health`, and says why.
 
 ## Verify before reporting
 

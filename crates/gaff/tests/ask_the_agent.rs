@@ -150,6 +150,10 @@ fn asking_the_agent_writes_a_block_into_the_document() {
     });
 
     // The chat stands beside the document, and its field takes the keyboard on a press.
+    eventually(&mut test, "the chat field", |screen| {
+        screen.contains(text(Message::AskPlaceholder).as_ref())
+    });
+
     press_label(&mut test, text(Message::AskPlaceholder).as_ref());
     settle(&mut test);
 

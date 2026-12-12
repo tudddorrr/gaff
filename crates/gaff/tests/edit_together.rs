@@ -49,7 +49,7 @@ async fn eventually(what: &str, check: impl Fn() -> bool) {
 #[tokio::test]
 async fn two_people_edit_one_document_and_the_text_survives_a_restart() {
     let dir = temp_dir("sync");
-    let server = Server::spawn(&dir);
+    let server = Server::spawn_as_is(&dir);
 
     answers(&dir).await;
 
@@ -77,7 +77,7 @@ async fn two_people_edit_one_document_and_the_text_survives_a_restart() {
     .await;
 
     drop(server);
-    let _restarted = Server::spawn(&dir);
+    let _restarted = Server::spawn_as_is(&dir);
     answers(&dir).await;
 
     first.insert(0, "!");

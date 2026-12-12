@@ -65,16 +65,19 @@ test('a folder nests, renames, and refuses to move inside itself', async () => {
   const folders = await call('GET', '/folders')
 
   assert.equal(folders.status, 200)
-  assert.deepEqual(
+
+  // Siblings never share a position, and a folder inside another is at its own level's first
+  // place, so the list order between the two levels says nothing.
+  const parents = new Map(
     (folders.body.folders as { id: string; parentId: string | null }[]).map((one) => [
       one.id,
       one.parentId,
     ]),
-    [
-      [outer, null],
-      [inner, outer],
-    ],
   )
+
+  assert.equal(parents.size, 2)
+  assert.equal(parents.get(outer), null)
+  assert.equal(parents.get(inner), outer)
 
   const renamed = await call('PATCH', `/folders/${outer}`, { name: 'renamed' })
 
@@ -132,11 +135,9 @@ test('a document lands in a folder, moves, and renames', async () => {
   const second = await newFolder('two')
   const document = await newDocument('Budget', first)
   const listed = await call('GET', '/documents')
+  const found = (listed.body.documents as { id: string }[]).find((one) => one.id === document)
 
-  assert.deepEqual(
-    (listed.body.documents as { id: string; title: string; folderId: string }[])[0],
-    { id: document, title: 'Budget', folderId: first, position: 1 },
-  )
+  assert.deepEqual(found, { id: document, title: 'Budget', folderId: first, position: 1 })
 
   const moved = await call('PATCH', `/documents/${document}`, { folderId: second, title: 'Plan' })
 
