@@ -64,7 +64,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - `crate::theme` holds the sizes the code names as `const`s, and no colour at all. Rune owns the palette, so a colour never lands there.
 - Every length is a multiple of 4, except `space::XXS` at 2, and strokes: a 1 px hairline and a 2 px marker. Type keeps its own scale, xs 12 to 4xl 36, so a type size sits off that grid.
 - A row's left edge is its depth times the kit's indent, which `theme::INDENT` names. `every_level_steps_in_once` fails when a level drifts.
-- A test for where a row lands, or for what the pointer is over, walks every case in one run and names each failing one: each kind of row against each place it can land, and the cases that must do nothing. A test per report leaves the other cases broken. The cases come from `docs/app.md`, not from the code.
+- A test for where a row lands, or for what the pointer is over, walks every case in one run and names each failing one: each kind of row against each place it can land, and the cases that must do nothing. A test per report leaves the other cases broken. The cases come from `docs/app.md`, not from the code. A test that measures where a thing stands finds that thing by name and fails when it is absent. A filtered list must never stand in for it.
 - Every sentence the app shows comes from `crate::text::text(Message::…)`. A view imports the module as `words`, because Rune's `text()` draws an element. The brand and developer text are not sentences.
 - A refusal is a code, never a sentence. The server sends `{ error: { code, params } }` and the client words it.
 - `ui::tests::ui_names_no_raw_value` fails on a raw value outside `theme.rs` and on a literal outside `text.rs`. Fix the call site, not the test.
