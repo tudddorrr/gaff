@@ -1,170 +1,304 @@
-use std::rc::Rc;
+use rune::{Cx, Drag, El, Key, KeyEvent, Tx, col, el, row};
+use rune_kit::Kit;
 
-use freya::prelude::*;
+use crate::drag::{DWELL, Dwell};
+use crate::keys::{self, Action};
+use crate::screen::Screen;
+use crate::theme::{self, GRIP};
+use crate::tree::Drop;
 
-use crate::theme::{self, font};
-use crate::ui::chat::Chat;
-
-pub(crate) mod button;
 pub(crate) mod chat;
 mod editor;
+mod markdown;
 pub(crate) mod offline;
-pub(crate) mod settings;
+mod search;
+mod settings;
 pub(crate) mod sidebar;
-pub(crate) mod switch;
+mod toast;
+mod topbar;
 
-pub use crate::screen::{Screen, Status};
 pub use crate::startup::{Start, start_from_env};
-pub use crate::tree::{Child, Drop, Line, Release, Row};
 
-pub fn write<T: 'static>(mut state: State<T>, value: T) {
-    state.set(value);
-}
+/// The whole window: three panels when a server answers, one line when none does.
+pub fn view(s: &Screen, cx: &mut Cx<Screen>) -> El {
+    // A person writes here for an hour at a time, and the window keeps its own dark ground
+    // whatever the system says.
+    let k = theme::kit(true);
+    let mut layer = Vec::new();
 
-pub fn take<T: 'static>(mut state: State<Option<T>>) -> Option<T> {
-    state.take()
-}
-
-pub fn app(start: Start) -> impl IntoElement {
-    use_provide_theme(theme::gaff_theme);
-
-    let screen = use_hook(move || Rc::new(Screen::new(start)));
-
-    use_future({
-        let screen = Rc::clone(&screen);
-        let inner = Rc::clone(&screen);
-
-        move || {
-            let screen = Rc::clone(&inner);
-
-            async move { screen.load().await }
-        }
-    });
-
-    use_future({
-        let inner = Rc::clone(&screen);
-
-        move || {
-            let document = inner.open.read().clone();
-            let screen = Rc::clone(&inner);
-
-            async move { screen.connect(document).await }
-        }
-    });
-
-    let status = screen.status.clone();
-    // The document field holds the keyboard while a person types, so it names itself here.
-    let editing = use_a11y();
-    let mut children = vec![ContextMenuViewer::new().into_element()];
-
-    if screen.base.is_some() {
+    let body = if s.base.is_some() {
         // A page holds the whole window, so the tree and the chat stand down behind it.
-        if screen.settings.read().is_some() {
-            children.push(settings::screen(&screen));
+        if s.settings {
+            settings::screen(s, &k, cx.chrome_insets())
         } else {
-            children.push(workspace(&screen, editing));
-
-            if let Some(ghost) = screen.ghost() {
-                children.push(ghost);
-            }
-
-            if let Some(dialog) = sidebar::dialog(&screen) {
-                children.push(dialog);
-            }
+            workspace(s, &k, cx)
         }
     } else {
-        children.push(offline::offline(&status));
+        offline::screen(&s.status, &k)
+    };
+
+    if let Some(confirm) = &s.confirm {
+        sidebar::confirm(confirm, &k, &mut layer);
     }
 
-    let keys = {
-        let screen = Rc::clone(&screen);
-        let mut chord = sidebar::keys(&screen, editing);
-
-        move |event: Event<KeyboardEventData>| {
-            if event.key == Key::Named(NamedKey::Escape) {
-                screen.cancel_delete();
-                screen.close_settings();
-
-                return;
-            }
-
-            chord(event);
-        }
-    };
-
-    let follow = {
-        let screen = Rc::clone(&screen);
-
-        move |event: Event<PointerEventData>| {
-            let at = event.data().global_location();
-
-            screen.track((at.x, at.y));
-        }
-    };
-    let let_go = release_anywhere(&screen);
-    let let_go_wherever = {
-        let screen = Rc::clone(&screen);
-
-        move |_: Event<PointerEventData>| {
-            screen.release(None);
-        }
-    };
-
-    rect()
-        .expanded()
-        .theme_background()
-        .theme_color()
-        .font_size(font::XS)
-        .on_global_key_down(keys)
-        .on_global_pointer_move(follow)
-        .on_global_pointer_up(let_go_wherever)
-        .on_mouse_up(let_go)
-        .children(children)
-}
-
-pub fn release_anywhere(screen: &Screen) -> impl FnMut(Event<MouseEventData>) + 'static + Clone {
-    let screen = screen.clone();
-
-    move |_| {
-        screen.release(None);
+    if let Some(palette) = search::palette(s, &k) {
+        layer.push(palette);
     }
+
+    if let Some(notice) = toast::notice(s, &k) {
+        layer.push(notice);
+    }
+
+    // The window names its root, so a flow can capture exactly what a person sees.
+    rune_kit::root(body.fill(k.c.page), layer).key("window")
 }
 
-pub fn first_row(screen: &Screen) -> Option<Row> {
-    screen.children(None).first().map(Child::row)
-}
-
-fn workspace(screen: &Screen, editing: AccessibilityId) -> Element {
-    // A room holds the chat, so a window shows none until a document has a name.
-    let room = screen
+fn workspace(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {
+    let insets = cx.chrome_insets();
+    // A room holds the chat, so a window shows none until a document has a name, and none while
+    // a person has put it away.
+    let room = s
         .open
-        .read()
         .clone()
-        .filter(|document| screen.named(document))
-        .map(|_| {
-            ResizablePanel::new(PanelSize::px(theme::CHAT))
-                .min_size(theme::CHAT_FLOOR)
-                .child(Chat::new(screen))
-        });
+        .filter(|document| s.named(document))
+        .filter(|_| s.chat_open)
+        .map(|_| chat::chat(s, k));
 
-    // The tree and the chat take a drag from their starting width, and the pane keeps the rest.
-    rect()
-        .expanded()
-        .child(
-            ResizableContainer::new()
-                .direction(Direction::Horizontal)
-                .panel(
-                    ResizablePanel::new(PanelSize::px(theme::SIDEBAR))
-                        .min_size(theme::SIDEBAR_FLOOR)
-                        .child(sidebar::sidebar(screen)),
-                )
-                .panel(
-                    ResizablePanel::new(PanelSize::percent(100.))
-                        .child(editor::pane(screen, editing)),
-                )
-                .panel(room),
+    let mut panels = row()
+        .key("work")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(sidebar::sidebar(s, k))
+        .child(grip(s, Edge::Sidebar))
+        .child(editor::pane(s, k));
+
+    if let Some(room) = room {
+        panels = panels.child(grip(s, Edge::Chat)).child(room);
+    }
+
+    col()
+        .key("workspace")
+        .w_full()
+        .h_full()
+        .fill(k.c.page)
+        .child(topbar::topbar(s, k, insets))
+        .child(panels)
+}
+
+#[derive(Clone, Copy)]
+enum Edge {
+    Sidebar,
+    Chat,
+}
+
+/// The edge a drag finds and the eye does not: a strip that sets how much room a panel holds.
+fn grip(s: &Screen, edge: Edge) -> El {
+    let start = match edge {
+        Edge::Sidebar => s.sidebar,
+        Edge::Chat => s.chat_width,
+    };
+    let floor = match edge {
+        Edge::Sidebar => theme::SIDEBAR_FLOOR,
+        Edge::Chat => theme::CHAT_FLOOR,
+    };
+    // The trailing panel grows leftwards, so its drag reads the other way.
+    let way = match edge {
+        Edge::Sidebar => 1.,
+        Edge::Chat => -1.,
+    };
+    el().key(match edge {
+        Edge::Sidebar => "sidebar-grip",
+        Edge::Chat => "chat-grip",
+    })
+    .w(GRIP)
+    .h_full()
+    .cursor(rune::Cursor::ResizeEw)
+    .on_drag(move |s: &mut Screen, d: &mut Drag, _: &mut Tx| {
+        // The press names where the drag began, so a commit halfway does not move it again.
+        match d.phase {
+            rune::Phase::Down => s.grip_from = Some(start),
+            rune::Phase::Move => {}
+            rune::Phase::Up => {}
+        }
+
+        let Some(from) = s.grip_from else {
+            return;
+        };
+        let next = (from + d.dx * way).clamp(floor, theme::PANEL_MAX);
+
+        match edge {
+            Edge::Sidebar => s.sidebar = next,
+            Edge::Chat => s.chat_width = next,
+        }
+
+        if d.phase == rune::Phase::Up {
+            s.grip_from = None;
+        }
+    })
+}
+
+/// The chords, the Escape key, and the row a chord acts on.
+pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if event.key == Key::Escape {
+        if s.confirm.is_some() {
+            s.cancel_delete();
+
+            return true;
+        }
+
+        if s.renaming.is_some() {
+            s.cancel_rename();
+
+            return true;
+        }
+
+        if s.settings {
+            s.close_settings();
+            tx.instant();
+
+            return true;
+        }
+    }
+
+    // A name field and the confirm own the keys they need.
+    if s.renaming.is_some() || s.confirm.is_some() {
+        return false;
+    }
+
+    // The chord beside the search mark opens the palette, wherever the keyboard was.
+    if event.is_command('k') {
+        search::start(s, tx);
+
+        return true;
+    }
+
+    let Some(action) = keys::taken(event) else {
+        return false;
+    };
+
+    run(s, action);
+    tx.instant();
+
+    true
+}
+
+fn run(s: &mut Screen, action: Action) {
+    let selected = s.selected.clone();
+
+    match action {
+        Action::NewFolder => {
+            let parent = s.create_parent();
+            s.new_folder(parent);
+        }
+        Action::NewDocument => {
+            let parent = s.create_parent();
+            s.new_document(parent);
+        }
+        Action::Rename => {
+            if let Some(row) = selected {
+                s.start_rename(&row);
+            }
+        }
+        Action::Delete => {
+            if let Some(row) = selected {
+                sidebar::ask_delete(s, &row);
+            }
+        }
+    }
+}
+
+/// Everything a background task cannot reach the window to do: the newest tree answer, and a
+/// closed folder a carried row has rested on long enough to open.
+pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
+    let mut changed = s.received();
+
+    // The field a person just asked for takes the keyboard: the bar's search while it shows, the
+    // document's own when a document opens. The ask repeats until the field takes it, because the
+    // pointer that asked is still releasing in the frame the field comes in.
+    let wanted = match s.searching {
+        true => Some("search"),
+        false if s.open.is_some() && s.focused_on != s.open && s.renaming.is_none() => {
+            Some("editor")
+        }
+        false => None,
+    };
+
+    if let Some(key) = wanted {
+        // The palette owns the keyboard while it shows, even if the mark that opened it holds
+        // focus. The document's field only takes it when nothing else has, so it never steals.
+        let free = key == "palette-search" || tx.focused().is_none();
+
+        if tx.focused() == Some(key) {
+            if key == "editor" {
+                s.focused_on = s.open.clone();
+            }
+        } else if free {
+            tx.focus(key, false);
+        }
+    }
+
+    // What the person typed goes to the room, and what the room holds comes back.
+    changed |= s.pushed();
+
+    if let Some(replica) = s.replica.clone() {
+        changed |= s.take_room(&replica);
+    }
+
+    if let Some(dwell) = s.dwell.clone() {
+        let aimed = matches!(
+            s.drag.as_ref().and_then(|drag| drag.drop.clone()),
+            Some(Drop::Inside(folder)) if folder == dwell.folder
+        );
+
+        match (aimed, dwell.opens) {
+            (false, _) => s.dwell = None,
+            (true, None) => {
+                s.dwell = Some(Dwell {
+                    opens: Some(seconds + DWELL.as_secs_f64()),
+                    ..dwell
+                });
+                tx.wake_after(DWELL);
+            }
+            (true, Some(opens)) if seconds >= opens => {
+                s.expand(&dwell.folder);
+                s.dwell = None;
+                changed = true;
+            }
+            (true, Some(_)) => {}
+        }
+    }
+
+    changed
+}
+
+/// The app the binary runs and the flow tests drive, so both take one path through startup.
+pub fn app(start: Start) -> rune::App<Screen> {
+    let spec = rune::AppSpec::<Screen> {
+        min_size: Some((720., 480.)),
+        poll: Some(poll),
+        on_key: Some(on_key),
+        ..rune::AppSpec::new(
+            crate::text::BRAND,
+            (1280., 720.),
+            || unreachable!("the app builds its own state"),
+            view,
         )
-        .into_element()
+    };
+    // The band the platform centres the traffic lights in is the bar the app draws, so the two
+    // sit on one line. A shorter band puts the lights above the words.
+    let base = rune::App::new(spec).titlebar(rune::Titlebar::new(theme::TOPBAR));
+    let handle = base.handle();
+    // The state holds the window's handle, so work that lands later can still reach the screen.
+    let ready = handle.clone();
+
+    base.init(move || {
+        let waker: rune::Waker = std::sync::Arc::new(move || ready.wake());
+        let mut screen = Screen::new(start, handle, waker);
+        screen.first_run();
+
+        screen
+    })
 }
 
 #[cfg(test)]
@@ -172,18 +306,29 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    // A style call takes a token from `crate::theme`, never a number.
+    // A style call takes a token from `crate::theme`, never a number. Zero names no size at all,
+    // so it stands on its own.
     const SIZED: &[&str] = &[
-        ".font_size(",
         ".padding(",
-        ".spacing(",
-        ".margin(",
-        ".corner_radius(",
-        "Size::px(",
+        ".px(",
+        ".py(",
+        ".pt(",
+        ".pb(",
+        ".pl(",
+        ".pr(",
+        ".gap(",
+        ".w(",
+        ".h(",
+        ".size(",
+        ".radius(",
+        ".max_w(",
+        ".min_w(",
+        ".max_h(",
+        ".min_h(",
     ];
 
     // A copy call takes a message from `crate::text`, never a literal.
-    const COPY: &[&str] = &[".text", ".placeholder", ".a11y_alt", ".child"];
+    const COPY: &[&str] = &[".text(", ".placeholder(", ".label(", ".description("];
 
     // Split, so this file does not name the string it forbids.
     const COLOR: &str = concat!("Color::", "from_");
@@ -216,8 +361,9 @@ mod tests {
         let Some(at) = line.find(call) else {
             return false;
         };
+        let rest = &line[at + call.len()..];
 
-        line[at + call.len()..].starts_with(|letter: char| letter.is_ascii_digit())
+        rest.starts_with(|letter: char| letter.is_ascii_digit()) && !rest.starts_with('0')
     }
 
     fn quoted(line: &str, call: &str) -> bool {

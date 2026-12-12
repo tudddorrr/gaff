@@ -1,39 +1,5 @@
-use freya::prelude::*;
-
-// Freya fixes the 26 ColorsSheet slots, so a colour with no slot lives under a key of ours.
-define_theme! {
-    %[no_ext]
-    pub Palette {
-        %[fields]
-        raised: Color,
-        hairline: Color,
-        guide: Color,
-        marker: Color,
-        selected: Color,
-        accent: Color,
-        accent_soft: Color,
-        muted: Color,
-        scrim: Color,
-        danger: Color,
-    }
-}
-
-const CANVAS: Color = Color::from_rgb(24, 24, 24);
-const RAISED: Color = Color::from_rgb(31, 31, 34);
-const SELECTED: Color = Color::from_rgb(45, 45, 52);
-const HAIRLINE: Color = Color::from_rgb(43, 43, 48);
-// Lighter than the panel and the selected row, so a guide shows over both.
-const GUIDE: Color = Color::from_rgb(58, 58, 66);
-const TEXT: Color = Color::from_rgb(228, 228, 231);
-const MUTED: Color = Color::from_rgb(128, 128, 136);
-const ACCENT: Color = Color::from_rgb(86, 120, 214);
-// The only fill that carries white text, so it goes one step darker than the accent.
-const ACCENT_FILL: Color = Color::from_rgb(78, 110, 204);
-// The wash a folder paints while a carried row would land inside it.
-const ACCENT_SOFT: Color = Color::from_argb(26, 86, 120, 214);
-const SCRIM: Color = Color::from_af32rgb(0.59, 0, 0, 0);
-// A red that reads on the raised menu, so the one action with no undo stands apart.
-const DANGER: Color = Color::from_rgb(226, 108, 108);
+use rune::Icon;
+use rune_kit::Kit;
 
 pub mod space {
     pub const XXS: f32 = 2.;
@@ -42,11 +8,9 @@ pub mod space {
     pub const MD: f32 = 12.;
     pub const LG: f32 = 16.;
     pub const XL: f32 = 20.;
-}
-
-pub mod radius {
-    pub const SM: f32 = 4.;
-    pub const MD: f32 = 8.;
+    pub const XXL: f32 = 24.;
+    pub const XXXL: f32 = 32.;
+    pub const XXXXL: f32 = 48.;
 }
 
 // Type keeps its own scale, xs to 4xl, so these sizes sit off the 4 grid that spacing keeps.
@@ -67,8 +31,33 @@ pub mod stroke {
     pub const MARKER: f32 = 2.;
 }
 
-// A row is held together by its glyph, so it does not come from the spacing scale.
-pub const ROW_HEIGHT: f32 = 32.;
+// A row is held together by its glyph, so it does not come from the spacing scale. The row is
+// shorter than the step between rows, so the list has air without the hit area growing.
+pub const ROW_HEIGHT: f32 = 28.;
+
+// The air between two rows.
+pub const ROW_GAP: f32 = 4.;
+
+// The window's own bar, across the top: a tab or the search sits in it, 8 above and 8 below.
+pub const TOPBAR: f32 = 44.;
+
+// A readable column of text. The document and the settings form each take one.
+pub const DOC: f32 = 680.;
+
+// A tab's name stops here, so three open documents never squeeze the bar; the rest elides.
+pub const TAB: f32 = 160.;
+
+// The search palette: a field over a list, floating 120 below the window's top edge.
+pub const PALETTE: f32 = 560.;
+pub const PALETTE_TOP: f32 = 120.;
+pub const PALETTE_INPUT: f32 = 48.;
+
+// How many documents the palette lists before it stops.
+pub const HITS: usize = 8;
+
+// One level of the tree steps in by this much. The kit's sidebar row steps in by its own, and a
+// depth of zero is what the deepest test walks, so the number here names a level, not a width.
+pub const INDENT: f32 = 16.;
 
 // The width the tree starts at. A flow reads the tree through it, so a pane title is never a row.
 pub const SIDEBAR: f32 = 240.;
@@ -84,324 +73,129 @@ pub const CHAT_FLOOR: f32 = 240.;
 // a title and the switcher stand on one line.
 pub const BAR_HEIGHT: f32 = 32.;
 
-// One level of the tree steps in by this much, so a nested mark takes its place under the name above it.
-pub const INDENT: f32 = space::XL;
+// The edge a drag finds and the eye does not.
+pub const GRIP: f32 = 6.;
 
-pub fn gaff_theme() -> Theme {
-    let mut theme = dark_theme();
+// A drag past this leaves the pane too little, so a panel stops here however far it travels.
+pub const PANEL_MAX: f32 = 640.;
 
-    // `dark_theme` lifts its accent from the operating system, so ours goes on after it.
-    let colors = &mut theme.colors;
+// The settings form, and the card a delete confirm draws: a column wide enough for a sentence.
+pub const FORM: f32 = 480.;
+pub const DIALOG: f32 = 320.;
 
-    colors.primary = ACCENT;
-    colors.secondary = ACCENT;
-    colors.tertiary = ACCENT;
-    colors.background = CANVAS;
-    colors.surface_primary = HAIRLINE;
-    colors.surface_secondary = SELECTED;
-    colors.surface_tertiary = RAISED;
-    colors.surface_inverse = MUTED;
-    colors.surface_inverse_secondary = TEXT;
-    colors.surface_inverse_tertiary = TEXT;
-    colors.border = HAIRLINE;
-    colors.border_focus = ACCENT;
-    colors.border_disabled = HAIRLINE;
-    colors.text_primary = TEXT;
-    colors.text_secondary = TEXT;
-    colors.text_placeholder = MUTED;
-    colors.text_highlight = ACCENT;
-    colors.focus = ACCENT;
-    colors.active = SELECTED;
-    colors.disabled = MUTED;
-    colors.overlay = SCRIM;
+// The colour tokens and the type come from Rune, so a view names one and never a value.
+pub fn kit(dark: bool) -> Kit {
+    let mut kit = Kit::neutral(dark);
 
-    theme.set(
-        "gaff",
-        PaletteThemePreference {
-            raised: Preference::Reference("surface_tertiary"),
-            hairline: Preference::Reference("border"),
-            guide: Preference::Specific(GUIDE),
-            marker: Preference::Reference("primary"),
-            selected: Preference::Reference("surface_secondary"),
-            accent: Preference::Reference("primary"),
-            accent_soft: Preference::Specific(ACCENT_SOFT),
-            muted: Preference::Reference("text_placeholder"),
-            scrim: Preference::Reference("overlay"),
-            danger: Preference::Specific(DANGER),
-        },
-    );
+    // A ring around the whole pane would shout over the caret, which is what says where typing
+    // goes, so the window's ring is a hairline of the accent rather than the accent itself.
+    kit.c.border_focus = kit.c.border_focus.alpha(0.35);
 
-    theme.set(
-        "input",
-        InputColorsThemePreference {
-            background: Preference::Specific(Color::TRANSPARENT),
-            focus_background: Preference::Specific(Color::TRANSPARENT),
-            border_fill: Preference::Reference("border"),
-            focus_border_fill: Preference::Reference("primary"),
-            color: Preference::Reference("text_primary"),
-            placeholder_color: Preference::Reference("text_placeholder"),
-        },
-    );
-    theme.set(
-        "flat_input",
-        InputColorsThemePreference {
-            background: Preference::Specific(Color::TRANSPARENT),
-            focus_background: Preference::Specific(Color::TRANSPARENT),
-            border_fill: Preference::Specific(Color::TRANSPARENT),
-            focus_border_fill: Preference::Specific(Color::TRANSPARENT),
-            color: Preference::Reference("text_primary"),
-            placeholder_color: Preference::Reference("text_placeholder"),
-        },
-    );
-    // An inline field sits on a row, so it takes no room of its own.
-    theme.set(
-        "input_layout",
-        InputLayoutThemePreference {
-            corner_radius: Preference::Specific(CornerRadius::new_all(radius::SM)),
-            padding: Preference::Specific(Gaps::new(0., space::XS, 0., space::XS)),
-        },
-    );
-    theme.set(
-        "expanded_input_layout",
-        InputLayoutThemePreference {
-            corner_radius: Preference::Specific(CornerRadius::new_all(0.)),
-            padding: Preference::Specific(Gaps::new_all(space::LG)),
-        },
-    );
-
-    // A button takes the window's own radius, so no corner is rounder than a row's.
-    theme.set(
-        "button_layout",
-        ButtonLayoutThemePreference {
-            // A word takes more room beside it than above it, so the button sits wide and low.
-            padding: Preference::Specific(Gaps::new(space::SM, space::LG, space::SM, space::LG)),
-            margin: Preference::Specific(Gaps::new_all(0.)),
-            corner_radius: Preference::Specific(CornerRadius::new_all(radius::SM)),
-            width: Preference::Specific(Size::Inner),
-            height: Preference::Specific(Size::Inner),
-        },
-    );
-    // A filled button puts its word on the accent, so the fill goes a step darker than the mark.
-    theme.set(
-        "filled_button",
-        ButtonColorsThemePreference {
-            background: Preference::Specific(ACCENT_FILL),
-            hover_background: Preference::Specific(ACCENT_FILL * 0.9),
-            border_fill: Preference::Specific(Color::TRANSPARENT),
-            focus_border_fill: Preference::Reference("secondary"),
-            color: Preference::Specific(Color::WHITE),
-        },
-    );
-    // A divider the pointer finds and the eye does not, so both panels keep their own edge.
-    theme.set(
-        "resizable_handle",
-        ResizableHandleThemePreference {
-            background: Preference::Specific(Color::TRANSPARENT),
-            hover_background: Preference::Reference("primary"),
-            corner_radius: Preference::Specific(CornerRadius::new_all(radius::SM)),
-        },
-    );
-    // A menu row takes a small radius, so a hover reads as a row and not as a pill, and keeps a margin from the edge.
-    theme.set(
-        "menu_item",
-        MenuItemThemePreference {
-            background: Preference::Specific(Color::TRANSPARENT),
-            hover_background: Preference::Reference("surface_secondary"),
-            select_background: Preference::Reference("surface_primary"),
-            border_fill: Preference::Specific(Color::TRANSPARENT),
-            focus_border_fill: Preference::Reference("border_focus"),
-            corner_radius: Preference::Specific(CornerRadius::new_all(radius::SM)),
-            color: Preference::Reference("text_primary"),
-            select_color: Preference::Reference("text_primary"),
-        },
-    );
-    theme.set(
-        "menu_container",
-        MenuContainerThemePreference {
-            background: Preference::Reference("background"),
-            padding: Preference::Specific(Gaps::new_all(space::SM)),
-            shadow: Preference::Reference("shadow"),
-            border_fill: Preference::Reference("surface_primary"),
-            corner_radius: Preference::Specific(CornerRadius::new_all(radius::MD)),
-        },
-    );
-
-    theme.set(
-        "typography",
-        TypographyThemePreference {
-            title: Preference::Specific(font::XL),
-            subtitle: Preference::Specific(font::LG),
-            body: Preference::Specific(font::SM),
-            caption: Preference::Specific(font::XS),
-            overline: Preference::Specific(font::XS),
-        },
-    );
-    theme.set(
-        "markdown_viewer",
-        MarkdownViewerThemePreference {
-            color: Preference::Reference("text_primary"),
-            color_link: Preference::Reference("text_highlight"),
-            background_code: Preference::Reference("surface_tertiary"),
-            color_code: Preference::Reference("text_primary"),
-            background_blockquote: Preference::Reference("surface_tertiary"),
-            border_blockquote: Preference::Reference("surface_primary"),
-            background_divider: Preference::Reference("border"),
-            // Six heading levels step down one token at a time, so the order never inverts.
-            heading_h1: Preference::Specific(font::XXXXL),
-            heading_h2: Preference::Specific(font::XXXL),
-            heading_h3: Preference::Specific(font::XXL),
-            heading_h4: Preference::Specific(font::XL),
-            heading_h5: Preference::Specific(font::LG),
-            heading_h6: Preference::Specific(font::MD),
-            paragraph_size: Preference::Specific(font::MD),
-            code_font_size: Preference::Specific(font::MD),
-            table_font_size: Preference::Specific(font::MD),
-        },
-    );
-
-    theme
+    kit
 }
 
-/// The size the theme gives body text, which a field shows so its words match the row they edit.
-pub fn body_size() -> f32 {
-    get_theme!(
-        None::<TypographyThemePartial>,
-        TypographyThemePreference,
-        "typography"
-    )
-    .body
-}
+pub mod icon {
+    use super::Icon;
 
-pub fn use_palette() -> PaletteTheme {
-    get_theme!(None::<PaletteThemePartial>, PaletteThemePreference, "gaff")
+    // A page with its corner cut and a plus in its middle: one shape fewer than a page and a
+    // floating plus, which muddled at 16 points.
+    pub static FILE_PLUS: Icon = Icon {
+        name: "gaff-file-plus",
+        view: 16.0,
+        body: r#"<path d="M3.5 1.5H9L12.5 5V14.5H3.5V1.5Z" stroke="currentColor" stroke-linejoin="round"/><path d="M9 1.5V5H12.5" stroke="currentColor" stroke-linejoin="round"/><path d="M8 7.5V11.5M6 9.5H10" stroke="currentColor" stroke-linecap="round"/>"#,
+    };
+    pub static FOLDER_PLUS: Icon = Icon {
+        name: "gaff-folder-plus",
+        view: 16.0,
+        body: r#"<path d="M1.5 12.5V3.5H6L7.5 5.5H13V12.5Z" stroke="currentColor" stroke-linejoin="round"/><path d="M7.25 7.5V10.5M5.75 9H8.75" stroke="currentColor" stroke-linecap="round"/>"#,
+    };
+    // Lucide's `settings` (ISC, © Cole Bemis and Lucide contributors): the standard gear, drawn
+    // once by someone who checked it rather than teeth placed by hand at 16 points.
+    pub static SETTINGS: Icon = Icon {
+        name: "gaff-settings",
+        view: 24.0,
+        body: r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke="currentColor" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" stroke="currentColor"/>"#,
+    };
+    pub static CLOSE: Icon = Icon {
+        name: "gaff-close",
+        view: 16.0,
+        body: r#"<path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-linecap="round"/>"#,
+    };
+    // A left arrow reads as "back" where a chevron reads as "fold this open".
+    pub static BACK: Icon = Icon {
+        name: "gaff-back",
+        view: 16.0,
+        body: r#"<path d="M13.5 8H2.5M7 3.5L2.5 8L7 12.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    };
+    // A failure's mark: a ring with a bang in it, which reads before the words do.
+    pub static ALERT: Icon = Icon {
+        name: "gaff-alert",
+        view: 16.0,
+        body: r#"<circle cx="8" cy="8" r="6" stroke="currentColor"/><path d="M8 4.75V8.75" stroke="currentColor" stroke-linecap="round"/><circle cx="8" cy="11" r="0.85" fill="currentColor"/>"#,
+    };
+    // The agent page's mark: a head, two eyes and an antenna.
+    pub static AGENTS: Icon = Icon {
+        name: "gaff-agents",
+        view: 16.0,
+        body: r#"<path d="M3 6.5H13V13H3V6.5Z" stroke="currentColor" stroke-linejoin="round"/><path d="M8 6.5V3.5M6.5 3.5H9.5" stroke="currentColor" stroke-linecap="round"/><circle cx="5.75" cy="9.5" r="0.9" fill="currentColor"/><circle cx="10.25" cy="9.5" r="0.9" fill="currentColor"/><path d="M1.5 9V11M14.5 9V11" stroke="currentColor" stroke-linecap="round"/>"#,
+    };
+    // A page with a tail: the chat, as a mark.
+    pub static CHAT: Icon = Icon {
+        name: "gaff-chat",
+        view: 16.0,
+        body: r#"<path d="M2.5 3.5H13.5V10.5H7.5L4.5 13V10.5H2.5V3.5Z" stroke="currentColor" stroke-linejoin="round"/>"#,
+    };
+    pub static SEARCH: Icon = Icon {
+        name: "gaff-search",
+        view: 16.0,
+        body: r#"<path d="M14 14L10.35 10.35" stroke="currentColor" stroke-linecap="round"/><circle cx="6.9" cy="6.9" r="4.9" stroke="currentColor"/>"#,
+    };
+    pub static SEND: Icon = Icon {
+        name: "gaff-send",
+        view: 16.0,
+        body: r#"<path d="M2 8L14 2.5L8.5 14L7 9Z" stroke="currentColor" stroke-linejoin="round"/>"#,
+    };
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::path::Path;
-
     use super::*;
 
-    // WCAG relative luminance, which a contrast ratio divides.
-    fn luminance(color: Color) -> f32 {
-        let channel = |c: u8| {
-            let c = f32::from(c) / 255.;
-
-            if c <= 0.03928 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-
-        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
-    }
-
-    fn contrast(a: Color, b: Color) -> f32 {
-        let (lighter, darker) = if luminance(a) > luminance(b) {
+    // WCAG contrast: the lighter luminance over the darker, both plus the 0.05 floor.
+    fn contrast(a: rune::Color, b: rune::Color) -> f32 {
+        let (lighter, darker) = if a.luminance() > b.luminance() {
             (a, b)
         } else {
             (b, a)
         };
 
-        (luminance(lighter) + 0.05) / (luminance(darker) + 0.05)
+        (lighter.luminance() + 0.05) / (darker.luminance() + 0.05)
     }
 
+    // The accent carries words on the send button, so it must hold them.
     #[test]
-    fn the_filled_button_word_clears_aa() {
-        let rest = contrast(Color::WHITE, ACCENT_FILL);
-        let hover = contrast(Color::WHITE, ACCENT_FILL * 0.9);
+    fn a_word_on_the_accent_clears_aa() {
+        let k = kit(true);
 
-        assert!(rest >= 4.5, "white on the filled button reads {rest:.2}:1");
         assert!(
-            hover >= 4.5,
-            "white on the filled button hovered reads {hover:.2}:1"
+            contrast(k.c.submit_fg, k.c.bg_accent) >= 4.5,
+            "the accent is thin under its words"
         );
     }
 
-    // Every colour token, under the name DESIGN.md gives it.
-    const COLORS: &[(&str, Color)] = &[
-        ("canvas", CANVAS),
-        ("raised", RAISED),
-        ("selected", SELECTED),
-        ("hairline", HAIRLINE),
-        ("guide", GUIDE),
-        ("text", TEXT),
-        ("muted", MUTED),
-        ("primary", ACCENT),
-        ("primary-fill", ACCENT_FILL),
-        ("primary-wash", ACCENT_SOFT),
-        ("on-primary", Color::WHITE),
-        ("scrim", SCRIM),
-        ("danger", DANGER),
-    ];
-
-    const TYPE: &[(&str, f32)] = &[
-        ("xs", font::XS),
-        ("sm", font::SM),
-        ("md", font::MD),
-        ("lg", font::LG),
-        ("xl", font::XL),
-        ("2xl", font::XXL),
-        ("3xl", font::XXXL),
-        ("4xl", font::XXXXL),
-    ];
-
-    const SPACING: &[(&str, f32)] = &[
-        ("xxs", space::XXS),
-        ("xs", space::XS),
-        ("sm", space::SM),
-        ("md", space::MD),
-        ("lg", space::LG),
-        ("xl", space::XL),
-        ("indent", INDENT),
-        ("row", ROW_HEIGHT),
-        ("bar", BAR_HEIGHT),
-        ("sidebar", SIDEBAR),
-        ("sidebar-floor", SIDEBAR_FLOOR),
-        ("chat", CHAT),
-        ("chat-floor", CHAT_FLOOR),
-    ];
-
-    const RADIUS: &[(&str, f32)] = &[("sm", radius::SM), ("md", radius::MD)];
-
-    fn design_md() -> String {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../DESIGN.md");
-
-        fs::read_to_string(&path).expect("DESIGN.md sits at the root")
-    }
-
-    fn hex(color: Color) -> String {
-        let (r, g, b, a) = (color.r(), color.g(), color.b(), color.a());
-
-        if a == u8::MAX {
-            format!("#{r:02X}{g:02X}{b:02X}")
-        } else {
-            format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
-        }
-    }
-
+    // The words a person reads must clear the panel they sit on.
     #[test]
-    fn design_md_names_what_the_theme_holds() {
-        let doc = design_md();
+    fn the_tree_and_the_pane_read() {
+        let k = kit(true);
 
-        for (name, color) in COLORS {
-            let line = format!("  {name}: '{}'", hex(*color));
+        for (name, ink, under) in [
+            ("a row", k.c.text_base, k.c.layer_01),
+            ("a caption", k.c.text_faint, k.c.layer_01),
+            ("the pane", k.c.text_base, k.c.page),
+        ] {
+            let ratio = contrast(ink, under);
 
-            assert!(doc.contains(&line), "DESIGN.md has no line `{line}`");
-        }
-
-        for (name, size) in TYPE {
-            let block = format!("  {name}:\n    fontFamily: System UI\n    fontSize: {size}px");
-
-            assert!(doc.contains(&block), "DESIGN.md has no `{block}`");
-        }
-
-        for (name, length) in SPACING.iter().chain(RADIUS) {
-            let line = format!("  {name}: {length}px");
-
-            assert!(doc.contains(&line), "DESIGN.md has no line `{line}`");
+            assert!(ratio >= 4.5, "{name} reads {ratio:.2}:1");
         }
     }
 }

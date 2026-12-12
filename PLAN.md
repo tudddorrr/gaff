@@ -1,4 +1,4 @@
-# gaff v1
+# Gaff v1
 
 A person writes a markdown document on their own machine. A teammate joins and edits it live. An agent fills it with context pulled from Jira, Trello, or Slack, keeping the sources on the device.
 
@@ -6,12 +6,12 @@ This is the work document for v1. When a step lands, delete it here: the code be
 
 ## Where it stands
 
-The tree boots a server and a window with a folder tree, a document that opens rendered, and a chat column beside it. A document is a row plus a room; HTTP creates the row. An agent runs from the chat and writes the room through its tools. [docs/app.md](docs/app.md) holds how the window works, [docs/sync.md](docs/sync.md) how the room does, [docs/agents.md](docs/agents.md) how a run works.
+The tree boots a server and a window with a folder tree, one editable markdown surface, and a chat column beside it. A document is a row plus a room; HTTP creates the row. An agent runs from the chat and writes the room through its tools. [docs/app.md](docs/app.md) holds how the window works, [docs/sync.md](docs/sync.md) how the room does, [docs/agents.md](docs/agents.md) how a run works.
 
 ## 2. Local agents
 
 - Jira connector: email plus API token, ADF to markdown, `external_resource` cache, and the `agent_edit_ref` rows that make a citation.
-- A tint on the block an agent wrote. The marker is a comment today, and the preview has no hook per block.
+- A tint on the block an agent wrote. The marker is a comment today, and the pane is one field with no hook per block.
 - Refuse to write where another client has a caret. The client sends no awareness yet.
 
 Done when: paste a Jira ticket into the chat, get a document, ask for citations, see them.
@@ -34,7 +34,7 @@ server/src/
 
 `local/` never imports `remote/` and the reverse holds too. That boundary is what lets the remote bundle exclude the AI SDK and every connector, so the container exposed to the internet holds no model keys and no provider tokens.
 
-Entities all live in `db/` rather than inside a role, because the shared ORM wiring would otherwise have to import from `local/` and `remote/`, which inverts the dependency. The boundary is enforced by what each entrypoint registers: `remote.ts` leaves out `Folder`, `AgentProfile`, `ExternalResource`, and the two edit-source tables, so a stray query against them fails instead of silently working. One schema for both for now: the remote database still carries those tables, empty.
+Entities all live in `db/` rather than inside a role, because the shared ORM wiring would otherwise have to import from `local/` and `remote/`, which inverts the dependency. The boundary is enforced by what each entrypoint registers: `remote.ts` leaves out `Folder`, `AgentProfile`, `ExternalResource`, and the two edit-source tables, so a stray query against them fails instead of silently working. It also leaves out `GET /agent-profile/key`, which reads the model key back in clear text. One schema for both for now: the remote database still carries those tables, empty.
 
 - Local user becomes a member on first sign-in; existing documents keep their ids.
 - Sign in with GitHub and Google. Self-hosted instances use usernames, passwords, and one-time invite links, with no email.

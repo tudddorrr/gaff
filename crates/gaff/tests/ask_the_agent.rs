@@ -4,14 +4,15 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
-use freya::prelude::{Key, NamedKey};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
+use rune::Key;
 use support::{
-    Server, answers, begin, click, eventually, press_label, runner, screen, settle, shows, temp_dir,
+    Server, answers, begin, box_of, click, eventually, press_label, runner, screen, settle, shows,
+    temp_dir,
 };
 
 const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server");
@@ -113,10 +114,10 @@ fn the_chat_stands_only_beside_a_named_document() {
     );
 
     test.write_text("Plan");
-    test.press_key(Key::Named(NamedKey::Enter));
+    test.press_key(Key::Enter);
 
     eventually(&mut test, "the chat beside the named document", |screen| {
-        screen.contains(text(Message::Chat).as_ref())
+        screen.contains(text(Message::NoAgentYet).as_ref())
     });
 
     drop(server);
@@ -153,7 +154,7 @@ fn asking_the_agent_writes_a_block_into_the_document() {
     settle(&mut test);
 
     test.write_text("Write the ticket into the document.");
-    test.press_key(Key::Named(NamedKey::Enter));
+    test.press_key(Key::Enter);
 
     eventually(&mut test, "the reply in the chat", |screen| {
         screen.contains("I wrote the block.")
@@ -163,11 +164,103 @@ fn asking_the_agent_writes_a_block_into_the_document() {
     });
 
     // The mark the block carries is a comment, so the source is where it shows.
-    press_label(&mut test, text(Message::Editor).as_ref());
+    settle(&mut test);
 
     eventually(&mut test, "the marker in the source", |screen| {
         screen.contains("<!-- agent owner:")
     });
+
+    drop(stub);
+    drop(server);
+}
+
+#[test]
+fn the_chat_mark_puts_the_column_away_and_brings_it_back() {
+    shows(
+        "The chat stands beside a named document until the bar's mark puts it away, and the mark brings it back.",
+    );
+
+    let dir = temp_dir("chat-toggle");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the chat beside the document", |screen| {
+        screen.contains(text(Message::NoAgentYet).as_ref())
+    });
+
+    press_label(&mut test, text(Message::Chat).as_ref());
+
+    let away = eventually(&mut test, "the chat to stand down", |screen| {
+        !screen.contains(text(Message::NoAgentYet).as_ref())
+    });
+    assert!(!away.contains(text(Message::NoAgentYet).as_ref()), "{away}");
+
+    press_label(&mut test, text(Message::Chat).as_ref());
+
+    let back = eventually(&mut test, "the chat to come back", |screen| {
+        screen.contains(text(Message::NoAgentYet).as_ref())
+    });
+    assert!(back.contains(text(Message::NoAgentYet).as_ref()), "{back}");
+
+    drop(server);
+}
+
+#[test]
+fn a_long_question_wraps_inside_the_chat_card() {
+    shows("A question longer than the chat is wide wraps in the card instead of running off it.");
+
+    let dir = temp_dir("chat-wrap");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let (stub, url) = Stub::spawn();
+
+    set_up(&base, &url);
+
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a new document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+
+    press_label(&mut test, text(Message::AskPlaceholder).as_ref());
+    settle(&mut test);
+
+    let question = "Write the ticket into the document and say what you changed \
+        in the paragraph under it, in one line."
+        .to_string();
+
+    test.write_text(&question);
+    test.press_key(Key::Enter);
+
+    eventually(&mut test, "the question in the chat", |screen| {
+        screen.contains("say what you changed")
+    });
+
+    let (_, _, height) = box_of(&mut test, &question).expect("the question");
+
+    assert!(
+        height > 40.0,
+        "the question runs on one line out of the card, {height} tall"
+    );
 
     drop(stub);
     drop(server);

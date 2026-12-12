@@ -2,20 +2,18 @@
 
 use std::fs;
 use std::io::Write;
-use std::ops::Deref;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use freya::prelude::{CursorPoint, Key, MouseButton};
-use freya_core::elements::label::LabelElement;
-use freya_core::elements::paragraph::ParagraphElement;
-use freya_core::elements::rect::RectElement;
-use freya_core::events::platform::{KeyboardEventName, MouseEventName, PlatformEvent};
-use freya_testing::TestingRunner;
 use gaff::discovery;
 use gaff::keys::Action;
+use gaff::screen::Screen;
 use gaff::ui::{self, Start};
+use rune::{
+    ChordKey, ChordMod, ElementInfo, Env, Key, KeyEvent, KeyPlatform, Mods, PointerButton, Runtime,
+};
 
 const SIZE: (f32, f32) = (1280., 720.);
 // Mirrors `theme::ROW_HEIGHT`, so a band can be aimed at from a label's centre.
@@ -94,7 +92,7 @@ pub fn begin(server: Option<&str>, user: Option<&str>, data_dir: &Path) -> Start
 
 // A window that keeps every screen it shows, so a flow becomes a video.
 pub struct Window {
-    inner: TestingRunner,
+    pub inner: Runtime<Screen>,
     flow: Option<Flow>,
 }
 
@@ -121,24 +119,38 @@ impl Drop for Window {
 }
 
 impl Deref for Window {
-    type Target = TestingRunner;
+    type Target = Runtime<Screen>;
 
-    fn deref(&self) -> &TestingRunner {
+    fn deref(&self) -> &Runtime<Screen> {
         &self.inner
+    }
+}
+
+impl DerefMut for Window {
+    fn deref_mut(&mut self) -> &mut Runtime<Screen> {
+        &mut self.inner
     }
 }
 
 impl Window {
     // Renders only when the demo has a directory and the screen differs from the last frame.
     fn capture(&mut self, polled: bool) {
+        if self.flow.is_none() {
+            return;
+        }
+
+        // The root carries the whole window, so its pixels are the screen the person sees.
+        let Some(pixels) = self.inner.capture_subtree_pixels("window").ok() else {
+            return;
+        };
+        let Some((width, height, rgba)) = pixels.to_rgba() else {
+            return;
+        };
         let Some(flow) = self.flow.as_mut() else {
             return;
         };
 
-        let frame = self.inner.render();
-        let bytes: &[u8] = &frame;
-
-        if bytes == flow.last.as_slice() {
+        if rgba == flow.last {
             return;
         }
 
@@ -148,14 +160,16 @@ impl Window {
             keep_hold(&flow.dir, shown, now, was_polled);
         }
 
-        fs::write(flow.dir.join(format!("{:03}.png", flow.next)), bytes).expect("a frame on disk");
-        flow.last = bytes.to_vec();
+        let path = flow.dir.join(format!("{:03}.png", flow.next));
+
+        rune::render::write_png(&path, width, height, &rgba).expect("a frame on disk");
+        flow.last = rgba;
         flow.next += 1;
         flow.shown = Some((now, polled));
     }
 
     pub fn sync_and_update(&mut self) {
-        self.inner.sync_and_update();
+        self.inner.frame(0.);
     }
 
     pub fn poll(&mut self, step: Duration, duration: Duration) {
@@ -166,54 +180,75 @@ impl Window {
         }
     }
 
+    // A poll waits the step it advances, so work on another thread lands between frames.
     pub fn poll_n(&mut self, step: Duration, times: u32) {
         for _ in 0..times {
-            self.inner.poll_n(step, 1);
+            std::thread::sleep(step);
+            self.inner.frame(step.as_secs_f64());
             self.capture(true);
         }
     }
 
-    pub fn send_event(&mut self, event: PlatformEvent) {
-        self.inner.send_event(event);
+    pub fn move_cursor(&mut self, at: (f64, f64)) {
+        self.inner.pointer_move(at.0 as f32, at.1 as f32);
         self.capture(false);
     }
 
-    pub fn move_cursor(&mut self, cursor: impl Into<CursorPoint>) {
-        self.inner.move_cursor(cursor);
+    pub fn press_cursor(&mut self, at: (f64, f64)) {
+        self.inner.pointer_down(at.0 as f32, at.1 as f32);
         self.capture(false);
     }
 
-    pub fn write_text(&mut self, text: impl ToString) {
-        self.inner.write_text(text);
+    pub fn release_cursor(&mut self, at: (f64, f64)) {
+        self.inner.pointer_up(at.0 as f32, at.1 as f32);
+        self.capture(false);
+    }
+
+    pub fn click_cursor(&mut self, at: (f64, f64)) {
+        self.press_cursor(at);
+        self.release_cursor(at);
+    }
+
+    pub fn right_click_cursor(&mut self, at: (f64, f64)) {
+        self.inner
+            .button_down(at.0 as f32, at.1 as f32, PointerButton::Secondary);
+        self.inner
+            .button_up(at.0 as f32, at.1 as f32, PointerButton::Secondary);
+        self.capture(false);
+    }
+
+    pub fn write_text(&mut self, text: impl AsRef<str>) {
+        for ch in text.as_ref().chars() {
+            let key = match ch {
+                '\n' => Key::Enter,
+                ch => Key::Text(ch.to_string()),
+            };
+
+            self.inner.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+            self.inner.frame(0.);
+        }
+
         self.capture(false);
     }
 
     pub fn press_key(&mut self, key: Key) {
-        self.inner.press_key(key);
-        self.capture(false);
-    }
-
-    pub fn press_cursor(&mut self, cursor: impl Into<CursorPoint>) {
-        self.inner.press_cursor(cursor);
-        self.capture(false);
-    }
-
-    pub fn release_cursor(&mut self, cursor: impl Into<CursorPoint>) {
-        self.inner.release_cursor(cursor);
-        self.capture(false);
-    }
-
-    pub fn click_cursor(&mut self, cursor: impl Into<CursorPoint>) {
-        self.inner.click_cursor(cursor);
+        self.inner.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        self.inner.frame(0.);
         self.capture(false);
     }
 }
 
 pub fn runner(start: Start) -> Window {
-    let inner = TestingRunner::new(move || ui::app(start.clone()), SIZE.into(), |_| {}, 1.0).0;
+    let inner = ui::app(start).headless_runtime(SIZE, Env::new(true, 1.0));
     let mut window = Window {
-        inner,
         flow: flow_dir().map(Flow::open),
+        inner,
     };
 
     window.sync_and_update();
@@ -271,41 +306,64 @@ fn flow_dir() -> Option<PathBuf> {
     Some(PathBuf::from(root).join(name))
 }
 
+/// Every word the window draws, in the order it is drawn.
 pub fn texts(test: &mut Window) -> Vec<String> {
     test.sync_and_update();
 
-    test.find_many(|_, element| {
-        (element as &dyn std::any::Any)
-            .downcast_ref::<LabelElement>()
-            .map(|label| label.text.to_string())
-    })
+    shown(test)
+        .into_iter()
+        .filter_map(|(_, word, _)| word)
+        .collect()
 }
 
+// Everything on screen that carries words, with where it stands.
+fn all_shown(test: &mut Window) -> Vec<(ElementInfo, Option<String>, (f64, f64))> {
+    test.inner
+        .elements()
+        .into_iter()
+        .filter(|info| !info.exiting)
+        .map(|info| {
+            let (x, y, w, h) = (info.rect[0], info.rect[1], info.rect[2], info.rect[3]);
+            let center = ((x + w / 2.) as f64, (y + h / 2.) as f64);
+            let word = info.text.clone().or_else(|| info.label.clone());
+
+            (info, word, center)
+        })
+        .collect()
+}
+
+// The words below the top bar. A document's name stands in the tree and in its tab, and a helper
+// that means the row wants the row.
+fn shown(test: &mut Window) -> Vec<(ElementInfo, Option<String>, (f64, f64))> {
+    all_shown(test)
+        .into_iter()
+        .filter(|(info, _, _)| info.rect[1] >= gaff::theme::TOPBAR)
+        .collect()
+}
+
+/// The words the pane shows, one entry per line, so a caller reads what a person reads.
 pub fn paragraphs(test: &mut Window) -> Vec<String> {
     test.sync_and_update();
 
-    test.find_many(|_, element| {
-        (element as &dyn std::any::Any)
-            .downcast_ref::<ParagraphElement>()
-            .map(|paragraph| {
-                paragraph
-                    .spans
-                    .iter()
-                    .map(|span| span.text.to_string())
-                    .collect::<String>()
-            })
-    })
+    test.inner
+        .elements()
+        .into_iter()
+        .filter(|info| info.role == "textbox")
+        .filter_map(|info| info.text)
+        .flat_map(|text| text.split('\n').map(str::to_string).collect::<Vec<_>>())
+        .collect()
 }
 
 // The words the sidebar draws. A note the pane shows in its bar is not a row.
 pub fn tree_labels(test: &mut Window) -> Vec<String> {
     test.sync_and_update();
 
-    test.find_many(|node, element| {
-        let label = (element as &dyn std::any::Any).downcast_ref::<LabelElement>()?;
-
-        (node.layout().area.min_x() < gaff::theme::SIDEBAR).then(|| label.text.to_string())
-    })
+    shown(test)
+        .into_iter()
+        .filter(|(_, _, (x, _))| *x < gaff::theme::SIDEBAR as f64)
+        .filter(|(info, _, _)| info.role != "textbox")
+        .filter_map(|(_, word, _)| word)
+        .collect()
 }
 
 // The same wait, over the tree's own words.
@@ -373,78 +431,101 @@ pub fn eventually(test: &mut Window, what: &str, check: impl Fn(&str) -> bool) -
     }
 }
 
-// The middle of the label that reads this text, exactly or with a mark in front of it.
+// The middle of the element that reads this text, exactly or with a mark in front of it.
 pub fn point(test: &mut Window, text: &str) -> Option<(f64, f64)> {
     test.sync_and_update();
 
-    let shown: Vec<(String, (f64, f64))> = test.find_many(|node, element| {
-        let label = (element as &dyn std::any::Any).downcast_ref::<LabelElement>()?;
-        let center = node.layout().area.center();
-
-        Some((label.text.to_string(), (center.x as f64, center.y as f64)))
-    });
-
+    let shown: Vec<(String, (f64, f64))> = shown(test)
+        .into_iter()
+        .filter_map(|(_, word, center)| word.map(|word| (word, center)))
+        .collect();
     let exact = shown.iter().find(|(shown, _)| shown == text);
     let loose = shown.iter().find(|(shown, _)| shown.contains(text));
 
     exact.or(loose).map(|(_, at)| *at)
 }
 
-pub fn right_click(test: &mut Window, text: &str) {
-    let point = point(test, text).unwrap_or_else(|| panic!("no label reads {text}"));
-
-    test.send_event(PlatformEvent::Mouse {
-        name: MouseEventName::MouseDown,
-        cursor: point.into(),
-        button: Some(MouseButton::Right),
-    });
-    test.send_event(PlatformEvent::Mouse {
-        name: MouseEventName::MouseUp,
-        cursor: point.into(),
-        button: Some(MouseButton::Right),
-    });
-    test.sync_and_update();
-}
-
-// The left edge of the label that reads this text, exactly or with a mark in front of it.
+// The left edge of the words this text is drawn with, exactly or with a mark in front of it.
 pub fn left_of(test: &mut Window, text: &str) -> Option<f64> {
     test.sync_and_update();
 
-    let shown: Vec<(String, f64)> = test.find_many(|node, element| {
-        let label = (element as &dyn std::any::Any).downcast_ref::<LabelElement>()?;
-
-        Some((label.text.to_string(), node.layout().area.min_x() as f64))
-    });
-
-    let exact = shown.iter().find(|(shown, _)| shown == text);
-    let loose = shown.iter().find(|(shown, _)| shown.contains(text));
-
-    exact.or(loose).map(|(_, x)| *x)
+    drawn(test, text).map(|(x, _, _)| x)
 }
 
-// Where a label draws: its left edge, its top and its height, so a test can compare two parts.
-// A part that took another token shows here as a height or an edge that does not match.
+// The box the words are drawn in: left edge, top and height. A row's group carries the accessible
+// name while its label carries the ink, so a measurement of words takes the label.
+fn drawn(test: &mut Window, text: &str) -> Option<(f64, f64, f64)> {
+    let found: Vec<(String, (f64, f64, f64), bool)> = test
+        .inner
+        .elements()
+        .into_iter()
+        .filter(|info| !info.exiting)
+        .filter(|info| info.rect[1] >= gaff::theme::TOPBAR)
+        .filter_map(|info| {
+            let ink = info.text.clone();
+            let word = ink.clone().or_else(|| info.label.clone())?;
+            let rect = info.rect;
+
+            Some((
+                word,
+                (rect[0] as f64, rect[1] as f64, rect[3] as f64),
+                ink.is_some(),
+            ))
+        })
+        .collect();
+    let take = |same: &dyn Fn(&str) -> bool| {
+        found
+            .iter()
+            .find(|(word, _, ink)| *ink && same(word))
+            .or_else(|| found.iter().find(|(word, _, _)| same(word)))
+            .map(|(_, at, _)| *at)
+    };
+
+    take(&|word| word == text).or_else(|| take(&|word| word.contains(text)))
+}
+
+// Where an element draws: its left edge, its top and its height, so a test can compare two parts.
 pub fn box_of(test: &mut Window, text: &str) -> Option<(f64, f64, f64)> {
     test.sync_and_update();
 
-    let shown: Vec<(String, (f64, f64, f64))> = test.find_many(|node, element| {
-        let label = (element as &dyn std::any::Any).downcast_ref::<LabelElement>()?;
-        let area = node.layout().area;
+    drawn(test, text)
+}
 
-        Some((
-            label.text.to_string(),
+// The box a tree row draws in, so a test can measure the row rather than its words.
+pub fn row_of(test: &mut Window, name: &str) -> Option<(f64, f64, f64, f64)> {
+    test.sync_and_update();
+
+    test.inner
+        .elements()
+        .into_iter()
+        .filter(|info| !info.exiting)
+        .find(|info| info.role == "listitem" && info.accessible_name.as_deref() == Some(name))
+        .map(|info| {
             (
-                area.min_x() as f64,
-                area.min_y() as f64,
-                area.height() as f64,
-            ),
-        ))
-    });
+                info.rect[0] as f64,
+                info.rect[1] as f64,
+                info.rect[2] as f64,
+                info.rect[3] as f64,
+            )
+        })
+}
 
-    let exact = shown.iter().find(|(shown, _)| shown == text);
-    let loose = shown.iter().find(|(shown, _)| shown.contains(text));
+// The box a field draws in: left edge, top and width, wherever its pane has scrolled to.
+pub fn field_box(test: &mut Window, name: &str) -> Option<(f64, f64, f64)> {
+    test.sync_and_update();
 
-    exact.or(loose).map(|(_, at)| *at)
+    test.inner
+        .elements()
+        .into_iter()
+        .filter(|info| !info.exiting)
+        .find(|info| info.role == "textbox" && info.accessible_name.as_deref() == Some(name))
+        .map(|info| {
+            (
+                info.rect[0] as f64,
+                info.rect[1] as f64,
+                info.rect[2] as f64,
+            )
+        })
 }
 
 // Press on one row and let go over another, the way a person reorders a list.
@@ -463,36 +544,75 @@ pub fn drag(test: &mut Window, from: &str, to: &str, band: Band) {
     test.release_cursor((landing.0, y));
 }
 
-// The middle of the box whose accessibility label reads this, for controls that carry an icon only.
+// Press on a row and let go over a point, for a landing that carries no words of its own.
+pub fn drag_to(test: &mut Window, from: &str, to: (f64, f64)) {
+    let start = point(test, from).unwrap_or_else(|| panic!("no label reads {from}"));
+
+    test.press_cursor(start);
+    test.move_cursor(to);
+    test.release_cursor(to);
+}
+
+// Clicks a field, which is the box a person types in and not the label over it.
+pub fn click_field(test: &mut Window, name: &str) {
+    test.sync_and_update();
+
+    let at = test
+        .inner
+        .elements()
+        .into_iter()
+        .find(|info| info.role == "textbox" && info.accessible_name.as_deref() == Some(name))
+        .map(|info| {
+            let r = info.rect;
+
+            ((r[0] + r[2] / 2.) as f64, (r[1] + r[3] / 2.) as f64)
+        })
+        .unwrap_or_else(|| panic!("no field reads {name}"));
+
+    test.click_cursor(at);
+}
+
+// The middle of the control whose accessible name reads this, for controls that carry an icon only.
 pub fn point_by_label(test: &mut Window, text: &str) -> Option<(f64, f64)> {
     test.sync_and_update();
 
-    test.find(|node, element| {
-        let rect = (element as &dyn std::any::Any).downcast_ref::<RectElement>()?;
+    all_shown(test)
+        .into_iter()
+        .find(|(info, _, _)| {
+            let name = info.accessible_name.clone().or_else(|| info.label.clone());
 
-        let label = rect.accessibility.builder.label()?;
-
-        if !reads_as(label, text) {
-            return None;
-        }
-
-        let center = node.layout().area.center();
-
-        Some((center.x as f64, center.y as f64))
-    })
+            name.is_some_and(|name| reads_as(&name, text))
+        })
+        .map(|(_, _, center)| center)
 }
 
 // A chord carries modifiers, so a plain press_key cannot stand in for one.
 pub fn press_chord(test: &mut Window, action: Action) {
     let chord = action.chord();
+    let mut mods = Mods::default();
 
-    test.send_event(PlatformEvent::Keyboard {
-        name: KeyboardEventName::KeyDown,
-        key: chord.key,
-        code: freya::prelude::Code::Unidentified,
-        modifiers: chord.modifiers,
-    });
-    test.sync_and_update();
+    for modifier in chord.mods_on(KeyPlatform::current()) {
+        match modifier {
+            ChordMod::Primary => mods.cmd = true,
+            ChordMod::Ctrl => mods.ctrl = true,
+            ChordMod::Alt => mods.alt = true,
+            ChordMod::Shift => mods.shift = true,
+            ChordMod::Super => mods.logo = true,
+            _ => {}
+        }
+    }
+
+    let key = match chord.key() {
+        ChordKey::Char(ch) => Key::Command(ch),
+        ChordKey::Function(n) => Key::Function(n),
+        ChordKey::Backspace => Key::Backspace,
+        ChordKey::Delete => Key::Delete,
+        other => panic!("the chord names a key this test does not know: {other:?}"),
+    };
+
+    test.inner.key(KeyEvent { key, mods });
+    test.inner.frame(0.);
+    test.capture(false);
 }
 
 // A header icon adds its chord to the label, so a name finds the control it names and nothing looser.
@@ -515,9 +635,39 @@ pub fn click(test: &mut Window, text: &str) {
     test.click_cursor(point);
 }
 
+pub fn right_click(test: &mut Window, text: &str) {
+    let point = point(test, text).unwrap_or_else(|| panic!("no label reads {text}"));
+
+    test.right_click_cursor(point);
+}
+
+// A wheel notch over a point, then the frames its glide needs.
+pub fn wheel(test: &mut Window, at: (f64, f64), dy: f32) {
+    test.inner.wheel(at.0 as f32, at.1 as f32, dy);
+    test.poll_n(STEP, 15);
+}
+
 // A few frames, so a field that just appeared has taken the keyboard.
 pub fn settle(test: &mut Window) {
     test.poll_n(STEP, 5);
+}
+
+// Waits for a field to hold the keyboard, so a flow that types into it never types into nothing.
+pub fn keyboard(test: &mut Window, what: &str) -> String {
+    let deadline = Instant::now() + PATIENCE;
+
+    while test.inner.presented_focus_key().is_none() {
+        if Instant::now() > deadline {
+            panic!("{what} never took the keyboard");
+        }
+
+        test.poll_n(STEP, 1);
+    }
+
+    test.inner
+        .presented_focus_key()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 // Pumps the window while the server catches up, then answers what the check found.
@@ -539,10 +689,7 @@ pub fn until<T>(test: &mut Window, what: &str, mut check: impl FnMut() -> Option
 
 // Lets the window run its tasks for a moment, so a timer inside the app can fire.
 pub fn poll_some(test: &mut Window) {
-    test.poll(
-        std::time::Duration::from_millis(20),
-        std::time::Duration::from_millis(300),
-    );
+    test.poll(Duration::from_millis(20), Duration::from_millis(300));
 }
 
 pub fn shows(text: &str) {

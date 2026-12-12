@@ -13,3 +13,11 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Rune's own forks carry platform fixes it relies on, so an app pins the same rev as the dependency.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0" }

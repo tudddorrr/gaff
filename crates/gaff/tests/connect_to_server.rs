@@ -80,7 +80,10 @@ fn a_room_that_drops_says_it_is_reconnecting() {
         labels.contains("Plan")
     });
 
-    let linking = support::screen(&mut test);
+    // The socket opens on its own, and no line claims otherwise once it has.
+    let linking = eventually(&mut test, "the room to open", |screen| {
+        !screen.contains(text(Message::Reconnecting).as_ref())
+    });
     assert!(
         !linking.contains(text(Message::Reconnecting).as_ref()),
         "{linking}"

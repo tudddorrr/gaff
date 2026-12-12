@@ -6,7 +6,7 @@ use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
-use gaff::text::{Message, text};
+use gaff::text::{BRAND, Message, text};
 use gaff::theme;
 use support::{
     Server, Window, answers, begin, eventually, left_of, point_by_label, runner, settle, shows,
@@ -37,6 +37,18 @@ fn seed(base: &str) {
         http::documents::create(base, "Plan", Some(&work.id))
             .await
             .expect("a new document");
+
+        // The three a run needs, so the chat shows its title and the window carries its grip.
+        http::agent::save(
+            base,
+            "You",
+            None,
+            "stub",
+            Some("http://127.0.0.1:9"),
+            Some("sk-stub"),
+        )
+        .await
+        .expect("the agent settings");
     });
 }
 
@@ -71,29 +83,27 @@ fn both_side_panels_take_a_drag() {
     eventually(&mut test, "the folder in the tree", |screen| {
         screen.contains("Work")
     });
-    // The folder stays closed, so this name is the bar's and nothing else.
-    let title = eventually(&mut test, "the document in the bar", |screen| {
-        screen.contains("Plan")
-    });
-    assert!(title.contains("Plan"), "{title}");
+    // A tree row is as wide as the tree, so its width says where the edge stands.
+    let before = support::row_of(&mut test, "Work")
+        .expect("the folder row")
+        .2;
+    let grip = test.inner.find("sidebar-grip").expect("the tree's grip");
 
-    let before = left_of(&mut test, "Plan").expect("the title in the bar");
-    drag_sideways(
-        &mut test,
-        theme::SIDEBAR as f64 + 2.,
-        theme::SIDEBAR as f64 + 2. + BY,
-    );
+    drag_sideways(&mut test, f64::from(grip.0), f64::from(grip.0) + BY);
 
-    let wider = left_of(&mut test, "Plan").expect("the title in the bar");
+    let wider = support::row_of(&mut test, "Work")
+        .expect("the folder row")
+        .2;
     assert!(
         (wider - before - BY).abs() <= SLACK,
         "the tree took {} px of the drag, not {BY}",
         wider - before
     );
 
-    // The chat's edge sits a handle's width before the column, and a drag left widens the chat.
+    // The chat's grip sits before its card, and a drag left widens the chat.
     let chat = left_of(&mut test, text(Message::Chat).as_ref()).expect("the chat title");
-    let edge = 1280. - theme::CHAT as f64 - 2.;
+    let edge = test.inner.find("chat-grip").expect("the chat's grip");
+    let edge = f64::from(edge.0);
 
     drag_sideways(&mut test, edge, edge - BY);
 
@@ -107,28 +117,35 @@ fn both_side_panels_take_a_drag() {
     drop(server);
 }
 
-// The four marks in the tree's header, from the maker of a document to the gear.
-fn marks(test: &mut Window) -> Vec<f64> {
-    [
-        Message::NewDocument,
-        Message::NewFolder,
-        Message::CollapseAll,
-        Message::Settings,
-    ]
-    .into_iter()
-    .map(|message| {
-        let name = text(message).into_owned();
+// Where a mark in the tree's header stands: the maker's label names the control.
+fn mark(test: &mut Window, message: Message) -> f64 {
+    let name = text(message).into_owned();
 
-        point_by_label(test, &name)
-            .unwrap_or_else(|| panic!("no mark labelled {name}"))
-            .0
-    })
-    .collect()
+    point_by_label(test, &name)
+        .unwrap_or_else(|| panic!("no mark labelled {name}"))
+        .0
+}
+
+// The three marks that make rows, on the header's second line, in the order they are drawn.
+fn makers(test: &mut Window) -> Vec<f64> {
+    [Message::NewDocument, Message::NewFolder]
+        .into_iter()
+        .map(|message| mark(test, message))
+        .collect()
+}
+
+fn gaps(marks: &[f64]) -> Vec<f64> {
+    marks
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).round())
+        .collect()
 }
 
 #[test]
 fn a_narrow_tree_keeps_its_header_whole() {
-    shows("A tree dragged to its floor keeps the brand and the four marks at one size.");
+    shows(
+        "A tree dragged to its floor keeps the three makers where they stand and the gear at its edge.",
+    );
 
     let dir = temp_dir("resize-floor");
     let server = Server::spawn(&dir);
@@ -142,30 +159,37 @@ fn a_narrow_tree_keeps_its_header_whole() {
         screen.contains(text(Message::EmptyList).as_ref())
     });
 
-    let wide = marks(&mut test);
+    let wide = makers(&mut test);
+    let gear = support::row_of(&mut test, text(Message::Settings).as_ref())
+        .expect("the settings row")
+        .0;
+    let brand = support::box_of(&mut test, BRAND).expect("the brand");
 
     // One drag well past the floor leaves the tree at its narrowest.
     drag_sideways(&mut test, theme::SIDEBAR as f64 + 2., 40.);
 
-    let narrow = marks(&mut test);
+    let narrow = makers(&mut test);
+    let held = support::row_of(&mut test, text(Message::Settings).as_ref())
+        .expect("the settings row")
+        .0;
+    let kept = support::box_of(&mut test, BRAND).expect("the brand");
 
-    // The marks keep the room they were drawn with, so the row reads the same at either width.
+    // The makers keep the room they were drawn with, so the line reads the same at either width.
     assert_eq!(
-        wide.windows(2)
-            .map(|pair| (pair[1] - pair[0]).round())
-            .collect::<Vec<_>>(),
-        narrow
-            .windows(2)
-            .map(|pair| (pair[1] - pair[0]).round())
-            .collect::<Vec<_>>(),
-        "the marks at {} became {} at the floor",
+        gaps(&wide),
+        gaps(&narrow),
+        "the makers at {} became {} at the floor",
         wide.last().copied().unwrap_or_default(),
         narrow.last().copied().unwrap_or_default()
     );
+
+    // The brand keeps the window's leading edge, and the settings row keeps the tree's own left
+    // edge, whatever the width.
+    assert_eq!(brand.0, kept.0, "the brand moved at the floor");
+    assert_eq!(gear, held, "the settings row moved at the floor");
     assert!(
-        narrow.last().copied().unwrap_or_default() < f64::from(theme::SIDEBAR_FLOOR),
-        "the gear stands at {} in a tree {} wide",
-        narrow.last().copied().unwrap_or_default(),
+        held < f64::from(theme::SIDEBAR_FLOOR),
+        "the settings row starts at {held} in a tree {} wide",
         theme::SIDEBAR_FLOOR
     );
 

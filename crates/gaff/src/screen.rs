@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use freya::prelude::*;
+use rune::{AppHandle, Latest, TextEdit, Waker};
+use tokio::task::JoinHandle;
 
 use crate::discovery;
 use crate::http::{self, Document, Folder, Person, Profile};
@@ -9,8 +10,7 @@ use crate::startup::Start;
 use crate::state;
 use crate::sync::{self, ChatEntry, Live, Replica, Sync};
 use crate::text::{self, Message};
-use crate::tree::{Drag, Press, Row};
-use crate::ui::{take, write};
+use crate::tree::Row;
 
 // A name the server stores and every member reads, so it is data and not copy.
 const NEW_FOLDER: &str = "New folder";
@@ -23,15 +23,28 @@ pub struct Status {
     pub detail: Option<Message>,
 }
 
-/// One page of the settings screen. The rail lists them in this order.
+/// Where a failure belongs: the surface the person acted on, so the words stand beside it.
+/// Which box of the settings form a failure belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Section {
-    Agents,
-    Appearance,
+pub enum Field {
+    Name,
+    Instructions,
+    Model,
+    Base,
+    Key,
 }
 
-impl Section {
-    pub const ALL: [Section; 2] = [Section::Agents, Section::Appearance];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Where {
+    Tree,
+    Chat,
+    Form,
+}
+
+#[derive(Clone)]
+pub struct Notice {
+    pub at: Where,
+    pub text: String,
 }
 
 #[derive(Clone)]
@@ -41,56 +54,87 @@ pub struct Confirm {
     pub detail: Option<String>,
 }
 
-#[derive(Clone)]
+/// The agent's form, one field per box the page shows.
+#[derive(Clone, Default)]
+pub struct Agent {
+    pub name: TextEdit,
+    pub instructions: TextEdit,
+    pub model: TextEdit,
+    pub base: TextEdit,
+    pub key: TextEdit,
+}
+
+/// What one load of the tree answered, so a newer answer replaces a slower older one.
+pub struct Loaded {
+    pub folders: Vec<Folder>,
+    pub documents: Vec<Document>,
+    pub people: Vec<Person>,
+    pub failed: Option<http::Error>,
+}
+
 pub struct Screen {
     pub start: Start,
     pub status: Status,
     // Cleared when no server answers, or when the server has no user.
     pub base: Option<String>,
     pub user: Option<UserId>,
-    pub folders: State<Vec<Folder>>,
-    pub documents: State<Vec<Document>>,
-    pub open: State<Option<DocumentId>>,
-    pub text: State<String>,
-    // The window shows the rendered text until a person asks to write in it.
-    pub edit: State<bool>,
-    pub chat: State<Vec<ChatEntry>>,
-    pub draft: State<String>,
-    pub people: State<Vec<Person>>,
-    pub profile: State<Option<Profile>>,
-    // The settings screen holds the window while a section is named.
-    pub settings: State<Option<Section>>,
-    pub opens_in_editor: State<bool>,
-    pub agent_name: State<String>,
-    pub agent_instructions: State<String>,
-    pub agent_model: State<String>,
-    pub agent_base: State<String>,
-    pub agent_key: State<String>,
-    pub replica: State<Option<Arc<Replica>>>,
-    pub session: State<Option<tokio::task::JoinHandle<()>>>,
-    pub expanded: State<Vec<FolderId>>,
-    pub renaming: State<Option<Row>>,
-    pub fresh: State<Option<Row>>,
-    pub renaming_text: State<String>,
-    pub confirm: State<Option<Confirm>>,
-    pub notice: State<Option<String>>,
-    pub drag: State<Option<Drag>>,
-    pub press: State<Option<Press>>,
-    // The row that just landed somewhere else, and how far it slid to get there.
-    pub shift: State<Option<(Row, f32)>>,
-    // The row whose nesting is drawn.
-    pub hovered: State<Option<Row>>,
-    pub selected: State<Option<Row>>,
+    pub folders: Vec<Folder>,
+    pub documents: Vec<Document>,
+    pub open: Option<DocumentId>,
+    // The documents open in the top bar, in the order they were opened.
+    pub tabs: Vec<DocumentId>,
+    // The pane is one editable surface, and this is the text the room holds.
+    pub body: TextEdit,
+    // The text the room has already been told, so a keystroke sends only its own change.
+    pub synced: String,
+    pub chat: Vec<ChatEntry>,
+    pub draft: TextEdit,
+    // The words a person is looking a document up by, and where the palette stands.
+    pub search: TextEdit,
+    pub searching: bool,
+    pub search_at: usize,
+    // The chat stands on the right until a person puts it away.
+    pub chat_open: bool,
+    pub people: Vec<Person>,
+    pub profile: Option<Profile>,
+    // The settings screen holds the window while it is up.
+    pub settings: bool,
+    pub agent: Agent,
+    pub replica: Option<Arc<Replica>>,
+    pub session: Option<JoinHandle<()>>,
+    pub expanded: Vec<FolderId>,
+    pub renaming: Option<Row>,
+    pub rename: TextEdit,
+    pub fresh: Option<Row>,
+    pub confirm: Option<Confirm>,
+    pub notice: Option<Notice>,
+    // Boxes of the form that cannot be sent as they stand, and what each one wants.
+    pub field_error: Vec<(Field, Message)>,
+    // The key's box draws its value as dots until a person asks to see it.
+    pub reveal_key: bool,
+    pub drag: Option<crate::tree::Drag>,
+    // The row a pointer went down on, before it travelled far enough to carry it.
+    pub holding: Option<Row>,
+    pub selected: Option<Row>,
     // How the socket to the room stands, so the pane can word it.
-    pub live: State<Live>,
-    pub pointer: State<Option<(f64, f64)>>,
-    // The second field is the token of that wait.
-    pub dwell: State<Option<(FolderId, u64)>>,
-    pub waits: State<u64>,
+    pub live: Live,
+    // How much room each side panel holds. A drag sets it, and the view reads it.
+    pub sidebar: f32,
+    pub chat_width: f32,
+    // Where a panel drag began, so the pointer's travel counts from one place.
+    pub grip_from: Option<f32>,
+    // A closed folder a carried row rests on, and the moment it opens.
+    pub dwell: Option<crate::drag::Dwell>,
+    // The document the pane took the keyboard for, so a new one takes it once.
+    pub focused_on: Option<DocumentId>,
+    handle: AppHandle<Screen>,
+    waker: Waker,
+    pub load: Latest<Loaded>,
+    pub agent_load: Latest<Option<(Profile, Option<String>)>>,
 }
 
 impl Screen {
-    pub(crate) fn new(start: Start) -> Self {
+    pub fn new(start: Start, handle: AppHandle<Screen>, waker: Waker) -> Self {
         let found = discovery::resolve(start.server.clone(), &start.data_dir);
         let published = found.as_ref().and_then(|server| server.user.clone());
         let user = published.or_else(|| start.user.clone());
@@ -106,185 +150,243 @@ impl Screen {
             status,
             base,
             user,
-            folders: State::create(Vec::new()),
-            documents: State::create(Vec::new()),
-            open: State::create(None),
-            text: State::create(String::new()),
-            edit: State::create(false),
-            chat: State::create(Vec::new()),
-            draft: State::create(String::new()),
-            people: State::create(Vec::new()),
-            profile: State::create(None),
-            settings: State::create(None),
-            opens_in_editor: State::create(false),
-            agent_name: State::create(String::new()),
-            agent_instructions: State::create(String::new()),
-            agent_model: State::create(String::new()),
-            agent_base: State::create(String::new()),
-            agent_key: State::create(String::new()),
-            replica: State::create(None),
-            session: State::create(None),
-            expanded: State::create(Vec::new()),
-            renaming: State::create(None),
-            fresh: State::create(None),
-            renaming_text: State::create(String::new()),
-            confirm: State::create(None),
-            notice: State::create(None),
-            drag: State::create(None),
-            press: State::create(None),
-            shift: State::create(None),
-            hovered: State::create(None),
-            selected: State::create(None),
-            live: State::create(Live::Open),
-            pointer: State::create(None),
-            dwell: State::create(None),
-            waits: State::create(0),
+            folders: Vec::new(),
+            documents: Vec::new(),
+            open: None,
+            tabs: Vec::new(),
+            body: TextEdit::default(),
+            synced: String::new(),
+            chat: Vec::new(),
+            draft: TextEdit::default(),
+            search: TextEdit::default(),
+            searching: false,
+            search_at: 0,
+            chat_open: true,
+            people: Vec::new(),
+            profile: None,
+            settings: false,
+            agent: Agent::default(),
+            replica: None,
+            session: None,
+            expanded: Vec::new(),
+            renaming: None,
+            rename: TextEdit::default(),
+            fresh: None,
+            confirm: None,
+            notice: None,
+            field_error: Vec::new(),
+            reveal_key: false,
+            drag: None,
+            holding: None,
+            selected: None,
+            live: Live::Waiting,
+            sidebar: crate::theme::SIDEBAR,
+            chat_width: crate::theme::CHAT,
+            grip_from: None,
+            dwell: None,
+            focused_on: None,
+            load: Latest::new(waker.clone()),
+            agent_load: Latest::new(waker.clone()),
+            waker,
+            handle,
         }
     }
 
-    // Row handlers unmount the control that fired them, so their request goes to the window scope.
-    pub(crate) fn fail(&self, error: http::Error) {
+    /// The window's own handle, for work that lands later than it started.
+    pub fn handle(&self) -> AppHandle<Screen> {
+        self.handle.clone()
+    }
+
+    /// Words a failure for the surface it happened on, which is the one the person was using.
+    pub fn fail_at(&mut self, at: Where, error: http::Error) {
         let key = match error {
             http::Error::Offline => Message::Failed,
             http::Error::Refused(code) => refusal(&code),
             http::Error::Decode => Message::Failed,
         };
 
-        write(self.notice, Some(text::text(key).into_owned()));
+        self.notice = Some(Notice {
+            at,
+            text: text::text(key).into_owned(),
+        });
     }
 
-    pub async fn refresh(&self) {
+    /// The tree's own failure: a row that could not be made, named, moved or removed.
+    pub fn fail(&mut self, error: http::Error) {
+        self.fail_at(Where::Tree, error);
+    }
+
+    /// Asks for the tree again. A newer ask replaces a slower older one, so a stale answer never
+    /// lands after a newer one.
+    pub fn refresh(&mut self) {
         let Some(base) = self.base.clone() else {
             return;
         };
 
-        let request = {
-            let base = base.clone();
+        self.load.request(base, |base| {
+            let (folders, documents, people) = sync::runtime().block_on(async {
+                tokio::join!(
+                    http::folders::list(&base),
+                    http::documents::list(&base),
+                    http::users::list(&base),
+                )
+            });
+            let (folders, documents, failed) = match (folders, documents) {
+                (Ok(folders), Ok(documents)) => (folders, documents, None),
+                (Err(error), _) => (Vec::new(), Vec::new(), Some(error)),
+                (_, Err(error)) => (Vec::new(), Vec::new(), Some(error)),
+            };
 
-            async move { tokio::join!(http::folders::list(&base), http::documents::list(&base)) }
-        };
-
-        let answer = sync::ask(request).await;
-        match answer {
-            (Ok(folders), Ok(documents)) => {
-                write(self.folders, folders);
-                write(self.documents, documents);
-                write(self.notice, None);
+            Loaded {
+                folders,
+                documents,
+                people: people.unwrap_or_default(),
+                failed,
             }
-            (Err(error), _) | (_, Err(error)) => self.fail(error),
-        }
+        });
     }
 
-    pub async fn load(&self) {
-        self.refresh().await;
-        self.load_people().await;
-        self.reopen();
+    /// Applies the newest tree answer, if one arrived. Returns whether the window changed.
+    pub fn received(&mut self) -> bool {
+        let mut changed = false;
+
+        if let Some(loaded) = self.load.take() {
+            match loaded.failed {
+                Some(error) => self.fail(error),
+                None => {
+                    self.folders = loaded.folders;
+                    self.documents = loaded.documents;
+                    self.people = loaded.people;
+                    self.notice = None;
+                    // A document the server no longer holds takes its tab with it, whether it
+                    // went by a delete here, a folder above it, or another device.
+                    self.forget_gone();
+                    self.reopen();
+                }
+            }
+
+            changed = true;
+        }
+
+        if let Some(profile) = self.agent_load.take() {
+            self.fill_profile(profile);
+            changed = true;
+        }
+
+        changed
+    }
+
+    /// The first boot fills the tree and the agent's form, so the window opens with both.
+    pub fn first_run(&mut self) {
+        self.refresh();
+        self.load_agent();
+    }
+
+    /// A field the person edits clears the words about it, so the line never outlives the fix.
+    pub fn clear_field_error(&mut self, which: Field) {
+        self.field_error.retain(|(at, _)| *at != which);
+    }
+
+    /// The words a box is owed, if it is one the form could not send.
+    pub fn error(&self, which: Field) -> Option<Message> {
+        self.field_error
+            .iter()
+            .find(|(at, _)| *at == which)
+            .map(|(_, message)| message.clone())
     }
 
     // The switcher names the view it switches to, so the pane answers with that view.
-    pub fn show_edit(&self, edit: bool) {
-        write(self.edit, edit);
-    }
-
     // A chat line names its writer, and the name comes from the server's list of people.
     pub fn person_name(&self, author: &UserId) -> Option<String> {
         self.people
-            .read()
             .iter()
             .find(|person| &person.id == author)
             .map(|person| person.display_name.clone())
     }
 
-    async fn load_people(&self) {
+    pub fn open_settings(&mut self) {
+        self.settings = true;
+
+        if self.profile.is_none() {
+            self.load_agent();
+        }
+    }
+
+    pub fn close_settings(&mut self) {
+        self.settings = false;
+    }
+
+    fn load_agent(&mut self) {
         let Some(base) = self.base.clone() else {
             return;
         };
 
-        if let Ok(people) = sync::ask(async move { http::users::list(&base).await }).await {
-            write(self.people, people);
-        }
+        self.agent_load.request(base, |base| {
+            sync::runtime().block_on(async {
+                let profile = http::agent::get(&base).await.ok();
+                let key = http::agent::device_key(&base).await.ok();
+
+                profile.map(|profile| (profile, key))
+            })
+        });
     }
 
-    pub fn open_settings(&self) {
-        write(self.settings, Some(Section::Agents));
-
-        let screen = self.clone();
-
-        spawn_in_window(async move { screen.fill_profile().await });
-    }
-
-    pub fn close_settings(&self) {
-        write(self.settings, None);
-    }
-
-    pub fn show_section(&self, section: Section) {
-        write(self.settings, Some(section));
-
-        if section != Section::Agents || self.profile.read().is_some() {
+    fn fill_profile(&mut self, loaded: Option<(Profile, Option<String>)>) {
+        let Some((profile, key)) = loaded else {
             return;
-        }
+        };
 
-        let screen = self.clone();
+        self.agent.name = TextEdit::new(&profile.display_name);
+        self.agent.instructions = TextEdit::new(profile.instructions.as_deref().unwrap_or(""));
+        self.agent.model = TextEdit::new(&profile.model);
+        self.agent.base = TextEdit::new(profile.base_url.as_deref().unwrap_or(""));
+        // A key the device holds opens under dots; an empty box opens plain, so it can be typed in.
+        let held = key.as_deref().is_some_and(|key| !key.is_empty());
 
-        spawn_in_window(async move { screen.fill_profile().await });
+        self.agent.key = TextEdit::new(key.as_deref().unwrap_or_default());
+        self.reveal_key = !held;
+        self.agent.key.set_revealed(!held);
+        self.profile = Some(profile);
     }
 
-    // The appearance choice decides the view the window opens on, and it applies here and now.
-    pub fn set_opens_in_editor(&self, edit: bool) {
-        write(self.opens_in_editor, edit);
-        write(self.edit, edit);
-        self.remember_view();
-    }
-
-    async fn fill_profile(&self) {
+    pub fn save_agent(&mut self) {
         let Some(base) = self.base.clone() else {
             return;
         };
 
-        let found = sync::ask(async move { http::agent::get(&base).await }).await;
+        self.field_error.clear();
 
-        match found {
-            Ok(profile) => {
-                write(self.agent_name, profile.display_name.clone());
-                write(
-                    self.agent_instructions,
-                    profile.instructions.clone().unwrap_or_default(),
-                );
-                write(self.agent_model, profile.model.clone());
-                write(
-                    self.agent_base,
-                    profile.base_url.clone().unwrap_or_default(),
-                );
-                // The key never leaves the server, so its box opens blank.
-                write(self.agent_key, String::new());
-                write(self.profile, Some(profile));
+        let name = self.agent.name.text.trim().to_string();
+        let instructions = self.agent.instructions.text.trim().to_string();
+        let model = self.agent.model.text.trim().to_string();
+        let address = self.agent.base.text.trim().to_string();
+        let key = self.agent.key.text.trim().to_string();
+
+        // Every box is required: a run needs all five, so the form says which are missing and
+        // which one is wrong, and nothing is sent until they stand.
+        for (field, text) in [
+            (Field::Name, &name),
+            (Field::Model, &model),
+            (Field::Base, &address),
+            (Field::Key, &key),
+        ] {
+            if text.is_empty() {
+                self.field_error.push((field, Message::Required));
             }
-            Err(error) => self.fail(error),
         }
-    }
 
-    pub fn save_agent(&self) {
-        let Some(base) = self.base.clone() else {
+        if !address.is_empty() && !is_address(&address) {
+            self.field_error.push((Field::Base, Message::NotUrl));
+        }
+
+        if !self.field_error.is_empty() {
             return;
-        };
-        let screen = self.clone();
-        let typed = self.agent_name.read().trim().to_string();
-        // An empty name box leaves the name the server holds, so the form never sends a blank.
-        let display_name = match typed.is_empty() {
-            true => self
-                .profile
-                .read()
-                .as_ref()
-                .map(|profile| profile.display_name.clone())
-                .unwrap_or_default(),
-            false => typed,
-        };
-        let instructions = self.agent_instructions.read().trim().to_string();
-        let model = self.agent_model.read().trim().to_string();
-        let address = self.agent_base.read().trim().to_string();
-        let key = self.agent_key.read().trim().to_string();
+        }
 
-        spawn_in_window(async move {
+        let screen = self.handle();
+        let display_name = name.clone();
+
+        sync::runtime().spawn(async move {
             let saved = sync::ask(async move {
                 http::agent::save(
                     &base,
@@ -298,67 +400,68 @@ impl Screen {
             })
             .await;
 
-            match saved {
-                Ok(profile) => write(screen.profile, Some(profile)),
-                Err(error) => screen.fail(error),
-            }
+            screen.update_if(|s, _| {
+                match saved {
+                    Ok(profile) => {
+                        let key = Some(s.agent.key.text.clone());
+
+                        s.fill_profile(Some((profile, key)));
+                    }
+                    Err(error) => s.fail_at(Where::Form, error),
+                }
+
+                true
+            });
         });
     }
 
     /// Sends the draft and leaves the rest to the run, which answers in the chat.
-    pub fn send(&self) {
-        let draft = self.draft.read().trim().to_string();
+    pub fn send(&mut self) {
+        let draft = self.draft.text.trim().to_string();
         let Some(base) = self.base.clone() else {
             return;
         };
-        let Some(document) = self.open.read().clone() else {
+        let Some(document) = self.open.clone() else {
             return;
         };
 
-        if draft.is_empty() {
+        if draft.is_empty() || !self.agent_ready() {
             return;
         }
 
-        let screen = self.clone();
+        self.draft = TextEdit::default();
+        let screen = self.handle();
 
-        spawn_in_window(async move {
+        sync::runtime().spawn(async move {
             let asked =
                 sync::ask(async move { http::documents::ask(&base, &document, &draft).await })
                     .await;
 
-            match asked {
-                Ok(()) => write(screen.draft, String::new()),
-                Err(error) => screen.fail(error),
+            if let Err(error) = asked {
+                screen.update_if(|s, _| {
+                    s.fail_at(Where::Chat, error);
+
+                    true
+                });
             }
         });
     }
 
     // Only the last document opens by itself, and only while it still exists.
-    pub(crate) fn reopen(&self) {
-        if self.open.read().is_some() {
+    pub fn reopen(&mut self) {
+        if self.open.is_some() {
             return;
         }
 
         let saved = state::load(&self.start.data_dir);
-
-        write(self.opens_in_editor, saved.opens_in_editor);
-
-        let documents = self.documents.read();
         let last = saved
             .document
             .clone()
-            .filter(|id| documents.iter().any(|document| &document.id == id))
-            .or_else(|| documents.first().map(|document| document.id.clone()));
-
-        drop(documents);
+            .filter(|id| self.documents.iter().any(|document| &document.id == id))
+            .or_else(|| self.documents.first().map(|document| document.id.clone()));
 
         if let Some(document) = last {
             self.open_document(document);
-        }
-
-        // The window opens on the view the person chose, and the switcher takes it from there.
-        if saved.opens_in_editor {
-            write(self.edit, true);
         }
 
         self.restore(&saved);
@@ -367,40 +470,81 @@ impl Screen {
     }
 
     // A row or a folder the server no longer holds is dropped, so a stale file never hides the tree.
-    fn restore(&self, saved: &state::View) {
-        let folders = self.folders.read();
-        let kept = saved
+    fn restore(&mut self, saved: &state::View) {
+        self.expanded = saved
             .expanded
             .iter()
-            .filter(|id| folders.iter().any(|folder| &folder.id == *id))
+            .filter(|id| self.folders.iter().any(|folder| &folder.id == *id))
             .cloned()
             .collect();
 
-        drop(folders);
-        write(self.expanded, kept);
-
-        let Some(row) = saved.selected.clone().filter(|row| self.has_row(row)) else {
-            return;
-        };
-
-        write(self.selected, Some(row));
+        match saved.selected.clone().filter(|row| self.has_row(row)) {
+            Some(row) => self.selected = Some(row),
+            None => self.selected = None,
+        }
     }
 
     fn has_row(&self, row: &Row) -> bool {
         match row {
-            Row::Folder(id) => self.folders.read().iter().any(|folder| &folder.id == id),
-            Row::Document(id) => self
-                .documents
-                .read()
-                .iter()
-                .any(|document| &document.id == id),
+            Row::Folder(id) => self.folders.iter().any(|folder| &folder.id == id),
+            Row::Document(id) => self.documents.iter().any(|document| &document.id == id),
         }
     }
 
-    pub fn open_document(&self, document: DocumentId) {
-        write(self.selected, Some(Row::Document(document.clone())));
-        write(self.open, Some(document));
+    pub fn open_document(&mut self, document: DocumentId) {
+        self.selected = Some(Row::Document(document.clone()));
+
+        if !self.tabs.contains(&document) {
+            self.tabs.push(document.clone());
+        }
+
+        self.open = Some(document);
         self.remember_view();
+        self.connect();
+    }
+
+    /// Drops a tab whose document is gone, and the pane with it when it showed that document.
+    fn forget_gone(&mut self) {
+        let held = &self.documents;
+        let before = self.tabs.len();
+
+        self.tabs.retain(|id| held.iter().any(|one| &one.id == id));
+
+        let open_gone = self.open.as_ref().is_some_and(|id| !self.tabs.contains(id));
+
+        if open_gone {
+            self.open = self.tabs.last().cloned();
+            self.connect();
+        }
+
+        if self.tabs.len() != before {
+            self.remember_view();
+        }
+    }
+
+    /// Takes a document out of the top bar. The pane shows the tab beside it, or nothing.
+    pub fn close_tab(&mut self, document: &DocumentId) {
+        let Some(at) = self.tabs.iter().position(|one| one == document) else {
+            return;
+        };
+
+        self.tabs.remove(at);
+
+        if self.open.as_ref() != Some(document) {
+            return;
+        }
+
+        self.open = self.tabs.get(at.saturating_sub(1)).cloned();
+        self.remember_view();
+        self.connect();
+    }
+
+    /// True when a run has what it needs to answer: a model, an address and a key, exactly the
+    /// three the server asks for before it spends anything.
+    pub fn agent_ready(&self) -> bool {
+        self.profile.as_ref().is_some_and(|profile| {
+            profile.has_key && !profile.model.trim().is_empty() && profile.base_url.is_some()
+        })
     }
 
     /// A document holds a room once a person has named it, and the placeholder name is no name.
@@ -409,17 +553,16 @@ impl Screen {
             .is_some_and(|name| name != UNTITLED)
     }
 
-    pub fn select(&self, row: &Row) {
-        write(self.selected, Some(row.clone()));
+    pub fn select(&mut self, row: &Row) {
+        self.selected = Some(row.clone());
         self.remember_view();
     }
 
     pub fn remember_view(&self) {
         let view = state::View {
-            document: self.open.read().clone(),
-            expanded: self.expanded.read().clone(),
-            selected: self.selected.read().clone(),
-            opens_in_editor: *self.opens_in_editor.read(),
+            document: self.open.clone(),
+            expanded: self.expanded.clone(),
+            selected: self.selected.clone(),
         };
 
         state::save(&self.start.data_dir, &view);
@@ -427,89 +570,102 @@ impl Screen {
 
     /// Where a new row goes: under the selected folder, beside the selected document.
     pub fn create_parent(&self) -> Option<FolderId> {
-        match self.selected.read().as_ref() {
+        match self.selected.as_ref() {
             Some(Row::Folder(id)) => Some(id.clone()),
             Some(Row::Document(id)) => self.parent_of(&Row::Document(id.clone())),
             None => None,
         }
     }
 
-    pub fn new_folder(&self, parent: Option<FolderId>) {
+    pub fn new_folder(&mut self, parent: Option<FolderId>) {
         let Some(base) = self.base.clone() else {
             return;
         };
-        let screen = self.clone();
+        let screen = self.handle();
         let into = parent.clone();
 
-        spawn_in_window(async move {
+        sync::runtime().spawn(async move {
             let created =
                 sync::ask(
                     async move { http::folders::create(&base, NEW_FOLDER, into.as_ref()).await },
                 )
                 .await;
 
-            match created {
-                Ok(folder) => {
-                    if let Some(parent) = &parent {
-                        screen.expand(parent);
-                    }
+            screen.update_if(move |s, _| {
+                match created {
+                    Ok(folder) => {
+                        if let Some(parent) = &parent {
+                            s.expand(parent);
+                        }
 
-                    write(screen.fresh, Some(Row::Folder(folder.id.clone())));
-                    screen.start_rename(&Row::Folder(folder.id));
-                    screen.refresh().await;
+                        s.fresh = Some(Row::Folder(folder.id.clone()));
+                        s.start_rename(&Row::Folder(folder.id));
+                        s.refresh();
+                    }
+                    Err(error) => s.fail(error),
                 }
-                Err(error) => screen.fail(error),
-            }
+
+                true
+            });
         });
     }
 
-    pub fn new_document(&self, folder: Option<FolderId>) {
+    pub fn new_document(&mut self, folder: Option<FolderId>) {
         let Some(base) = self.base.clone() else {
             return;
         };
-        let screen = self.clone();
+        let screen = self.handle();
         let into = folder.clone();
 
-        spawn_in_window(async move {
+        sync::runtime().spawn(async move {
             let created =
                 sync::ask(
                     async move { http::documents::create(&base, UNTITLED, into.as_ref()).await },
                 )
                 .await;
 
-            match created {
-                Ok(document) => {
-                    if let Some(folder) = &folder {
-                        screen.expand(folder);
-                    }
+            screen.update_if(move |s, _| {
+                match created {
+                    Ok(document) => {
+                        if let Some(folder) = &folder {
+                            s.expand(folder);
+                        }
 
-                    screen.open_document(document.id.clone());
-                    write(screen.fresh, Some(Row::Document(document.id.clone())));
-                    screen.start_rename(&Row::Document(document.id));
-                    screen.refresh().await;
+                        s.open_document(document.id.clone());
+                        s.fresh = Some(Row::Document(document.id.clone()));
+                        s.start_rename(&Row::Document(document.id));
+                        s.refresh();
+                    }
+                    Err(error) => s.fail(error),
                 }
-                Err(error) => screen.fail(error),
-            }
+
+                true
+            });
         });
     }
 
-    // The field opens empty with the current name as its hint, so typing replaces it.
-    pub fn start_rename(&self, row: &Row) {
-        if self.renaming.read().as_ref() == Some(row) {
+    // The field opens on the name, all of it taken, so the first keystroke replaces it.
+    pub fn start_rename(&mut self, row: &Row) {
+        if self.renaming.as_ref() == Some(row) {
             return;
         }
 
-        write(self.renaming_text, String::new());
-        write(self.renaming, Some(row.clone()));
+        let name = self.name_of(row).unwrap_or_default();
+
+        self.rename = TextEdit::new(&name);
+        self.rename.anchor = 0;
+        self.rename.focus = name.len();
+        self.rename.focused = true;
+        self.renaming = Some(row.clone());
     }
 
-    pub fn cancel_rename(&self) {
-        let Some(row) = take(self.renaming) else {
+    pub fn cancel_rename(&mut self) {
+        let Some(row) = self.renaming.take() else {
             return;
         };
 
-        write(self.renaming_text, String::new());
-        let Some(fresh) = take(self.fresh).filter(|fresh| *fresh == row) else {
+        self.rename = TextEdit::default();
+        let Some(fresh) = self.fresh.take().filter(|fresh| *fresh == row) else {
             return;
         };
 
@@ -517,8 +673,8 @@ impl Screen {
         match fresh {
             Row::Folder(id) => self.delete_folder(id),
             Row::Document(id) => {
-                if self.open.read().as_ref() == Some(&id) {
-                    write(self.open, None);
+                if self.open.as_ref() == Some(&id) {
+                    self.open = None;
                 }
 
                 self.delete_document(id);
@@ -526,11 +682,13 @@ impl Screen {
         }
     }
 
-    pub fn commit_rename(&self) {
-        let Some(row) = take(self.renaming) else {
+    pub fn commit_rename(&mut self) {
+        let Some(row) = self.renaming.take() else {
             return;
         };
-        let name = self.renaming_text.read().trim().to_string();
+        let name = self.rename.text.trim().to_string();
+
+        self.rename = TextEdit::default();
 
         if name.is_empty() {
             return;
@@ -539,11 +697,11 @@ impl Screen {
         let Some(base) = self.base.clone() else {
             return;
         };
-        let fresh = take(self.fresh).filter(|fresh| *fresh == row);
-        let screen = self.clone();
+        let fresh = self.fresh.take().filter(|fresh| *fresh == row);
+        let screen = self.handle();
         let typed = name.clone();
 
-        spawn_in_window(async move {
+        sync::runtime().spawn(async move {
             let result = sync::ask(async move {
                 match &row {
                     Row::Folder(id) => http::folders::rename(&base, id, &typed).await.map(|_| ()),
@@ -554,22 +712,26 @@ impl Screen {
             })
             .await;
 
-            match result {
-                Ok(()) => {
-                    if matches!(fresh, Some(Row::Document(_))) {
-                        screen.head(&name);
-                    }
+            screen.update_if(move |s, _| {
+                match result {
+                    Ok(()) => {
+                        if matches!(fresh, Some(Row::Document(_))) {
+                            s.head(&name);
+                        }
 
-                    screen.refresh().await
+                        s.refresh();
+                    }
+                    Err(error) => s.fail(error),
                 }
-                Err(error) => screen.fail(error),
-            }
+
+                true
+            });
         });
     }
 
     // A document made in this window opens with its own name as a heading.
-    pub(crate) fn head(&self, name: &str) {
-        let Some(replica) = self.replica.read().clone() else {
+    pub fn head(&mut self, name: &str) {
+        let Some(replica) = self.replica.clone() else {
             return;
         };
 
@@ -580,38 +742,38 @@ impl Screen {
         let heading = format!("# {name}\n\n");
 
         replica.set_text(&heading);
-        write(self.text, heading);
+        self.body = TextEdit::new(&heading);
+        self.synced = heading;
     }
 
-    pub fn ask_delete(&self, row: Row, title: String, detail: Option<String>) {
-        write(self.confirm, Some(Confirm { row, title, detail }));
+    pub fn ask_delete(&mut self, row: Row, title: String, detail: Option<String>) {
+        self.confirm = Some(Confirm { row, title, detail });
     }
 
-    pub fn cancel_delete(&self) {
-        write(self.confirm, None);
+    pub fn cancel_delete(&mut self) {
+        self.confirm = None;
     }
 
-    pub fn delete_confirmed(&self) {
-        let Some(confirm) = take(self.confirm) else {
+    pub fn delete_confirmed(&mut self) {
+        let Some(confirm) = self.confirm.take() else {
             return;
         };
 
         match &confirm.row {
             Row::Folder(id) => {
-                let open = self.open.read().clone();
-                let gone = open.is_some_and(|document| {
+                let gone = self.open.clone().is_some_and(|document| {
                     self.documents_in(id).contains(&Row::Document(document))
                 });
 
                 if gone {
-                    write(self.open, None);
+                    self.open = None;
                 }
 
                 self.delete_folder(id.clone());
             }
             Row::Document(id) => {
-                if self.open.read().as_ref() == Some(id) {
-                    write(self.open, None);
+                if self.open.as_ref() == Some(id) {
+                    self.open = None;
                 }
 
                 self.delete_document(id.clone());
@@ -619,48 +781,66 @@ impl Screen {
         }
     }
 
-    pub(crate) fn delete_folder(&self, id: FolderId) {
+    pub fn delete_folder(&mut self, id: FolderId) {
         let Some(base) = self.base.clone() else {
             return;
         };
-        let screen = self.clone();
+        let screen = self.handle();
 
-        spawn_in_window(async move {
+        sync::runtime().spawn(async move {
             let removed = sync::ask(async move { http::folders::delete(&base, &id).await }).await;
 
-            match removed {
-                Ok(()) => screen.refresh().await,
-                Err(error) => screen.fail(error),
-            }
+            screen.update_if(|s, _| {
+                match removed {
+                    Ok(()) => s.refresh(),
+                    Err(error) => s.fail(error),
+                }
+
+                true
+            });
         });
     }
 
-    pub(crate) fn delete_document(&self, id: DocumentId) {
+    pub fn delete_document(&mut self, id: DocumentId) {
         let Some(base) = self.base.clone() else {
             return;
         };
-        let screen = self.clone();
 
-        spawn_in_window(async move {
+        self.tabs.retain(|one| one != &id);
+
+        if self.open.as_ref() == Some(&id) {
+            self.open = self.tabs.last().cloned();
+            self.connect();
+        }
+
+        let screen = self.handle();
+
+        sync::runtime().spawn(async move {
             let removed = sync::ask(async move { http::documents::delete(&base, &id).await }).await;
 
-            match removed {
-                Ok(()) => screen.refresh().await,
-                Err(error) => screen.fail(error),
-            }
+            screen.update_if(|s, _| {
+                match removed {
+                    Ok(()) => s.refresh(),
+                    Err(error) => s.fail(error),
+                }
+
+                true
+            });
         });
     }
 
     // Ports change when the server restarts, so the sync task owns the retry loop.
-    pub async fn connect(&self, document: Option<DocumentId>) {
-        if let Some(previous) = take(self.session) {
+    pub fn connect(&mut self) {
+        if let Some(previous) = self.session.take() {
             previous.abort();
         }
 
-        let Some(document) = document else {
-            write(self.replica, None);
-            write(self.text, String::new());
-            write(self.chat, Vec::new());
+        let Some(document) = self.open.clone() else {
+            self.replica = None;
+            self.body = TextEdit::default();
+            self.synced = String::new();
+            self.chat.clear();
+            self.live = Live::Waiting;
 
             return;
         };
@@ -673,51 +853,85 @@ impl Screen {
             &self.start.data_dir,
             document,
             &user,
+            self.waker.clone(),
         );
         let replica = session.replica();
-        let mut changes = replica.changed();
-        let mut watched = replica.watched();
 
-        write(self.replica, Some(Arc::clone(&replica)));
-        write(self.text, replica.text());
-        write(self.chat, replica.chat());
-        write(self.live, replica.live());
-        write(
-            self.session,
-            Some(sync::runtime().spawn(async move {
-                let _ = session.run().await;
-            })),
-        );
-
-        loop {
-            tokio::select! {
-                changed = changes.changed() => {
-                    if changed.is_err() {
-                        return;
-                    }
-
-                    write(self.text, replica.text());
-                    write(self.chat, replica.chat());
-                }
-                moved = watched.changed() => {
-                    if moved.is_err() {
-                        return;
-                    }
-
-                    write(self.live, *watched.borrow());
-                }
-            }
-        }
+        self.synced = replica.text();
+        self.body = TextEdit::new(&self.synced);
+        self.chat = replica.chat();
+        self.live = replica.live();
+        self.replica = Some(Arc::clone(&replica));
+        self.session = Some(sync::runtime().spawn(async move {
+            let _ = session.run().await;
+        }));
     }
+
+    /// Takes what the room holds now, and says how the socket stands. The room writes into its
+    /// replica from another thread, so the window reads it here, once a frame.
+    pub fn take_room(&mut self, replica: &Replica) -> bool {
+        let live = replica.live();
+        let changed = live != self.live;
+
+        self.live = live;
+
+        changed | self.caught_up(replica)
+    }
+
+    /// Takes what the room holds now, leaving the caret where the person had it.
+    fn caught_up(&mut self, replica: &Replica) -> bool {
+        let next = replica.text();
+        let mut changed = false;
+
+        if next != self.synced {
+            let held = self.body.focus;
+            self.body.replace_text(&next);
+            self.body.set_caret(held.min(next.len()));
+            self.synced = next;
+            changed = true;
+        }
+
+        let chat = replica.chat();
+
+        if chat != self.chat {
+            self.chat = chat;
+            changed = true;
+        }
+
+        changed
+    }
+
+    /// Tells the room what the pane holds, as one small change.
+    pub fn pushed(&mut self) -> bool {
+        let Some(replica) = self.replica.clone() else {
+            return false;
+        };
+
+        if self.body.text == self.synced {
+            return false;
+        }
+
+        replica.set_text(&self.body.text);
+        self.synced = self.body.text.clone();
+
+        true
+    }
+}
+
+// An address the run could call: one of the two schemes the server accepts.
+fn is_address(value: &str) -> bool {
+    value.starts_with("http://") || value.starts_with("https://")
 }
 
 // The server names a refusal, and the words for it live in `crate::text`.
 fn refusal(code: &str) -> Message {
     match code {
         "folder_cycle" => Message::FolderCycle,
+        "field_not_url" => Message::NotUrl,
         "agent_busy" => Message::AgentBusy,
         "agent_not_set_up" => Message::AgentNotSetUp,
-        "no_such_folder" | "no_such_document" => Message::Missing,
+        "no_such_document" => Message::NoDocument,
+        "no_such_folder" => Message::NoFolder,
         _ => Message::Failed,
     }
 }

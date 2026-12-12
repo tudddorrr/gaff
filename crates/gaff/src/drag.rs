@@ -1,32 +1,35 @@
 use std::time::Duration;
 
-use freya::prelude::*;
-
 use crate::screen::Screen;
-use crate::theme::{self, radius, space, stroke, use_palette};
-use crate::tree::{Child, Drag, Drop, Line, Press, Release, Row};
-use crate::ui::{take, write};
+use crate::theme;
+use crate::tree::{Child, Drag, Drop, Line, Row};
 
-const DRAG_STEP: f64 = 4.;
 // The share of a row at each end that means "before" or "after" rather than "inside".
 const EDGE: f64 = 0.25;
 // How long a carried row rests on a closed folder before it opens.
-const DWELL: Duration = Duration::from_millis(550);
-// How far the carried label sits from the pointer, so it never covers the cursor.
-const GHOST_OFFSET: f32 = space::SM;
+pub const DWELL: Duration = Duration::from_millis(550);
+
+/// A closed folder a carried row rests on. The wake that opens it carries the moment it opens,
+/// so a pointer that moves on before then opens nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dwell {
+    pub folder: crate::ids::FolderId,
+    // None until the first poll after the pointer comes to rest.
+    pub opens: Option<f64>,
+}
 
 impl Screen {
-    pub fn band(&self, row: &Row, folder: bool, y: f64) -> Drop {
+    pub fn band(&self, row: &Row, inside: f64) -> Drop {
         let tall = theme::ROW_HEIGHT as f64;
         let edge = tall * EDGE;
 
-        if folder && let Row::Folder(id) = row {
-            if self.pressing_folder() {
-                if y < edge {
+        if let Row::Folder(id) = row {
+            if self.carrying_folder() {
+                if inside < edge {
                     return Drop::Before(row.clone());
                 }
 
-                if y > tall - edge {
+                if inside > tall - edge {
                     return Drop::After(row.clone());
                 }
 
@@ -34,7 +37,7 @@ impl Screen {
             }
 
             // The foot of a folder row is the first place inside it, so a last child can reach the top.
-            if y > tall - edge
+            if inside > tall - edge
                 && self.is_expanded(id)
                 && let Some(first) = self.children(Some(id)).first()
             {
@@ -44,15 +47,15 @@ impl Screen {
             return Drop::Inside(id.clone());
         }
 
-        if y < edge {
+        if inside < edge {
             return Drop::Before(row.clone());
         }
 
-        if y > tall - edge {
+        if inside > tall - edge {
             return Drop::After(row.clone());
         }
 
-        if y < tall / 2. {
+        if inside < tall / 2. {
             Drop::Before(row.clone())
         } else {
             Drop::After(row.clone())
@@ -79,8 +82,8 @@ impl Screen {
     }
 
     /// Where the head of the tree starts for the row in hand: under the folders, or at the very top.
-    pub(crate) fn head_under(&self) -> Option<Row> {
-        if matches!(self.drag.read().as_ref(), Some(drag) if matches!(drag.row, Row::Folder(_))) {
+    pub fn head_under(&self) -> Option<Row> {
+        if self.carrying_folder() {
             return None;
         }
 
@@ -93,171 +96,101 @@ impl Screen {
 
     /// The row taken hold of, if any.
     pub fn carried(&self) -> Option<Row> {
-        self.press.read().as_ref().map(|press| press.row.clone())
-    }
-
-    /// True as soon as a folder is taken hold of, before the carry itself has begun.
-    pub fn pressing_folder(&self) -> bool {
-        matches!(self.press.read().as_ref(), Some(press) if matches!(press.row, Row::Folder(_)))
+        self.drag
+            .as_ref()
+            .map(|drag| drag.row.clone())
+            .or_else(|| self.holding.clone())
     }
 
     pub fn carrying_folder(&self) -> bool {
-        matches!(self.drag.read().as_ref(), Some(drag) if matches!(drag.row, Row::Folder(_)))
+        matches!(self.drag.as_ref(), Some(drag) if matches!(drag.row, Row::Folder(_)))
     }
 
-    pub fn hover(&self, row: &Row) {
-        write(self.hovered, Some(row.clone()));
+    /// A press takes hold of a row. Nothing carries yet: the carry begins with the pointer's first
+    /// travel, so a press that never moves is a click.
+    pub fn press(&mut self, row: &Row) {
+        self.holding = Some(row.clone());
+        self.drag = None;
+        self.dwell = None;
     }
 
-    pub fn unhover(&self, row: &Row) {
-        if self.hovered.read().as_ref() == Some(row) {
-            write(self.hovered, None);
-        }
-    }
-
-    /// The label that follows the pointer while a row is carried.
-    pub fn ghost(&self) -> Option<Element> {
-        let drag = self.drag.read().clone()?;
-        let (x, y) = (*self.pointer.read())?;
-        let name = self.name_of(&drag.row)?;
-        let palette = use_palette();
-
-        Some(
-            rect()
-                .layer(Layer::Overlay)
-                .position(
-                    Position::new_global()
-                        .top(y as f32 + GHOST_OFFSET)
-                        .left(x as f32 + GHOST_OFFSET),
-                )
-                .corner_radius(radius::SM)
-                .border(Border::new().width(stroke::HAIRLINE).fill(palette.hairline))
-                .background(palette.raised.with_a(235))
-                .padding((space::XS, space::SM, space::XS, space::SM))
-                .child(label().caption().theme_color().text(name))
-                .into_element(),
-        )
-    }
-
-    pub fn press(&self, row: &Row, at: (f64, f64)) {
-        // A fresh press stops any slide, so the rows sit where they are aimed at.
-        write(self.shift, None);
-        write(self.pointer, Some(at));
-        write(
-            self.press,
-            Some(Press {
-                row: row.clone(),
-                at,
-            }),
-        );
-        write(self.drag, None);
-    }
-
-    /// A row under the pointer says where the carried row would land. Only a travelled press carries.
-    /// Keeps the pointer in sight, and starts a carry as soon as the press has travelled.
-    pub fn track(&self, at: (f64, f64)) {
-        write(self.pointer, Some(at));
-
-        let Some(press) = self.press.read().clone() else {
-            return;
-        };
-
-        if self.drag.read().is_some() || self.too_soon(at) {
+    /// The pointer travelled with a row held, so the row is carried now.
+    pub fn carry_now(&mut self) {
+        if self.drag.is_some() {
             return;
         }
 
-        write(
-            self.drag,
-            Some(Drag {
-                row: press.row,
-                drop: None,
-            }),
-        );
-    }
-
-    /// A row under the pointer says where the carried row would land.
-    pub fn carry(&self, row: &Row, drop: Drop, at: (f64, f64)) {
-        self.track(at);
-
-        let Some(drag) = self.drag.read().clone() else {
+        let Some(row) = self.holding.clone() else {
             return;
         };
+
+        self.drag = Some(Drag { row, drop: None });
+    }
+
+    /// A row under the pointer says where the carried row would land. With nothing carried the
+    /// pointer says nothing, so a row at rest costs one early return.
+    pub fn aim(&mut self, row: &Row, inside: f64) {
+        self.carry_now();
+
+        let Some(drag) = self.drag.clone() else {
+            return;
+        };
+        let drop = self.band(row, inside);
         let landed = self.settle(&drag.row, drop);
 
-        self.waited(landed.as_ref());
-        write(
-            self.drag,
-            Some(Drag {
-                row: drag.row,
-                drop: landed,
-            }),
-        );
-
-        let _ = row;
+        self.rested(landed.as_ref());
+        self.drag = Some(Drag {
+            row: drag.row,
+            drop: landed,
+        });
     }
 
     /// A target that is not a row: the head of the level, or the foot of the whole tree.
-    pub fn carry_past(&self, drop: Drop, at: (f64, f64)) {
-        self.track(at);
+    pub fn aim_past(&mut self, drop: Drop) {
+        self.carry_now();
 
-        let Some(drag) = self.drag.read().clone() else {
+        let Some(drag) = self.drag.clone() else {
             return;
         };
         let landed = self.settle(&drag.row, drop);
 
-        write(
-            self.drag,
-            Some(Drag {
-                row: drag.row,
-                drop: landed,
-            }),
-        );
+        self.rested(landed.as_ref());
+        self.drag = Some(Drag {
+            row: drag.row,
+            drop: landed,
+        });
     }
 
-    /// A closed folder under a carried row opens on its own after a moment.
-    pub(crate) fn waited(&self, drop: Option<&Drop>) {
+    // A closed folder under a carried row opens after a moment, and only while it is still aimed at.
+    fn rested(&mut self, drop: Option<&Drop>) {
         let Some(Drop::Inside(folder)) = drop else {
-            write(self.dwell, None);
+            self.dwell = None;
 
             return;
         };
 
-        if self.is_expanded(folder)
-            || matches!(self.dwell.read().as_ref(), Some((one, _)) if one == folder)
+        if self.is_expanded(folder) {
+            self.dwell = None;
+
+            return;
+        }
+
+        if self
+            .dwell
+            .as_ref()
+            .is_some_and(|held| &held.folder == folder)
         {
             return;
         }
 
-        let token = *self.waits.read() + 1;
-        write(self.waits, token);
-        write(self.dwell, Some((folder.clone(), token)));
-
-        let screen = self.clone();
-        let folder = folder.clone();
-
-        spawn_in_window(async move {
-            timer(DWELL).await;
-
-            let still = matches!(
-                screen.dwell.read().as_ref(),
-                Some((one, at)) if one == &folder && *at == token
-            );
-            let aimed = matches!(
-                screen.drag.read().as_ref().and_then(|drag| drag.drop.clone()),
-                Some(Drop::Inside(one)) if one == folder
-            );
-
-            if !still || !aimed || screen.is_expanded(&folder) {
-                return;
-            }
-
-            screen.expand(&folder);
-            write(screen.dwell, None);
+        self.dwell = Some(Dwell {
+            folder: folder.clone(),
+            opens: None,
         });
     }
 
     /// Drops the landing when the carried row cannot take it, so the marks stay honest.
-    pub(crate) fn settle(&self, carried: &Row, drop: Drop) -> Option<Drop> {
+    pub fn settle(&self, carried: &Row, drop: Drop) -> Option<Drop> {
         if matches!(&drop, Drop::Before(one) | Drop::After(one) if one == carried) {
             return None;
         }
@@ -296,39 +229,20 @@ impl Screen {
         Some(drop)
     }
 
-    pub(crate) fn too_soon(&self, at: (f64, f64)) -> bool {
-        let carried = self.drag.read().is_some();
-        let Some(press) = self.press.read().clone() else {
-            return true;
+    /// A release anywhere ends a carry. The pointer letting go says where the row goes.
+    pub fn release(&mut self) {
+        self.dwell = None;
+        self.holding = None;
+
+        let Some(drag) = self.drag.take() else {
+            return;
         };
-        let far = (at.0 - press.at.0).abs() > DRAG_STEP || (at.1 - press.at.1).abs() > DRAG_STEP;
-
-        !carried && !far
-    }
-
-    pub fn release(&self, row: Option<&Row>) -> Release {
-        write(self.dwell, None);
-
-        let press = take(self.press);
-        let Some(drag) = take(self.drag) else {
-            return match (press, row) {
-                (Some(press), Some(row)) if &press.row == row => Release::Click,
-                _ => Release::Elsewhere,
-            };
-        };
-        let dropped = drag.drop.is_some();
 
         self.finish_drag(drag);
-
-        if dropped {
-            Release::Dropped
-        } else {
-            Release::Elsewhere
-        }
     }
 
-    // A pointer that lets go puts the row where the indicator sat, in one request.
-    pub fn finish_drag(&self, drag: Drag) {
+    // The row goes where the indicator sat, in one request.
+    pub fn finish_drag(&mut self, drag: Drag) {
         let Some(drop) = drag.drop else {
             return;
         };

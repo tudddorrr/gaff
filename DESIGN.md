@@ -1,83 +1,63 @@
 ---
 version: alpha
-name: gaff
+name: Gaff
 description: One window on a markdown document. Dark, three panels wide, one hue.
 ---
 
 ## Overview
 
-A dark window split in three: a folder tree at the left, the document at the right, the chat at the right edge. Ink on charcoal, hairline edges, no ornament. The type is the system's, the spacing is a 4 px grid, and the only bright thing on screen is the accent.
+A dark window split in three: a folder tree at the left, the document in the middle, the chat at the right edge. The window keeps its dark ground whatever the system's appearance says, because a person writes here for an hour at a time. Ink on charcoal, hairline edges, no ornament. The type is Rune's, the spacing is a 4 px grid, and the only bright thing on screen is the accent.
 
-The window stays quiet because a person writes here for an hour at a time. Nothing moves that they did not move, and colour carries meaning and never decoration. The accent says where the live thing is: the caret, the link, the agent, the view in force. Red speaks once, on Delete.
+The window stays quiet because a person writes here for an hour at a time. Nothing moves that they did not move, and colour carries meaning and never decoration. The accent says where the live thing is: the caret, the link, the agent, the folder a carried row would land in. Red speaks once, on Delete.
 
-`crates/gaff/src/theme.rs` holds every value below. A view names a token and never a raw value. `design_md_names_what_the_theme_holds` fails when a number here drifts from the code.
+The palette and the type are Rune's: `rune::tok` for the pane, `rune_kit::Kit::neutral` for the components. `crates/gaff/src/theme.rs` names the sizes the code uses and no colour at all, and `ui_names_no_raw_value` fails when a view writes a number where a token belongs.
 
 ## Colors
 
-One hue, a blue deep enough to sit inside a dark window. Everything else is a grey of the same charcoal family, so a mark in the accent is the only bright point on screen.
+One hue, a blue deep enough to sit inside a dark window. Everything else is a grey of the same charcoal family, so a mark in the accent is the only bright point on screen. Rune's neutral kit resolves them, and the window names the token rather than the hex.
 
-- **primary (#5678D6):** the accent. The drop marker, the focus ring, a link, the name on an agent's line, the view in force.
-- **primary-fill (#4E6ECC):** the accent one step darker, for the one fill that carries a white word. Save, Send and Delete.
-- **canvas (#181818):** the window, the pane, the menu sheet. The default ground.
-- **raised (#1F1F22):** a surface lifted off the canvas. The confirm card and a button.
-- **selected (#2D2D34):** the row under the pointer and the row in force.
-- **hairline (#2B2B30):** the one edge a panel draws, and the line under the pane bar.
-- **guide (#3A3A42):** the nesting guide. Lighter than the panel and the selected row, so it shows over both.
-- **text (#E4E4E7):** body and labels. Not white, so a white glyph still leads.
-- **muted (#808088):** a caption, the placeholder, the page not in force.
-- **primary-wash (#5678D61A):** the wash a folder paints while a carried row would land inside it.
-- **on-primary (#FFFFFF):** the only text that sits on the accent.
-- **scrim (#00000096):** behind the confirm card. A press on it cancels.
-- **danger (#E26C6C):** Delete in a row menu, and the line that says a document will not open.
-
-```yaml
-colors:
-  primary: '#5678D6'
-  primary-fill: '#4E6ECC'
-  canvas: '#181818'
-  raised: '#1F1F22'
-  selected: '#2D2D34'
-  hairline: '#2B2B30'
-  guide: '#3A3A42'
-  text: '#E4E4E7'
-  muted: '#808088'
-  primary-wash: '#5678D61A'
-  on-primary: '#FFFFFF'
-  scrim: '#00000096'
-  danger: '#E26C6C'
-```
+- **bg_accent:** the accent. A link, an agent's name, the line that says where a carried row lands.
+- **submit_fg on bg_accent:** the one fill that carries a word, on Save.
+- **page:** the window and the pane. The default ground.
+- **layer_01:** a surface lifted off the page, such as the delete confirm.
+- **pressed:** the row in force, and the folder a carried row would land in.
+- **border_base:** the one edge a panel draws, and the line under the pane bar.
+- **text_base:** body and labels. Not white, so a white glyph still leads.
+- **text_faint:** a caption, a marker, the placeholder.
+- **danger:** Delete in a confirm, and the line that says a document will not open.
+- **scrim:** behind the confirm card, which dims the window while it stands.
 
 ## Typography
 
-One family: the system's. Freya resolves it per platform, so the window sets `.AppleSystemUIFont` on macOS, Segoe UI on Windows, Ubuntu on Linux, and Noto Sans as the fallback. gaff ships no font file and sets no weight.
+One family, resolved by Rune: Inter on every desktop platform it ships for, with the system's mono for code. Gaff ships no font file of its own.
 
-The scale runs 12 to 36 in six rungs. The document sets 16 px, the tree and its labels 14, a caption 12. A heading steps one rung at a time above the document size, so the order never inverts. A row keeps 32 px whatever the type does, so the area a pointer hits does not move.
+Rune's kit carries the component type; `tok::type_` carries the pane's. `crate::theme::font` keeps the six rungs the pane's markdown draws with, one step apart above the body size, so a heading never inverts. A row keeps 28 px with 4 between rows whatever the type does, so the area a pointer hits does not move.
 
 ```yaml
 typography:
   xs:
-    fontFamily: System UI
+    fontFamily: Inter
     fontSize: 12px
   sm:
-    fontFamily: System UI
+    fontFamily: Inter
     fontSize: 14px
   md:
-    fontFamily: System UI
+    fontFamily: Inter
     fontSize: 16px
   lg:
-    fontFamily: System UI
+    fontFamily: Inter
     fontSize: 18px
   xl:
-    fontFamily: System UI
+    fontFamily: Inter
     fontSize: 20px
   2xl:
-    fontFamily: System UI
+    fontFamily: Inter
     fontSize: 24px
   3xl:
-    fontFamily: System UI
+    fontFamily: Inter
     fontSize: 30px
   4xl:
-    fontFamily: System UI
+    fontFamily: Inter
     fontSize: 36px
 ```
 
@@ -85,7 +65,7 @@ typography:
 
 Three panels in a row, each with its own edge. The tree starts at 240 px and stops at 160. The chat starts at 320 and stops at 240. The pane takes what is left, and a drag on a divider sets both widths.
 
-Every length is a multiple of 4, except the 2 px half step and the two strokes. One level of the tree steps in 20 px, so a child's mark lands under the name above it. A row is 32 px and so is the bar over a pane, which keeps the branch name, the document name and the view switcher on one line.
+Every length is a multiple of 4, except the 2 px half step and the two strokes. One level of the tree steps in 16 px, which is the kit sidebar's own indent, so a child's mark lands under the name above it. A row is 28 px with 4 between rows, and the first line of the tree is 32 px, so it matches the strip at the head of the chat's card.
 
 ```yaml
 spacing:
@@ -95,26 +75,35 @@ spacing:
   md: 12px
   lg: 16px
   xl: 20px
-  indent: 20px
-  row: 32px
+  indent: 16px
+  row: 28px
+  row-gap: 4px
   bar: 32px
+  topbar: 44px
+  doc: 680px
+  tab: 160px
+  palette: 560px
+  palette-top: 120px
   sidebar: 240px
   sidebar-floor: 160px
   chat: 320px
   chat-floor: 240px
+  grip: 6px
+  form: 480px
+  dialog: 320px
 ```
 
 ## Elevation & Depth
 
-Depth is one step of surface value, not a shadow: `canvas`, then `raised` for the card that stands over it. Panels divide with a hairline, so the window reads as three rooms and the divider between them is invisible until the pointer finds it.
+Depth is one step of surface value, not a shadow: `page`, then `layer_01` for the card that stands over it. Panels divide with a hairline, so the window reads as three rooms.
 
-A menu is the one thing that floats. It takes the theme's shadow and a hairline edge, so it reads as a sheet over the canvas. A confirm card takes a scrim at 59% black behind it, and the scrim is the only place the window dims.
+A menu is the platform's, so it takes the system's shadow and edge. A confirm card takes the kit's scrim behind it, and the scrim is the only place the window dims.
 
 ## Shapes
 
-Two radii. 4 px for a row, a menu row, a field, a button and the wash on a drop target. 8 px for the menu sheet and the confirm card. Nothing is a pill.
+Two radii, from the kit: 4 px for a row, a field and a button, 8 px for the confirm card. Nothing is a pill.
 
-The document's source field takes no radius of its own, because it fills the pane and its corners are the pane's. Markers are strokes: 1 px for a hairline, 2 px for the line that says where a carried row lands.
+Markers are strokes: 1 px for a hairline, 2 px for the line that says where a carried row lands.
 
 ```yaml
 rounded:
@@ -124,9 +113,9 @@ rounded:
 
 ## Motion & Micro-interaction
 
-Little moves, and what moves is a row finding its place. A row that lands slides from its old place to its new one over 180 ms, painted over what it passes, and a press stops the slide. A folder under a carried row opens after 550 ms of rest. A carry begins at 4 px of travel, so a click is never a drag.
+Little moves, and what moves is a row finding its place. A row that lands springs from its old place to its new one, because the row keeps its key and the list carries the motion. A folder under a carried row opens after 550 ms of rest. A release ends the carry wherever it happens.
 
-A dropped room retries at 500 ms, doubling each attempt to a ceiling of 5 s. A refusal ends the retries. A menu, a hover and a swap between the editor and the preview arrive at once, with no fade.
+A dropped room retries at 500 ms, doubling each attempt to a ceiling of 5 s. A refusal ends the retries. A menu, a hover and a pane that opens arrive as the kit draws them.
 
 ## Voice & Content Strategy
 
@@ -138,129 +127,51 @@ A line in the chat carries its writer's name, and an agent's line marks that nam
 
 ## Components
 
-Rows are the unit of the window, so the tree, the menu and the settings rail share one shape: a mark, then a name, 4 px radius, and `selected` for the row under the pointer or in force.
+Rows are the unit of the window, and they come from the kit: a mark, then a name, 4 px radius, and `pressed` for the row in force.
 
 ```yaml
 components:
   window:
-    backgroundColor: '{colors.canvas}'
+    backgroundColor: '{colors.page}'
   panel-edge:
-    backgroundColor: '{colors.hairline}'
+    backgroundColor: '{colors.border-base}'
     width: 1px
   tree-row:
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-    height: 32px
+    textColor: '{colors.text-base}'
+    height: 28px
   tree-row-selected:
-    backgroundColor: '{colors.selected}'
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-    height: 32px
-  tree-row-field:
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-    padding: 0px 4px
-    height: 32px
-  tree-guide:
-    backgroundColor: '{colors.guide}'
-    width: 1px
+    backgroundColor: '{colors.pressed}'
+    textColor: '{colors.text-base}'
+    height: 28px
   tree-caption:
-    textColor: '{colors.muted}'
-    typography: '{typography.xs}'
-  drop-target:
-    backgroundColor: '{colors.primary-wash}'
-    rounded: '{rounded.sm}'
+    textColor: '{colors.text-faint}'
   drop-marker:
-    backgroundColor: '{colors.primary}'
+    backgroundColor: '{colors.bg-accent}'
     height: 2px
-  pane-bar:
-    backgroundColor: '{colors.canvas}'
-    textColor: '{colors.text}'
-    typography: '{typography.lg}'
-    height: 32px
-  view-switch:
-    backgroundColor: '{colors.hairline}'
-    textColor: '{colors.text}'
+  topbar:
+    backgroundColor: '{colors.page}'
+    textColor: '{colors.text-base}'
+    height: 44px
+  tab:
+    textColor: '{colors.text-muted}'
+    height: 28px
+    padding: 0px 12px
     rounded: '{rounded.sm}'
-  view-switch-in-force:
-    backgroundColor: '{colors.selected}'
+  tab-in-force:
+    backgroundColor: '{colors.card}'
+    textColor: '{colors.text-base}'
+  chat-card:
+    backgroundColor: '{colors.bg-base}'
     rounded: '{rounded.sm}'
-  link:
-    textColor: '{colors.primary}'
-    typography: '{typography.md}'
-  menu:
-    backgroundColor: '{colors.canvas}'
-    rounded: '{rounded.md}'
     padding: 8px
-  menu-row:
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-  menu-row-hover:
-    backgroundColor: '{colors.selected}'
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-  menu-row-delete:
-    textColor: '{colors.danger}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-  button:
-    backgroundColor: '{colors.raised}'
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-    padding: 8px 16px
-  button-primary:
-    backgroundColor: '{colors.primary-fill}'
-    textColor: '{colors.on-primary}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-    padding: 8px 16px
-  field:
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-  field-placeholder:
-    textColor: '{colors.muted}'
-    typography: '{typography.sm}'
-  confirm-card:
-    backgroundColor: '{colors.raised}'
+    margin: 8px
+  chat-line-author:
+    textColor: '{colors.text-muted}'
+  chat-line-author-agent:
+    textColor: '{colors.text-accent}'
+  divider-grip:
+    width: 6px
+  dialog:
+    backgroundColor: '{colors.layer-01}'
     rounded: '{rounded.md}'
-    padding: 16px
-  confirm-scrim:
-    backgroundColor: '{colors.scrim}'
-  chat-line:
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-  chat-writer:
-    textColor: '{colors.muted}'
-    typography: '{typography.xs}'
-  chat-writer-agent:
-    textColor: '{colors.primary}'
-    typography: '{typography.xs}'
-  rail-row:
-    textColor: '{colors.text}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-    height: 32px
-  rail-row-in-force:
-    textColor: '{colors.muted}'
-    typography: '{typography.sm}'
-    rounded: '{rounded.sm}'
-    height: 32px
 ```
-
-## Do's and Don'ts
-
-- Do name a role from the theme for a colour and a length. A raw value in a view fails `ui_names_no_raw_value`, and the value sits in one place for a reason.
-- Do take a length from the 4 grid, and a type size from the type scale. Type is the one thing off the grid.
-- Do give a thing that plays a role twice the same token both times: a tree row and a menu row, a field and the name it replaces, a folder and a document at one level.
-- Do check a pair before painting words on a fill. The accent clears a white word only when it steps down to `primary-fill`, where the ratio is 4.74:1. On the canvas the accent itself measures 4.27:1, so it suits a mark, a marker, a focus ring and a short link, not a paragraph.
-- Don't add a hue, a gradient or a shadow to lift a panel. Raise the surface by one step.
-- Don't round a corner past 8 px, and don't round the document's own field.
-- Don't write a sentence in a view or in the server. Add a `Message` to `text.rs`.
-- Don't size a row to its content. A row is 32 px, and the type moves inside it.

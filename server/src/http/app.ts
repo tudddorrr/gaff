@@ -10,6 +10,7 @@ import * as createDocument from './routes/create-document.ts'
 import * as createFolder from './routes/create-folder.ts'
 import * as deleteDocument from './routes/delete-document.ts'
 import * as deleteFolder from './routes/delete-folder.ts'
+import * as getAgentKey from './routes/get-agent-key.ts'
 import * as getAgentProfile from './routes/get-agent-profile.ts'
 import * as listDocuments from './routes/list-documents.ts'
 import * as listFolders from './routes/list-folders.ts'
@@ -33,6 +34,7 @@ const ROUTES = [
   sendMessage,
   getAgentProfile,
   updateAgentProfile,
+  getAgentKey,
   listUsers,
 ]
 

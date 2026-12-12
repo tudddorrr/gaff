@@ -1,225 +1,359 @@
-use freya::icons;
-use freya::prelude::*;
+use rune::{El, TextEdit, Tx, col, icon, row, text, text_input};
+use rune_kit::shell::SidebarRow;
+use rune_kit::{Kit, TextArea};
 
-use crate::screen::Section;
-use crate::text::{Message, text};
-use crate::theme::{self, font, radius, space, stroke, use_palette};
-use crate::ui::sidebar;
-use crate::ui::switch::{Choice, switch};
-use crate::ui::{Screen, button};
+use crate::screen::{Field, Screen};
+use crate::text::{self as words, Message};
+use crate::theme::{self, icon as marks, space};
+use crate::ui::topbar;
 
-// The rail holds the same width as the tree, so the window keeps its shape when settings open.
-const RAIL: f32 = theme::SIDEBAR;
-const BODY_WIDTH: f32 = 480.;
-// One field: the inset all four sides share, so its text sits in the middle of its box.
-const FIELD_PAD: f32 = space::MD;
-const FIELD_LINE: f32 = space::XL;
-const FIELD_HEIGHT: f32 = FIELD_LINE + FIELD_PAD * 2.;
-
-/// The settings screen: a rail of pages on the left, and the chosen page on the right.
-pub fn screen(screen: &Screen) -> Element {
-    rect()
-        .expanded()
-        .horizontal()
-        .child(rail(screen))
-        .child(body(screen))
-        .into_element()
-}
-
-fn rail(screen: &Screen) -> Element {
-    let palette = use_palette();
-    let back = {
-        let screen = screen.clone();
-
-        move |_: Event<PressEventData>| screen.close_settings()
-    };
-
-    rect()
-        .width(Size::px(RAIL))
-        .height(Size::fill())
-        .background(palette.raised)
-        // One line, on the side the body sits, so the rail reads as the tree does.
-        .border(
-            Border::new()
-                .width(BorderWidth {
-                    right: stroke::HAIRLINE,
-                    ..Default::default()
-                })
-                .fill(palette.hairline),
-        )
-        .padding(space::MD)
-        .spacing(space::XS)
+/// The settings page holds the window: a bar with the way back, a rail of pages, one column of
+/// fields.
+pub fn screen(s: &Screen, k: &Kit, insets: rune::ChromeInsets) -> El {
+    let rail = col()
+        .key("settings-rail")
+        .w(theme::SIDEBAR)
+        .h_full()
+        .shrink()
+        .padding(space::SM)
+        .border_sides([0.0, theme::stroke::HAIRLINE, 0.0, 0.0], k.c.border_base)
         .child(
-            rect()
-                .horizontal()
-                .width(Size::fill())
-                .height(Size::px(theme::BAR_HEIGHT))
-                .cross_align(Alignment::Center)
-                .padding((0., space::SM, 0., space::XXS))
+            SidebarRow::new(words::text(Message::Agents).into_owned())
+                .icon(&marks::AGENTS)
+                .height(theme::ROW_HEIGHT)
+                .selected(true)
+                .build(k)
+                .key("settings-page"),
+        );
+
+    col()
+        .key("settings")
+        .w_full()
+        .h_full()
+        .fill(k.c.page)
+        .child(topbar::back_bar(k, insets, Message::Settings))
+        .child(
+            row()
+                .key("settings-body")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(rail)
                 .child(
-                    sidebar::mark("arrow-left", icons::lucide::arrow_left())
-                        .corner_radius(radius::SM)
-                        .cursor(CursorIcon::Pointer)
-                        .a11y_alt(text(Message::Back).into_owned())
-                        .on_press(back),
-                )
-                .child(label().body().theme_color().text(text(Message::Settings)))
-                .into_element(),
+                    row()
+                        .key("settings-page-body")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .justify_center()
+                        .child(
+                            col()
+                                .key("settings-column")
+                                .w_full()
+                                // A column wide enough for a sentence in a field.
+                                .max_w(theme::FORM)
+                                .pt(space::XXXL)
+                                .pb(space::XXXXL)
+                                .gap(space::XXL)
+                                .child(field(
+                                    k,
+                                    Message::Name,
+                                    &s.agent.name,
+                                    None,
+                                    s.error(Field::Name),
+                                    Some(Message::NameHint),
+                                    |s: &mut Screen| &mut s.agent.name,
+                                ))
+                                .child(multiline(
+                                    k,
+                                    Message::Instructions,
+                                    &s.agent.instructions,
+                                    s.error(Field::Instructions),
+                                    Some(Message::InstructionsHint),
+                                    |s: &mut Screen| &mut s.agent.instructions,
+                                ))
+                                .child(field(
+                                    k,
+                                    Message::Model,
+                                    &s.agent.model,
+                                    None,
+                                    s.error(Field::Model),
+                                    Some(Message::ModelHint),
+                                    |s: &mut Screen| &mut s.agent.model,
+                                ))
+                                .child(field(
+                                    k,
+                                    Message::BaseUrl,
+                                    &s.agent.base,
+                                    None,
+                                    s.error(Field::Base),
+                                    Some(Message::BaseUrlHint),
+                                    |s: &mut Screen| {
+                                        s.clear_field_error(Field::Base);
+
+                                        &mut s.agent.base
+                                    },
+                                ))
+                                .child(col().key("key-group").gap(space::SM).child(field_with(
+                                    k,
+                                    Message::ApiKey,
+                                    &s.agent.key,
+                                    Look {
+                                        note: None,
+                                        error: s.error(Field::Key),
+                                        hint: None,
+                                        secure: !s.reveal_key,
+                                        reveal: s.reveal_key,
+                                    },
+                                    Some(eye(s, k)),
+                                    |s: &mut Screen| &mut s.agent.key,
+                                )))
+                                .child(row().child(save(k))),
+                        ),
+                ),
         )
-        .children(Section::ALL.into_iter().map(|section| row(screen, section)))
-        .into_element()
 }
 
-// A page row takes the tree's own shape: a mark, then its name, and grey for the row in force.
-fn row(screen: &Screen, section: Section) -> Element {
-    let palette = use_palette();
-    let (name, icon, mark) = match section {
-        Section::Agents => (Message::Agents, "bot", icons::lucide::bot()),
-        Section::Appearance => (Message::Appearance, "palette", icons::lucide::palette()),
+// Each field takes its own key from its label, so one form's fields never collide.
+fn field_key(label: &Message) -> String {
+    format!("field/{label:?}")
+}
+
+// The eye at the box's end: the value reads as dots until a person asks to see it.
+fn eye(s: &Screen, k: &Kit) -> El {
+    let (mark, name) = match s.reveal_key {
+        true => (&rune_kit::glyphs::EYE_OFF, Message::HideKey),
+        false => (&rune_kit::glyphs::EYE, Message::ShowKey),
     };
-    let shown = *screen.settings.read() == Some(section);
-    let screen = screen.clone();
-    let press = move |_: Event<PressEventData>| screen.show_section(section);
 
-    rect()
-        .horizontal()
-        .width(Size::fill())
-        .height(Size::px(theme::ROW_HEIGHT))
-        .cross_align(Alignment::Center)
-        .corner_radius(radius::SM)
-        .cursor(CursorIcon::Pointer)
-        .maybe(shown, |row| row.background(palette.selected))
-        .padding((0., space::SM, 0., space::XXS))
-        .child(sidebar::mark(icon, mark))
-        .child(label().body().theme_color().text(text(name)))
-        .on_press(press)
-        .into_element()
+    row()
+        .key("reveal-key")
+        .role("button")
+        .label(words::text(name).into_owned())
+        .size(space::XL, space::XL)
+        .center()
+        .radius(k.radius.sm)
+        .cursor(rune::Cursor::Pointer)
+        .on_press(|s: &mut Screen, tx: &mut Tx| {
+            s.reveal_key = !s.reveal_key;
+            s.agent.key.set_revealed(s.reveal_key);
+            tx.instant();
+        })
+        .child(icon(mark, theme::font::MD).color(k.c.text_muted))
 }
 
-fn body(screen: &Screen) -> Element {
-    let section = screen.settings.read().unwrap_or(Section::Agents);
-
-    rect()
-        .width(Size::fill())
-        .height(Size::fill())
-        .padding(space::LG)
-        .spacing(space::LG)
-        .font_size(theme::body_size())
-        .child(
-            label()
-                .font_size(font::XL)
-                .theme_color()
-                .text(text(match section {
-                    Section::Agents => Message::Agents,
-                    Section::Appearance => Message::Appearance,
-                })),
-        )
-        .child(
-            rect()
-                .width(Size::px(BODY_WIDTH))
-                .spacing(space::MD)
-                .children(page(screen, section))
-                .into_element(),
-        )
-        .into_element()
+// One field: its label over a box, with an optional note at the row's right end.
+fn field(
+    k: &Kit,
+    label: Message,
+    edit: &TextEdit,
+    note: Option<Message>,
+    error: Option<Message>,
+    hint: Option<Message>,
+    access: impl for<'b> Fn(&'b mut Screen) -> &'b mut TextEdit + 'static,
+) -> El {
+    field_with(
+        k,
+        label,
+        edit,
+        Look {
+            note,
+            error,
+            hint,
+            secure: false,
+            reveal: false,
+        },
+        None,
+        access,
+    )
 }
 
-fn page(screen: &Screen, section: Section) -> Vec<Element> {
-    match section {
-        Section::Agents => agents(screen),
-        Section::Appearance => appearance(screen),
+// What a field's box shows besides its words: a note, a refusal, a mask and a control.
+#[derive(Clone, Default)]
+struct Look {
+    note: Option<Message>,
+    error: Option<Message>,
+    // The words a box shows while it holds nothing of its own.
+    hint: Option<Message>,
+    secure: bool,
+    reveal: bool,
+}
+
+// The same box, with an optional control at its trailing end and an optional mask on its words.
+fn field_with(
+    k: &Kit,
+    label: Message,
+    edit: &TextEdit,
+    look: Look,
+    trailing: Option<El>,
+    access: impl for<'b> Fn(&'b mut Screen) -> &'b mut TextEdit + 'static,
+) -> El {
+    let Look {
+        note,
+        error,
+        hint,
+        secure,
+        reveal,
+    } = look;
+    let head = row()
+        .key("field-head")
+        .w_full()
+        .h(space::XL)
+        .items_center()
+        .justify_between()
+        .child(
+            text(words::text(label.clone()).into_owned())
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base),
+        );
+    let head = match note {
+        Some(note) => head.child(
+            text(words::text(note).into_owned())
+                .font(k.ty.small)
+                .color(k.c.text_faint),
+        ),
+        None => head,
+    };
+
+    let mut box_el = row()
+        .key("field-box")
+        .w_full()
+        .h(theme::space::XXXL)
+        .px(space::MD)
+        .items_center()
+        .radius(k.radius.sm)
+        .fill(k.c.bg_base);
+
+    if error.is_some() {
+        box_el = box_el.border(theme::stroke::HAIRLINE, k.c.danger.fg);
+    }
+
+    let words = field_input(k, label.clone(), edit, hint, secure, reveal, access);
+    let box_el = match trailing {
+        Some(trailing) => box_el.child(words).child(trailing),
+        None => box_el.child(words),
+    };
+    let mut group = col()
+        .key(field_key(&label))
+        .w_full()
+        .gap(space::SM)
+        .child(head)
+        .child(box_el);
+
+    // The line stands under the box it is about, so the words name the box by standing there.
+    if let Some(error) = error {
+        group = group.child(
+            text(words::text(error).into_owned())
+                .key("field-error")
+                .font(k.ty.small)
+                .color(k.c.danger.fg),
+        );
+    }
+
+    group
+}
+
+// The words of a single-line field, masked when the field is a secret.
+fn field_input(
+    k: &Kit,
+    label: Message,
+    edit: &TextEdit,
+    hint: Option<Message>,
+    secure: bool,
+    reveal: bool,
+    access: impl for<'b> Fn(&'b mut Screen) -> &'b mut TextEdit + 'static,
+) -> El {
+    let input = text_input(edit, k.ty.ui)
+        .key("field-input")
+        .label(words::text(label).into_owned())
+        .grow(1.0)
+        .shrink()
+        .color(k.c.text_base)
+        .caret(k.c.text_base, k.selection())
+        .on_edit(access);
+    let input = match hint {
+        Some(hint) => input.placeholder(words::text(hint).into_owned(), k.c.text_faint),
+        None => input,
+    };
+
+    match secure {
+        // The mask is drawn by the element, so the reveal has to come after it.
+        true => input.secure().revealed(reveal),
+        false => input,
     }
 }
 
-/// The agent a person runs on this device: what it is called, which model it calls, and its key.
-fn agents(screen: &Screen) -> Vec<Element> {
-    let palette = use_palette();
-    let profile = screen.profile.read().clone();
-    let save = {
-        let screen = screen.clone();
-
-        move |_: Event<PressEventData>| screen.save_agent()
-    };
-    let key_hint = match profile.is_some_and(|profile| profile.has_key) {
-        true => Message::KeyStored,
-        false => Message::KeyMissing,
-    };
-
-    vec![
-        field(Message::Name, screen.agent_name, false),
-        field(Message::Instructions, screen.agent_instructions, true),
-        field(Message::Model, screen.agent_model, false),
-        field(Message::BaseUrl, screen.agent_base, false),
-        field(Message::ApiKey, screen.agent_key, false),
-        rect()
-            .width(Size::fill())
-            .spacing(space::XS)
-            .child(label().caption().color(palette.muted).text(text(key_hint)))
-            .child(
-                label()
-                    .caption()
-                    .color(palette.muted)
-                    .text(text(Message::KeyOnDevice)),
-            )
-            .into_element(),
-        rect()
-            .horizontal()
-            .width(Size::fill())
-            .main_align(Alignment::End)
-            .child(button::primary(Message::Save, save))
-            .into_element(),
-    ]
-}
-
-fn appearance(screen: &Screen) -> Vec<Element> {
-    let opens_in_editor = *screen.opens_in_editor.read();
-
-    vec![
-        // A setting names itself on the left and its control sits on the right.
-        rect()
-            .horizontal()
-            .width(Size::fill())
-            .cross_align(Alignment::Center)
-            .main_align(Alignment::SpaceBetween)
-            .child(label().body().theme_color().text(text(Message::OpensOn)))
-            .child(switch(
-                [Choice::editor(), Choice::preview()],
-                match opens_in_editor {
-                    true => 0,
-                    false => 1,
-                },
-                true,
-                {
-                    let screen = screen.clone();
-
-                    move |pick| screen.set_opens_in_editor(pick == 0)
-                },
-            ))
-            .into_element(),
-    ]
-}
-
-// The field writes straight into its own state, so a keystroke lands where the Save reads.
-fn field(title: Message, value: State<String>, multiline: bool) -> Element {
-    let palette = use_palette();
-
-    rect()
-        .width(Size::fill())
-        .spacing(space::SM)
-        .child(label().body().color(palette.muted).text(text(title)))
+// A field that holds more than one line: four rows tall, its words starting at its own top.
+fn multiline(
+    k: &Kit,
+    label: Message,
+    edit: &TextEdit,
+    error: Option<Message>,
+    hint: Option<Message>,
+    access: impl for<'b> Fn(&'b mut Screen) -> &'b mut TextEdit + 'static,
+) -> El {
+    col()
+        .key(field_key(&label))
+        .w_full()
+        .gap(space::SM)
         .child(
-            Input::new(value)
-                // The field draws the one hairline, and the accent on focus, so nothing wraps it.
-                .theme_layout(InputLayoutThemePartial {
-                    corner_radius: Some(Preference::Specific(CornerRadius::new_all(radius::SM))),
-                    padding: Some(Preference::Specific(Gaps::new_all(FIELD_PAD))),
-                })
-                .multiline(multiline)
-                .width(Size::fill())
-                .height(Size::px(match multiline {
-                    true => FIELD_HEIGHT * 2.,
-                    false => FIELD_HEIGHT,
-                })),
+            row()
+                .key("field-head")
+                .w_full()
+                .h(space::XL)
+                .items_center()
+                .child(
+                    text(words::text(label.clone()).into_owned())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base),
+                ),
         )
-        .into_element()
+        .child(
+            col()
+                .key("field-box")
+                .w_full()
+                .h(theme::space::XXXXL * 2.0)
+                .radius(k.radius.sm)
+                .fill(k.c.bg_base)
+                .child(
+                    TextArea::new(edit)
+                        .plain()
+                        .width(None)
+                        .rows(4)
+                        .label(words::text(label.clone()).into_owned())
+                        .placeholder(match hint {
+                            Some(hint) => words::text(hint).into_owned(),
+                            None => String::new(),
+                        })
+                        .on_edit(access)
+                        .build(k)
+                        .key("field-input")
+                        .grow(1.0),
+                ),
+        )
+        .children(error.map(|error| {
+            text(words::text(error).into_owned())
+                .font(k.ty.small)
+                .color(k.c.danger.fg)
+        }))
+}
+
+fn save(k: &Kit) -> El {
+    row()
+        .key("save")
+        .h(theme::space::XXXL)
+        .px(space::MD)
+        .center()
+        .radius(k.radius.sm)
+        .fill(k.c.bg_accent)
+        .cursor(rune::Cursor::Pointer)
+        // A refusal shows at once: an error is not a moment worth animating.
+        .on_press(|s: &mut Screen, tx: &mut Tx| {
+            s.save_agent();
+            tx.instant();
+        })
+        .child(
+            text(words::text(Message::Save).into_owned())
+                .font(k.ty.ui_medium)
+                .color(k.c.submit_fg),
+        )
 }

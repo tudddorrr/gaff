@@ -1,12 +1,12 @@
 mod support;
 
 // A restart is the common case in development, so the tree comes back as it was left.
-use freya::prelude::{Key, NamedKey};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::{FolderId, UserId};
 use gaff::sync;
 use gaff::text::{Message, text};
+use rune::Key;
 use support::{
     Server, answers, begin, click, eventually_labels, press_label, runner, settle, shows, temp_dir,
     until,
@@ -75,7 +75,7 @@ fn the_tree_comes_back_open_and_selected() {
     press_label(&mut again, text(Message::NewFolder).as_ref());
     settle(&mut again);
     again.write_text("Ideas");
-    again.press_key(Key::Named(NamedKey::Enter));
+    again.press_key(Key::Enter);
 
     until(
         &mut again,
