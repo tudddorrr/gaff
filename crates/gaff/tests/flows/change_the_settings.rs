@@ -1,17 +1,17 @@
-mod support;
+use crate::support;
 
 use std::path::Path;
 
+use crate::support::{
+    Server, answers, begin, box_of, click, eventually, eventually_labels, point_by_label,
+    press_label, runner, settle, shows, temp_dir,
+};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{BRAND, Message, text};
 use rune::Key;
-use support::{
-    Server, answers, begin, box_of, click, eventually, eventually_labels, point_by_label,
-    press_label, runner, settle, shows, temp_dir,
-};
 
 fn published(dir: &Path) -> (String, UserId) {
     let server = discovery::resolve(None, dir).expect("the server published itself");

@@ -1,12 +1,12 @@
-mod support;
+use crate::support;
 
+use crate::support::{
+    Server, answers, begin, eventually, eventually_labels, runner, settle, shows, temp_dir,
+};
 use gaff::discovery;
 use gaff::http;
 use gaff::sync;
 use gaff::text::{Message, text};
-use support::{
-    Server, answers, begin, eventually, eventually_labels, runner, settle, shows, temp_dir,
-};
 
 // The title the server writes into a device with no documents, named in
 // server/src/db/starter-document.ts.

@@ -1,5 +1,9 @@
-mod support;
+use crate::support;
 
+use crate::support::{
+    Server, answers, begin, click, eventually, eventually_labels, point, press_chord, runner,
+    settle, shows, temp_dir,
+};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
@@ -7,10 +11,6 @@ use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
-use support::{
-    Server, answers, begin, click, eventually, eventually_labels, point, press_chord, runner,
-    settle, shows, temp_dir,
-};
 
 // The letter a maker chord carries, which must never reach the document.
 const NEW_DOCUMENT_LETTER: &str = "n";

@@ -324,10 +324,10 @@ fn keep_hold(dir: &Path, shown: Instant, gone: Instant, polled: bool) {
 
 fn flow_dir() -> Option<PathBuf> {
     let root = std::env::var("GAFF_DEMO_DIR").ok()?;
-    let name = std::thread::current()
-        .name()
-        .unwrap_or("flow")
-        .replace("::", "-");
+    let thread = std::thread::current();
+    let full = thread.name().unwrap_or("flow");
+    // A test thread is named after its module path, so a video keeps the flow's own name.
+    let name = full.rsplit("::").next().unwrap_or(full);
 
     Some(PathBuf::from(root).join(name))
 }

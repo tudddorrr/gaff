@@ -1,13 +1,13 @@
-mod support;
+use crate::support;
 
 use std::path::Path;
 
+use crate::support::{Server, answers, begin, eventually, runner, settle, shows, temp_dir};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
-use support::{Server, answers, begin, eventually, runner, settle, shows, temp_dir};
 
 fn seed(dir: &Path) -> (String, UserId) {
     let published = discovery::resolve(None, dir).expect("the server published itself");

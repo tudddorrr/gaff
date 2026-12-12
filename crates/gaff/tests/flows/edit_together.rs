@@ -1,12 +1,10 @@
-mod support;
-
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use crate::support::{Server, answers, temp_dir};
 use gaff::ids::{DocumentId, UserId};
 use gaff::sync::Sync;
-use support::{Server, answers, temp_dir};
 
 const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server");
 const ALEX: &str = "0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11";

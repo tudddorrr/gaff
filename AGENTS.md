@@ -126,7 +126,7 @@ crates/gaff/src/screen.rs      Screen state and the requests that change it
 crates/gaff/src/tree.rs        Row, Child, Drop, and the tree algebra
 crates/gaff/src/drag.rs        press, carry, settle, release
 crates/gaff/src/ui/            app root, sidebar, editor, offline
-crates/gaff/tests/             flow suites: one file per product area, end-to-end
+crates/gaff/tests/flows/       flow suites: one file per product area, end-to-end
 .agents/skills/demo/           flow recorder and gallery
 server/src/env.ts              ports, host, data dir
 server/src/address.ts          publishes and checks server.url
