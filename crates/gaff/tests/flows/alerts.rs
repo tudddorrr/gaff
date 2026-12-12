@@ -1,9 +1,13 @@
-mod support;
+use crate::support;
 
 // What a failure says, and where it says it: the surface the person was using.
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::support::{
+    Server, Window, answers, begin, click, eventually, press_chord, press_label, runner, shows,
+    temp_dir,
+};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
@@ -11,10 +15,6 @@ use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
-use support::{
-    Server, Window, answers, begin, click, eventually, press_chord, press_label, runner, shows,
-    temp_dir,
-};
 
 fn published(dir: &Path) -> (String, UserId) {
     let server = discovery::resolve(None, dir).expect("the server published itself");

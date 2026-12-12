@@ -2,7 +2,3 @@ setupAgentStartupPolicy: wait-for-setup
 
 scripts:
   setup: sh scripts/setup.sh
-
-worktree:
-  sharedDirectories:
-    - target

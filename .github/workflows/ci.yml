@@ -34,15 +34,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # Debug info is most of the link time, and no test reads it.
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
+      # lld links a test binary in a fraction of the time GNU ld takes.
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@v7
-      # freya's Linux build deps, from its development setup page.
+      # The Linux build deps the client and lld need.
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev \
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev lld \
             libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev \
             libasound2-dev libudev-dev liblzma-dev
       - uses: pnpm/action-setup@v6

@@ -1,17 +1,17 @@
-mod support;
+use crate::support;
 
 use std::path::Path;
 
+use crate::support::{
+    Server, Window, answers, begin, eventually, left_of, point_by_label, runner, settle, shows,
+    temp_dir,
+};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{BRAND, Message, text};
 use gaff::theme;
-use support::{
-    Server, Window, answers, begin, eventually, left_of, point_by_label, runner, settle, shows,
-    temp_dir,
-};
 
 // A drag of this many pixels moves a panel edge by the same amount.
 const BY: f64 = 56.;

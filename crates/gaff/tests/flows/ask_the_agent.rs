@@ -1,19 +1,17 @@
-mod support;
-
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
+use crate::support::{
+    Server, answers, begin, box_of, click, eventually, press_label, runner, screen, settle, shows,
+    temp_dir,
+};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
-use support::{
-    Server, answers, begin, box_of, click, eventually, press_label, runner, screen, settle, shows,
-    temp_dir,
-};
 
 const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server");
 // The name a document holds until a person gives it one, stored by the server.
@@ -243,6 +241,10 @@ fn a_long_question_wraps_inside_the_chat_card() {
 
     eventually(&mut test, "the document in the pane", |screen| {
         screen.contains("Plan")
+    });
+
+    eventually(&mut test, "the chat field", |screen| {
+        screen.contains(text(Message::AskPlaceholder).as_ref())
     });
 
     press_label(&mut test, text(Message::AskPlaceholder).as_ref());

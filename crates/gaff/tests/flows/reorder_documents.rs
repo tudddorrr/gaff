@@ -1,15 +1,15 @@
-mod support;
+use crate::support;
 
 use std::time::Duration;
 
+use crate::support::{
+    Band, Server, answers, begin, drag, eventually_labels, runner, shows, temp_dir,
+    tree_eventually, until,
+};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::{DocumentId, FolderId, UserId};
 use gaff::sync;
-use support::{
-    Band, Server, answers, begin, drag, eventually_labels, runner, shows, temp_dir,
-    tree_eventually, until,
-};
 
 // The stored order of one level, by title.
 fn order(base: &str, parent: Option<&FolderId>) -> Vec<String> {

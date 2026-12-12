@@ -23,7 +23,7 @@ Do not run it at all when the change has nothing to watch. Say so in one line.
 
 ## The flow is the test
 
-Flows live in suites under `crates/gaff/tests/`: one file per product area, holding one or more flows. Name the file after what a user does, not after the subsystem: `connect_to_server.rs`, then `write_a_document.rs`, `share_a_document.rs`, `ask_the_agent.rs`. `discovery.rs` was a bad example of this, so do not copy it. Shared helpers sit in `tests/support/mod.rs`.
+Flows live in suites under `crates/gaff/tests/flows/`: one file per product area, holding one or more flows. Name the file after what a user does, not after the subsystem: `connect_to_server.rs`, then `write_a_document.rs`, `share_a_document.rs`, `ask_the_agent.rs`. `discovery.rs` was a bad example of this, so do not copy it. The suite files share one test binary, `main.rs`, so a check links the client once. Shared helpers sit in `tests/flows/support/mod.rs`.
 
 ```
 sh .agents/skills/demo/record.sh write_a_document           # videos, no gallery
@@ -33,7 +33,7 @@ sh .agents/skills/demo/demo.sh write_a_document             # videos, then the g
 sh .agents/skills/demo/demo.sh                              # every suite
 ```
 
-Each suite runs with `GAFF_DEMO_DIR` set, and every flow becomes one video. The test harness in `tests/support` renders the screen after every click, key, drag and animation step, and writes a PNG only when the screen differs from the last one. `record.sh` stitches those PNGs into one video per flow: a new state holds for 600 ms, a step of an animation plays at 10 frames a second, and a long wait is cut at 1.5 s. A flow therefore reads at a human pace and still shows what moved.
+Each suite runs with `GAFF_DEMO_DIR` set, and every flow becomes one video. The test harness in `tests/flows/support` renders the screen after every click, key, drag and animation step, and writes a PNG only when the screen differs from the last one. `record.sh` stitches those PNGs into one video per flow: a new state holds for 600 ms, a step of an animation plays at 10 frames a second, and a long wait is cut at 1.5 s. A flow therefore reads at a human pace and still shows what moved.
 
 `record.sh` prints the run directory, then one line per video. `shot.sh` prints the run directory, then every PNG. Both take one suite, then an optional test name filter. A flow whose test fails keeps its PNGs and makes no video: read the last one to see where it stopped.
 

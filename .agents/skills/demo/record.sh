@@ -4,7 +4,7 @@ set -e
 skill=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 cd "$skill/../../.."
 
-suites=${1:-$(for file in crates/gaff/tests/*.rs; do basename "$file" .rs; done)}
+suites=${1:-$(for file in crates/gaff/tests/flows/*.rs; do name=$(basename "$file" .rs); [ "$name" = main ] || echo "$name"; done)}
 filter=$2
 tag=$(echo $suites $filter | tr ' ' '+')
 
@@ -29,7 +29,7 @@ echo "$out"
 
 for suite in $suites; do
   # Test output goes to stderr, so stdout holds only the run directory and its videos.
-  GAFF_DEMO_DIR="$out/$suite" cargo test -q -p gaff --test "$suite" -- "$filter" >&2
+  GAFF_DEMO_DIR="$out/$suite" cargo test -q -p gaff --test flows -- "$suite::$filter" >&2
 done
 
 for frames in "$out"/*/*/; do

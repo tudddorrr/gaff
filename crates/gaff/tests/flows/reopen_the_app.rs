@@ -1,16 +1,14 @@
-mod support;
-
 // A restart is the common case in development, so the tree comes back as it was left.
+use crate::support::{
+    Server, answers, begin, click, eventually_labels, press_label, runner, settle, shows, temp_dir,
+    until,
+};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::{FolderId, UserId};
 use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
-use support::{
-    Server, answers, begin, click, eventually_labels, press_label, runner, settle, shows, temp_dir,
-    until,
-};
 
 fn published(dir: &std::path::Path) -> (String, UserId) {
     let server = discovery::resolve(None, dir).expect("the server published itself");
