@@ -2,15 +2,15 @@ mod support;
 
 use std::path::Path;
 
-use freya::prelude::{Key, NamedKey};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
-use gaff::text::{Message, text};
+use gaff::text::{BRAND, Message, text};
+use rune::Key;
 use support::{
     Server, answers, begin, box_of, click, eventually, eventually_labels, point_by_label,
-    press_label, runner, settle, shows, temp_dir, tree_eventually,
+    press_label, runner, settle, shows, temp_dir,
 };
 
 fn published(dir: &Path) -> (String, UserId) {
@@ -31,10 +31,8 @@ fn gear(test: &mut support::Window) {
 }
 
 #[test]
-fn the_gear_opens_a_screen_with_a_rail_of_pages() {
-    shows(
-        "The gear opens the settings screen, on the agent page, and Escape puts the window back.",
-    );
+fn the_gear_opens_the_agent_page_and_escape_puts_the_window_back() {
+    shows("The gear opens the settings screen on the agent form, and Escape closes it.");
 
     let dir = temp_dir("settings-screen");
     let server = Server::spawn(&dir);
@@ -50,38 +48,115 @@ fn the_gear_opens_a_screen_with_a_rail_of_pages() {
 
     gear(&mut test);
 
-    // The rail names both pages, and the body holds the agent form.
     eventually(&mut test, "the agent page", |screen| {
         screen.contains(text(Message::Agents).as_ref())
-            && screen.contains(text(Message::Appearance).as_ref())
             && screen.contains(text(Message::Model).as_ref())
             && screen.contains(text(Message::ApiKey).as_ref())
-            && screen.contains(text(Message::KeyOnDevice).as_ref())
     });
 
-    // A press on the rail's other page moves the body to it.
-    click(&mut test, text(Message::Appearance).as_ref());
-
-    eventually(&mut test, "the appearance page", |screen| {
-        screen.contains(text(Message::OpensOn).as_ref())
-            && screen.contains(text(Message::Editor).as_ref())
-    });
-
-    test.press_key(Key::Named(NamedKey::Escape));
+    test.press_key(Key::Escape);
 
     eventually(&mut test, "the workspace again", |screen| {
         screen.contains(text(Message::EmptyList).as_ref())
-            && !screen.contains(text(Message::OpensOn).as_ref())
+            && !screen.contains(text(Message::Model).as_ref())
     });
 
     drop(server);
 }
 
 #[test]
-fn the_settings_rail_keeps_the_window_s_one_size_and_one_line() {
-    shows(
-        "The document name, the chat title and the settings rail share one size and one top edge.",
+fn the_key_the_device_holds_opens_under_dots_and_the_eye_shows_it() {
+    shows("The key the device holds opens under dots. The eye shows it, and Save puts it back.");
+
+    let dir = temp_dir("settings-key");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::agent::save(
+            &base,
+            "gaffbot",
+            Some("Write a short block."),
+            "your-model-1.0",
+            Some("https://api.yourprovider.com"),
+            Some("sk-device-1234"),
+        )
+        .await
+        .expect("the agent settings");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    gear(&mut test);
+
+    // A key the device holds opens masked, so it never reads over a shoulder.
+    let masked = eventually(&mut test, "the agent page", |screen| {
+        screen.contains(text(Message::ApiKey).as_ref())
+    });
+    assert!(
+        !masked.contains("sk-device-1234"),
+        "the key opens in sight:\n{masked}"
     );
+    assert!(
+        support::point_by_label(&mut test, text(Message::ShowKey).as_ref()).is_some(),
+        "the eye does not offer to show a masked key"
+    );
+
+    press_label(&mut test, text(Message::ShowKey).as_ref());
+
+    let shown = eventually(&mut test, "the eye to offer to hide the key", |screen| {
+        screen.contains(text(Message::HideKey).as_ref())
+    });
+    assert!(shown.contains(text(Message::HideKey).as_ref()), "{shown}");
+
+    press_label(&mut test, text(Message::Save).as_ref());
+    support::poll_some(&mut test);
+
+    // Save masks it again: the value leaves the accessible text and the eye offers to show it.
+    let saved = support::texts(&mut test).join("\n");
+    assert!(
+        !saved.contains("sk-device-1234"),
+        "the key stayed in sight after Save:\n{saved}"
+    );
+    assert!(
+        support::point_by_label(&mut test, text(Message::ShowKey).as_ref()).is_some(),
+        "the eye does not offer to show a masked key"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn a_box_with_no_key_opens_plain() {
+    shows("With no key on the device, the key box opens plain.");
+
+    let dir = temp_dir("settings-no-key");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    gear(&mut test);
+
+    eventually(&mut test, "the agent page", |screen| {
+        screen.contains(text(Message::ApiKey).as_ref())
+    });
+
+    assert!(
+        support::point_by_label(&mut test, text(Message::HideKey).as_ref()).is_some(),
+        "the eye offers to show a key the device does not hold"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn the_window_s_titles_share_one_size_and_one_top_edge() {
+    shows("The brand and the chat title share one size and one top edge.");
 
     let dir = temp_dir("settings-measure");
     let server = Server::spawn(&dir);
@@ -98,13 +173,25 @@ fn the_settings_rail_keeps_the_window_s_one_size_and_one_line() {
         http::documents::create(&base, "Plan", Some(&archive.id))
             .await
             .expect("the document");
+
+        // An agent with the three a run needs, so the chat shows its own title beside the brand.
+        http::agent::save(
+            &base,
+            "You",
+            None,
+            "stub",
+            Some("http://127.0.0.1:9"),
+            Some("sk-stub"),
+        )
+        .await
+        .expect("the agent settings");
     });
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
     eventually_labels(&mut test, "the folder", |labels| labels.contains("Archive"));
 
-    let folder = box_of(&mut test, "Archive").expect("the folder row");
+    let row = support::row_of(&mut test, "Archive").expect("the folder row");
 
     click(&mut test, "Archive");
     eventually_labels(&mut test, "the document inside it", |labels| {
@@ -112,105 +199,44 @@ fn the_settings_rail_keeps_the_window_s_one_size_and_one_line() {
     });
     click(&mut test, "Plan");
 
-    // The closed tree leaves the document's name in the bar alone, so the measurement names it.
-    press_label(&mut test, text(Message::CollapseAll).as_ref());
-    tree_eventually(&mut test, "the closed tree", |labels| {
-        !labels.contains("Plan")
+    eventually(&mut test, "the chat title", |screen| {
+        screen.contains(text(Message::Chat).as_ref())
     });
 
-    let name = box_of(&mut test, "Plan").expect("the document name in the bar");
-    let chat = box_of(&mut test, "Chat").expect("the chat title");
+    let chat = box_of(&mut test, text(Message::Chat).as_ref()).expect("the chat title");
+    let brand = box_of(&mut test, BRAND).expect("the brand");
+
+    // The brand and the chat's title take one size, though the chat keeps its own margin.
+    assert_eq!(
+        brand.2, chat.2,
+        "the brand and the chat title differ in height"
+    );
+    assert!(
+        chat.1 > brand.1,
+        "the chat title at {} stands inside its card from the brand at {}",
+        chat.1,
+        brand.1
+    );
+
+    // A tree row keeps its own height, so the tree reads as one list.
+    assert_eq!(row.3, gaff::theme::ROW_HEIGHT as f64);
 
     gear(&mut test);
 
-    let rail_title = box_of(&mut test, "Settings").expect("the rail title");
-    let rail_row = box_of(&mut test, "Agents").expect("the first rail row");
+    eventually(&mut test, "the agent page", |screen| {
+        screen.contains(text(Message::Agents).as_ref())
+    });
 
-    // A title takes one size and one top edge wherever it stands.
-    assert_eq!(
-        name.2, chat.2,
-        "the name and the chat title differ in height"
-    );
-    assert_eq!(chat.2, rail_title.2, "the chat and setting titles differ");
-    assert!(
-        (name.1 - chat.1).abs() <= 1.,
-        "the name stands at {} and the chat title at {}",
-        name.1,
-        chat.1
-    );
-    assert!(
-        (chat.1 - rail_title.1).abs() <= 1.,
-        "the chat title stands at {} and the settings title at {}",
-        chat.1,
-        rail_title.1
-    );
+    // The rail's page row is the tree's row: one size, one left edge.
+    let rail = support::row_of(&mut test, text(Message::Agents).as_ref()).expect("the rail row");
 
-    // A page row in the rail takes the tree's row: one size, one left edge.
-    assert_eq!(
-        folder.2, rail_row.2,
-        "a rail row and a tree row differ in height"
-    );
+    assert_eq!(rail.3, row.3, "a rail row and a tree row differ in height");
     assert!(
-        (folder.0 - rail_row.0).abs() <= 1.,
+        (rail.0 - row.0).abs() <= 1.,
         "a tree row starts at {} and a rail row at {}",
-        folder.0,
-        rail_row.0
+        row.0,
+        rail.0
     );
-
-    drop(server);
-}
-
-#[test]
-fn the_window_opens_on_the_view_a_person_chose() {
-    shows("A person picks the editor in settings, and the next launch brings the field back.");
-
-    let dir = temp_dir("settings-view");
-    let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
-
-    let (base, user) = published(&dir);
-    let start = begin(Some(&base), Some(user.as_str()), &dir);
-
-    sync::runtime().block_on(async {
-        http::documents::create(&base, "Plan", None)
-            .await
-            .expect("a new document");
-    });
-
-    let mut first = runner(start.clone());
-
-    eventually(&mut first, "the document in the bar", |screen| {
-        screen.contains("Plan")
-    });
-
-    // Write the mark through the editor, so the two views can be told apart by eye.
-    press_label(&mut first, text(Message::Editor).as_ref());
-    settle(&mut first);
-    first.write_text("# Ship it");
-
-    eventually(&mut first, "the typed text", |screen| {
-        screen.contains("# Ship it")
-    });
-
-    // Choose the editor as the view the window opens on.
-    gear(&mut first);
-    click(&mut first, text(Message::Appearance).as_ref());
-
-    eventually(&mut first, "the appearance page", |screen| {
-        screen.contains(text(Message::OpensOn).as_ref())
-    });
-
-    click(&mut first, text(Message::Editor).as_ref());
-
-    drop(first);
-
-    let mut again = runner(start);
-
-    // The preview renders the mark away, so the mark on screen is the field itself.
-    eventually(&mut again, "the field after a reopen", |screen| {
-        screen.contains("# Ship it")
-    });
 
     drop(server);
 }

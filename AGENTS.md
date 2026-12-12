@@ -1,18 +1,18 @@
-# Working on gaff
+# Working on Gaff
 
-gaff is a local-first desktop app: markdown documents, live collaboration, and agents that pull context from work tools.
+Gaff is a local-first desktop app: markdown documents, live collaboration, and agents that pull context from work tools.
 
 [PLAN.md](PLAN.md) holds what is left to build for v1. This file holds what stays true after v1.
 
 Before you draw or change what a person sees or reads, run `.agents/skills/ux/SKILL.md`. It holds the rules the owner enforces on a screen, a control and a word.
 
-The owner has not written Rust or Freya. Report what the window does, and name a Freya type only when the choice turns on it.
+Explain concepts as if the reader has not written Rust or Rune - use plain language and don't assume prior knowledge.
 
 ## Stack, settled
 
 | Layer | Choice |
 |---|---|
-| Client | Rust, Freya 0.5 |
+| Client | Rust, Rune (pinned to `28e38b6`) |
 | Server | TypeScript on Node 26, Fastify, Hocuspocus |
 | Sync | Yjs rooms, `yrs` in Rust, one binary protocol |
 | Data | SQLite through `node:sqlite`, MikroORM v7 with `NodeSqliteDialect` |
@@ -26,7 +26,7 @@ If a decision here looks wrong, report it. Do not swap the stack quietly.
 ## Shape
 
 ```
-Freya app
+Rune app
  └─ always starts or finds a local server
      ├─ SQLite in the data directory
      ├─ connectors and agents run here
@@ -42,7 +42,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - Documents live on the device until shared. No account, no telemetry, no network contact before that.
 - Agent context stays on the device. It never syncs, never enters the document, and never indexes for other members.
 - Provenance is internal: `agent_edit_source` plus `agent_edit_ref` link an edit to its sources. Citations appear only when the user asks.
-- The user brings their own AI key. gaff never spends tokens on anyone's behalf.
+- The user brings their own AI key. Gaff never spends tokens on anyone's behalf.
 - History is derived from `document_update`, never stored twice. `src/history/revisions.ts` owns the grouping rule.
 - Growth is capped by data, not by hope: `document_update` is pruned behind a snapshot at about 1 MB, `external_resource` expires after 30 days, `activity` keeps 90 days.
 - Removing a member deletes their copy the next time that device connects. That is best effort, and the UI says so.
@@ -59,13 +59,13 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - Table names come from the naming strategy, so `ExternalResource` is `external_resource`. Set `tableName` only when a shipped migration fixed the name.
 - Layers talk only to their neighbour. A route never reaches into a driver, a driver never renders.
 - One file per route under `server/src/http/routes/`, one per resource under `crates/gaff/src/http/`.
-- Colour comes from `crate::theme`. A view names no colour: it calls `theme_background()`, `theme_color()`, `body()`, `caption()`, or a field of `use_palette()`.
+- Colour comes from Rune: `rune::tok::theme()` for the pane and `rune_kit::Kit::neutral` for the components. A view names a token, never a hex: `k.c.text_base`, `k.c.page`, `k.c.pressed`.
 - Name a colour by its role, never by the widget or hue that first needed it. `PANEL` and `BG` is how one window ends up with two palettes.
-- A colour with no `ColorsSheet` slot joins the `Palette` group. A size, radius or duration is not a colour, so it lives in a `const` and not in the theme.
+- `crate::theme` holds the sizes the code names as `const`s, and no colour at all. Rune owns the palette, so a colour never lands there.
 - Every length is a multiple of 4, except `space::XXS` at 2, and strokes: a 1 px hairline and a 2 px marker. Type keeps its own scale, xs 12 to 4xl 36, so a type size sits off that grid.
-- A row's left edge is its depth times `theme::INDENT`. `every_level_steps_in_once` fails when a level drifts.
+- A row's left edge is its depth times the kit's indent, which `theme::INDENT` names. `every_level_steps_in_once` fails when a level drifts.
 - A test for where a row lands, or for what the pointer is over, walks every case in one run and names each failing one: each kind of row against each place it can land, and the cases that must do nothing. A test per report leaves the other cases broken. The cases come from `docs/app.md`, not from the code.
-- Every sentence the app shows comes from `text::text(Message::…)`. The brand and developer text are not sentences.
+- Every sentence the app shows comes from `crate::text::text(Message::…)`. A view imports the module as `words`, because Rune's `text()` draws an element. The brand and developer text are not sentences.
 - A refusal is a code, never a sentence. The server sends `{ error: { code, params } }` and the client words it.
 - `ui::tests::ui_names_no_raw_value` fails on a raw value outside `theme.rs` and on a literal outside `text.rs`. Fix the call site, not the test.
 - Comments only for a gotcha, a required order, or a fact that lives in another file. In Rust, `///` sits on a type, a function or a method, and `//` sits on a constant, a field and a note inside a body. In TypeScript, `//` only: `///` there is a directive.

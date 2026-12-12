@@ -1,4 +1,4 @@
-# gaff
+# Gaff
 
 An open-source desktop app for documents that agents keep up to date with context from work tools. You write markdown, your agent reads Jira, Trello, and Slack when you ask, and your team edits and comments on the same document live.
 

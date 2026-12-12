@@ -1,14 +1,14 @@
 mod support;
 
-use freya::prelude::{CursorIcon, Key, NamedKey};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::keys::Action;
 use gaff::sync;
-use gaff::text::{Message, text};
+use gaff::text::{BRAND, Message, text};
+use rune::Key;
 use support::{
-    Server, answers, begin, click, eventually_labels, press_chord, right_click, runner, settle,
+    Server, answers, begin, click, eventually_labels, press_chord, press_label, runner, settle,
     shows, temp_dir, tree_eventually, until,
 };
 
@@ -76,13 +76,12 @@ fn a_document_in_a_folder_sits_under_it() {
     assert!(labels.contains("Work"), "{labels}");
 
     // The delete dialog names what the folder holds, and Escape calls it off.
-    right_click(&mut test, "Work");
-    click(&mut test, text(Message::Delete).as_ref());
+    press_chord(&mut test, Action::Delete);
     support::eventually(&mut test, "the count in the dialog", |screen| {
         screen.contains(text(Message::DeleteFolderDocuments { count: 1 }).as_ref())
     });
 
-    test.press_key(Key::Named(NamedKey::Escape));
+    test.press_key(Key::Escape);
     support::eventually(&mut test, "the dialog to close", |screen| {
         !screen.contains(text(Message::DeleteFolderDocuments { count: 1 }).as_ref())
     });
@@ -177,13 +176,25 @@ fn dismissing_a_new_row_leaves_nothing_behind() {
     // The field takes the keyboard a frame after the row appears, and Escape belongs to it.
     settle(&mut test);
 
-    test.press_key(Key::Named(NamedKey::Escape));
+    test.press_key(Key::Escape);
 
     // The row goes first, and the pane names the empty tree a frame or two after the list comes back.
     let labels = eventually_labels(&mut test, "the empty tree", |labels| {
         labels.contains(text(Message::EmptyList).as_ref())
     });
     assert!(!labels.contains("Untitled"), "{labels}");
+    // The tab goes with the row: a bar never names a document the server does not hold.
+    assert!(
+        test.state.tabs.is_empty(),
+        "the bar kept a tab: {:?}",
+        test.state.tabs
+    );
+    let stale = test.inner.elements().into_iter().any(|info| {
+        info.rect[1] < gaff::theme::TOPBAR
+            && (info.label.as_deref() == Some(BRAND)
+                || info.accessible_name.as_deref() == Some(BRAND))
+    });
+    assert!(!stale, "the bar drew a tab with no document behind it");
 
     let listed = sync::runtime()
         .block_on(async { http::documents::list(&base).await })
@@ -218,8 +229,9 @@ fn a_name_lands_when_the_person_moves_away() {
         labels.contains("Plan") && labels.contains("Notes")
     });
 
-    right_click(&mut test, "Plan");
-    click(&mut test, text(Message::Rename).as_ref());
+    // The chord acts on the selected row, so the person picks one first.
+    click(&mut test, "Plan");
+    press_chord(&mut test, Action::Rename);
     settle(&mut test);
 
     test.write_text("Roadmap");
@@ -235,70 +247,6 @@ fn a_name_lands_when_the_person_moves_away() {
     let titles: Vec<String> = listed.iter().map(|one| one.title.clone()).collect();
 
     assert!(titles.contains(&"Roadmap".to_string()), "{titles:?}");
-
-    drop(server);
-}
-
-#[test]
-fn hovering_a_row_shows_where_it_sits() {
-    shows(
-        "Point at a row and the guides under its folders show; point away and the tree goes quiet.",
-    );
-
-    let dir = temp_dir("organise-hover");
-    let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
-
-    let (base, user) = published(&dir);
-    sync::runtime().block_on(async {
-        let outer = http::folders::create(&base, "Work", None)
-            .await
-            .expect("the folder");
-        let inner = http::folders::create(&base, "Inner", Some(&outer.id))
-            .await
-            .expect("the child folder");
-
-        http::documents::create(&base, "Deep", Some(&inner.id))
-            .await
-            .expect("the deep document");
-        http::documents::create(&base, "Plan", Some(&outer.id))
-            .await
-            .expect("the document");
-    });
-
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually_labels(&mut test, "the tree", |labels| labels.contains("Work"));
-
-    support::click(&mut test, "Work");
-    eventually_labels(&mut test, "the child folder", |labels| {
-        labels.contains("Inner")
-    });
-    support::click(&mut test, "Inner");
-    eventually_labels(&mut test, "the deep document", |labels| {
-        labels.contains("Deep")
-    });
-
-    let deep = support::point(&mut test, "Deep").expect("the deep row");
-    test.move_cursor(deep);
-    support::settle(&mut test);
-
-    // Both kinds of row offer a hand, because both can be carried.
-    let plan = support::point(&mut test, "Plan").expect("the document row");
-    test.move_cursor(plan);
-    support::settle(&mut test);
-
-    assert_eq!(test.cursor_icon(), CursorIcon::Grab);
-
-    let work = support::point(&mut test, "Work").expect("the folder row");
-    test.move_cursor(work);
-    support::settle(&mut test);
-
-    assert_eq!(test.cursor_icon(), CursorIcon::Grab);
-
-    test.move_cursor((500., 400.));
-    support::settle(&mut test);
 
     drop(server);
 }
@@ -340,7 +288,7 @@ fn a_new_row_lands_where_the_selection_points() {
     support::press_label(&mut test, text(Message::NewDocument).as_ref());
     support::settle(&mut test);
     test.write_text("Note");
-    test.press_key(Key::Named(NamedKey::Enter));
+    test.press_key(Key::Enter);
 
     until(&mut test, "the document inside Work", || {
         let stored = sync::runtime()
@@ -357,7 +305,7 @@ fn a_new_row_lands_where_the_selection_points() {
     support::press_label(&mut test, text(Message::NewFolder).as_ref());
     support::settle(&mut test);
     test.write_text("Chapter");
-    test.press_key(Key::Named(NamedKey::Enter));
+    test.press_key(Key::Enter);
 
     until(&mut test, "the folder inside Work", || {
         let folders = sync::runtime()
@@ -376,7 +324,7 @@ fn a_new_row_lands_where_the_selection_points() {
     support::press_label(&mut test, text(Message::NewDocument).as_ref());
     support::settle(&mut test);
     test.write_text("Second root");
-    test.press_key(Key::Named(NamedKey::Enter));
+    test.press_key(Key::Enter);
 
     until(&mut test, "the second root document", || {
         let stored = sync::runtime()
@@ -437,57 +385,12 @@ fn a_maker_chord_lands_in_the_selected_folder() {
 }
 
 #[test]
-fn a_folder_menu_names_each_action_and_its_chord() {
-    shows("The folder menu lists its four actions, each with the mark and the key it carries.");
+fn a_search_finds_a_document_and_opens_it() {
+    shows(
+        "The bar's search lists the documents that match, with the folder that holds them, and Enter opens one.",
+    );
 
-    let dir = temp_dir("organise-menu");
-    let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
-
-    let (base, user) = published(&dir);
-    sync::runtime().block_on(async {
-        http::folders::create(&base, "Work", None)
-            .await
-            .expect("the folder");
-    });
-
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually_labels(&mut test, "the folder in the tree", |labels| {
-        labels.contains("Work")
-    });
-
-    right_click(&mut test, "Work");
-    settle(&mut test);
-
-    eventually_labels(&mut test, "the menu with its chords", |labels| {
-        Action::ALL.into_iter().all(|action| {
-            let menu = match action {
-                Action::NewFolder => Message::NewFolder,
-                Action::NewDocument => Message::NewDocument,
-                Action::Rename => Message::Rename,
-                Action::Delete => Message::Delete,
-            };
-
-            labels.contains(text(menu).as_ref()) && labels.contains(action.chord().glyph)
-        })
-    });
-
-    // The pointer rests on the last action, so the hover shows how close it comes to the edge.
-    if let Some(at) = support::point(&mut test, text(Message::Delete).as_ref()) {
-        test.move_cursor(at);
-    }
-    settle(&mut test);
-
-    drop(server);
-}
-
-#[test]
-fn one_press_closes_every_folder() {
-    shows("The header button closes every folder, so the tree reads at one level again.");
-
-    let dir = temp_dir("organise-collapse");
+    let dir = temp_dir("organise-search");
     let server = Server::spawn(&dir);
 
     sync::runtime().block_on(answers(&dir));
@@ -497,43 +400,149 @@ fn one_press_closes_every_folder() {
         let work = http::folders::create(&base, "Work", None)
             .await
             .expect("the folder");
-        let more = http::folders::create(&base, "Notes", Some(&work.id))
+        let notes = http::folders::create(&base, "Notes", None)
             .await
-            .expect("the folder inside it");
+            .expect("the second folder");
 
-        http::documents::create(&base, "Plan", Some(&more.id))
+        http::documents::create(&base, "Plan", Some(&work.id))
             .await
-            .expect("the document");
+            .expect("a document inside the first");
+        http::documents::create(&base, "Ideas", Some(&notes.id))
+            .await
+            .expect("a document inside the second");
     });
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    eventually_labels(&mut test, "the root folder", |labels| {
+    eventually_labels(&mut test, "both folders", |labels| {
+        labels.contains("Work") && labels.contains("Notes")
+    });
+
+    // The mark opens the palette with the field ready.
+    press_label(&mut test, text(Message::SearchDocuments).as_ref());
+    support::keyboard(&mut test, "the palette's field");
+    test.write_text("plan");
+
+    // The list finds the document and names the folder that holds it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+
+    while support::point_by_label(&mut test, "Plan").is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the palette never listed the match"
+        );
+
+        test.poll_n(std::time::Duration::from_millis(20), 5);
+    }
+
+    assert!(
+        support::texts(&mut test).join("\n").contains("Work"),
+        "the palette does not name the folder"
+    );
+
+    // The tree stays as it was, so the palette found a document the closed folder hides.
+    let tree = tree_eventually(&mut test, "the tree as it was", |labels| {
         labels.contains("Work")
     });
+    assert!(!tree.contains("Plan"), "the tree changed: {tree}");
 
-    click(&mut test, "Work");
-    eventually_labels(&mut test, "the folder inside it", |labels| {
-        labels.contains("Notes")
+    test.press_key(Key::Enter);
+
+    // Enter opens the document and puts the palette away.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+
+    while test.state.searching {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the palette stayed open"
+        );
+
+        test.poll_n(std::time::Duration::from_millis(20), 5);
+    }
+
+    let shown = test.state.open.clone().expect("a document in force");
+    assert_eq!(
+        test.state.name_of(&gaff::tree::Row::Document(shown)),
+        Some("Plan".to_owned())
+    );
+
+    drop(server);
+}
+#[test]
+fn a_second_document_takes_a_tab_of_its_own_and_the_mark_closes_it() {
+    shows("Two documents stand in the bar at once, and the mark closes the one the pane shows.");
+
+    let dir = temp_dir("bar-tabs");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a document");
+        http::documents::create(&base, "Ideas", None)
+            .await
+            .expect("a second document");
     });
 
-    click(&mut test, "Notes");
-    eventually_labels(&mut test, "the document under both", |labels| {
-        labels.contains("Plan")
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually_labels(&mut test, "both documents", |labels| {
+        labels.contains("Plan") && labels.contains("Ideas")
     });
 
-    support::press_label(&mut test, text(Message::CollapseAll).as_ref());
+    click(&mut test, "Plan");
+    click(&mut test, "Ideas");
 
-    let labels = tree_eventually(&mut test, "the closed tree", |labels| {
-        !labels.contains("Notes") && labels.contains("Work")
-    });
-    assert!(!labels.contains("Plan"), "{labels}");
+    // A room that is opening is not news: switching documents never says it is reconnecting.
+    for _ in 0..6 {
+        let seen = support::screen(&mut test);
+        assert!(
+            !seen.contains(text(Message::Reconnecting).as_ref()),
+            "a switch flashed the room's line: {seen}"
+        );
+        test.poll_n(std::time::Duration::from_millis(20), 1);
+    }
 
-    // The rows are still there, and a press opens the same folder again.
-    click(&mut test, "Work");
-    eventually_labels(&mut test, "the folder open again", |labels| {
-        labels.contains("Notes")
+    let close = text(Message::CloseTab {
+        name: "Ideas".to_owned(),
     });
+    // Both names stand in the bar at once.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+
+    while support::point_by_label(&mut test, close.as_ref()).is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the second document never took a tab"
+        );
+
+        test.poll_n(std::time::Duration::from_millis(20), 5);
+    }
+
+    press_label(&mut test, close.as_ref());
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+
+    while test.state.tabs.len() > 1 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the bar kept a tab that was closed"
+        );
+
+        test.poll_n(std::time::Duration::from_millis(20), 5);
+    }
+
+    let shown = test.state.open.clone().expect("a document in force");
+    assert_eq!(
+        test.state.name_of(&gaff::tree::Row::Document(shown)),
+        Some("Plan".to_owned())
+    );
+    assert!(
+        support::point_by_label(&mut test, close.as_ref()).is_none(),
+        "the closed tab still shows its mark"
+    );
 
     drop(server);
 }

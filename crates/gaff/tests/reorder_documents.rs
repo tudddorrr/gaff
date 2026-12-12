@@ -371,7 +371,13 @@ fn dropping_above_a_folder_lifts_a_document_to_the_root() {
     support::click(&mut test, "Work");
     eventually_labels(&mut test, "the child", |labels| labels.contains("Plan"));
 
-    drag(&mut test, "Plan", "gaff", Band::Middle);
+    // The head of the tree has no words of its own: it is the icon row above the first one.
+    let head = (
+        gaff::theme::SIDEBAR as f64 / 2.,
+        f64::from(gaff::theme::TOPBAR + gaff::theme::space::SM + gaff::theme::BAR_HEIGHT / 2.0),
+    );
+
+    support::drag_to(&mut test, "Plan", head);
 
     settled(&mut test, &base, None, &["Plan"]);
     assert!(order(&base, Some(&work)).is_empty());
@@ -707,10 +713,12 @@ fn a_document_moves_to_the_first_place_in_its_folder() {
     let start = support::point(&mut test, "Beta").expect("the second child");
     let landing = support::point(&mut test, "Work").expect("the folder row");
 
+    let foot = landing.1 + f64::from(gaff::theme::ROW_HEIGHT) * 0.4;
+
     test.press_cursor(start);
-    test.move_cursor((landing.0, landing.1 + 14.));
+    test.move_cursor((landing.0, foot));
     support::settle(&mut test);
-    test.release_cursor((landing.0, landing.1 + 14.));
+    test.release_cursor((landing.0, foot));
 
     until(&mut test, "the first place", || {
         (order(&base, Some(&work)) == ["Beta", "Alpha"]).then_some(())
@@ -899,10 +907,12 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
     let two = support::point(&mut test, "Two").expect("the second document");
     let one = support::point(&mut test, "One").expect("the first document");
 
+    let under = one.1 + f64::from(gaff::theme::ROW_HEIGHT) / 3.;
+
     test.press_cursor(two);
-    test.move_cursor((one.0, one.1 + 12.));
+    test.move_cursor((one.0, under));
     support::settle(&mut test);
-    test.release_cursor((one.0, one.1 + 12.));
+    test.release_cursor((one.0, under));
 
     until(&mut test, "the second document last", || {
         (order(&base, Some(&work)) == ["One", "Two"]).then_some(())

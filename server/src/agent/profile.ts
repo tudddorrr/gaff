@@ -43,6 +43,13 @@ async function existing(em: EntityManager, owner: UserId): Promise<AgentProfile 
   return em.fork().findOne(AgentProfile, { userId: owner })
 }
 
+// The key as stored, for the device's own page. Every other answer leaves it out.
+export async function deviceKey(em: EntityManager, owner: UserId): Promise<string> {
+  const profile = await existing(em, owner)
+
+  return profile?.keyEnc ?? ''
+}
+
 export async function readProfile(em: EntityManager, owner: UserId): Promise<ProfileView> {
   const profile = await existing(em, owner)
 

@@ -5,8 +5,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use rune::Waker;
 use serde::Deserialize;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as Frame;
 use yrs::encoding::read::{Cursor, Read};
 use yrs::encoding::write::Write;
@@ -110,10 +111,19 @@ impl From<yrs::error::UpdateError> for Error {
     }
 }
 
+// A replica a unit test drives on its own has no window to wake.
+#[cfg(test)]
+fn quiet() -> Waker {
+    std::sync::Arc::new(|| {})
+}
+
 /// How the socket to the room stands, so the pane can word it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Live {
-    // No socket yet, or one that just ended: the retry loop is running.
+    /// The first attempt, before anything has been reached: a room opening is not news, so this
+    /// says nothing on screen.
+    Opening,
+    // A socket that ended: the retry loop is running.
     Waiting,
     Open,
     // A refusal ends the retries, so this state stays until the document changes.
@@ -125,12 +135,14 @@ pub struct Replica {
     text: TextRef,
     chat: ArrayRef,
     outbox: mpsc::UnboundedSender<Vec<u8>>,
-    changes: watch::Sender<u64>,
-    live: watch::Sender<Live>,
+    live: std::sync::Mutex<Live>,
+    // Asks the window for a frame, because an idle window draws nothing and the room answers on
+    // a thread of its own.
+    waker: Waker,
 }
 
 impl Replica {
-    fn new(outbox: mpsc::UnboundedSender<Vec<u8>>) -> Self {
+    fn new(outbox: mpsc::UnboundedSender<Vec<u8>>, waker: Waker) -> Self {
         // Yjs measures text in UTF-16 units, so the indices here must count the same unit.
         let doc = Doc::with_options(Options {
             offset_kind: OffsetKind::Utf16,
@@ -138,16 +150,14 @@ impl Replica {
         });
         let text = doc.get_or_insert_text(TEXT);
         let chat = doc.get_or_insert_array(CHAT);
-        let (changes, _) = watch::channel(0);
-        let (live, _) = watch::channel(Live::Waiting);
 
         Self {
             doc,
             text,
             chat,
             outbox,
-            changes,
-            live,
+            live: std::sync::Mutex::new(Live::Opening),
+            waker,
         }
     }
 
@@ -203,27 +213,20 @@ impl Replica {
         });
     }
 
-    // Wakes a reader after a remote update lands.
-    pub fn changed(&self) -> watch::Receiver<u64> {
-        self.changes.subscribe()
-    }
-
     pub fn live(&self) -> Live {
-        *self.live.borrow()
-    }
-
-    // Wakes a reader when the socket opens, drops, or is refused.
-    pub fn watched(&self) -> watch::Receiver<Live> {
-        self.live.subscribe()
+        *self.live.lock().unwrap_or_else(|held| held.into_inner())
     }
 
     fn set_live(&self, now: Live) {
-        self.live.send_if_modified(|state| {
-            let seen = *state != now;
-            *state = now;
+        let mut held = self.live.lock().unwrap_or_else(|held| held.into_inner());
+        let changed = *held != now;
 
-            seen
-        });
+        *held = now;
+        drop(held);
+
+        if changed {
+            (self.waker)();
+        }
     }
 
     fn state_vector(&self) -> StateVector {
@@ -241,7 +244,8 @@ impl Replica {
         txn.apply_update(decoded)?;
         drop(txn);
 
-        self.changes.send_modify(|count| *count += 1);
+        // The text, the chat and the socket's state all arrive here, so one wake covers them.
+        (self.waker)();
 
         Ok(())
     }
@@ -275,6 +279,7 @@ impl Sync {
         dir: &Path,
         document: DocumentId,
         actor: &UserId,
+        waker: Waker,
     ) -> Self {
         let (outbox, queued) = mpsc::unbounded_channel();
 
@@ -283,7 +288,7 @@ impl Sync {
             dir: dir.to_path_buf(),
             document,
             token: token(actor),
-            replica: Arc::new(Replica::new(outbox)),
+            replica: Arc::new(Replica::new(outbox, waker)),
             outbox: queued,
         }
     }
@@ -483,7 +488,7 @@ mod tests {
         let document: DocumentId = "0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11".parse().unwrap();
         let actor: UserId = "6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b".parse().unwrap();
 
-        Sync::open(None, &dir, document, &actor).replica()
+        Sync::open(None, &dir, document, &actor, quiet()).replica()
     }
 
     #[test]
@@ -494,6 +499,36 @@ mod tests {
         text.set_text("# Title\n\nbody!");
 
         assert_eq!(text.text(), "# Title\n\nbody!");
+    }
+
+    // A room answers on a thread of its own and an idle window draws nothing, so the replica has
+    // to ask for the frame that reads it.
+    #[test]
+    fn a_remote_update_asks_the_window_for_a_frame() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let woke = std::sync::Arc::new(AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&woke);
+        let (outbox, mut queued) = mpsc::unbounded_channel();
+        let replica = Replica::new(
+            outbox,
+            std::sync::Arc::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+
+        replica.insert(0, "hi");
+        let update = queued
+            .try_recv()
+            .expect("the edit was queued for the socket");
+        let before = woke.load(Ordering::SeqCst);
+
+        replica.apply(&update).expect("a valid update");
+
+        assert!(
+            woke.load(Ordering::SeqCst) > before,
+            "the window was never asked to draw the update"
+        );
     }
 
     #[test]

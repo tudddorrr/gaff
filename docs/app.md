@@ -1,50 +1,51 @@
 # The app
 
-One window: a folder tree on the left, a document on the right. The tree comes from the HTTP API, the text from the room.
+One window: a bar of open documents across the top, a folder tree on the left, the document in the middle, the chat card on the right. The tree comes from the HTTP API, the text from the room.
 
 ## How it works
 
+- The window draws its own bar across the top, 44 tall. The platform's traffic lights sit at its leading edge, then two marks: the search and the chat. A tab for every document a person has open follows them, and the empty stretch drags the window.
+- A tab names its document and takes the card's fill while the pane shows it. Its name stops at 160 px and the rest elides, so three open documents never squeeze the bar. The mark on the tab in force closes it, and the pane falls back to the tab beside it. A press on a tab shows that document.
+- The search mark opens a palette over the window: a field at its head and, under it, the documents whose name holds the words, each with the folder that holds it. A folder that is closed still gives up what it hides. The arrows move, Enter or a press opens the document the row names, and Escape, a press outside, or the mark again puts the palette away. ⌘K on a Mac, Ctrl+K elsewhere, opens it wherever the keyboard was.
+- Both bar marks take the tab's fill under the pointer, and the chat mark keeps it while the chat shows.
+- The chat mark puts the chat away and brings it back. A window with no room open shows no chat at all.
+- The foot of the tree holds how the room stands, then the Settings row that opens the agent page.
+- A search narrows the tree: a row whose name holds the words stays, with the folders over it, and a folder opens to show a match inside it. An empty field leaves every row where it was.
+- The key is the one thing the device reads back: `GET /agent-profile/key` answers it, for the page that masks, reveals and replaces it. Every other answer leaves it out, and the remote role must never register that route.
 - The server mints one local `User` on first boot and publishes its id under the URL in `server.url`. The client reads that line, so every document it creates has an owner and every room has an actor.
 - Folders and documents are flat lists over HTTP: `GET` and `POST /folders`, `PATCH` and `DELETE /folders/:id`, and the same four for `/documents`. The client nests folders itself.
 - A document is a row plus a room. `POST /documents` creates the row a room needs. Text never passes through HTTP.
-- The pane carries its own bar: the document's name at its left end, the view switcher at its right, and a hairline under it for the width of the pane. The bar keeps the sidebar's inset above it and the height of the sidebar's brand row, so the name, the brand and the four icons stand on one line.
-- The pane holds one view at a time. The switcher carries two marks, a pencil for the editor and an eye for the preview, and the one in force takes the accent on a grey fill. The preview is the view the pane opens on; the editor puts the source field in its place at the same width, so neither view ever sits beside the other. Both give their text the same 16 px inset, and the field carries that inset itself, so the pane adds none of its own. A pane with no document carries no bar.
-- The source field is `Input::multiline` over a `String`. A change becomes a diff of the common prefix and the common suffix, so one keystroke appends one small update to the `Y.Text`.
-- A remote update sets the pane text back, which replaces the field content. The caret lands at the end.
+- The tree is a Rune sidebar: one row per folder and document, each with its mark first and its name after. A level inside steps in by the kit's indent, and a folder's mark opens with the folder, so the shape says what a press will do. The row under the pointer and the row in force take the kit's selected fill.
+ The third leaves every row at its own level, and changes nothing on the server. The selected row names the level: under the selected folder, or beside the selected document, and at the root when nothing is selected.
+- A right press opens the row's menu where the pointer is. The platform draws it: four actions on a folder, two on a document, each with the chord it answers. A folder's menu also makes a folder or a document inside it.
+- The window answers those chords with no menu open: New folder, New document, Rename and Delete. The chord acts on the selected row, which is the row the menu would act on. Each row's press selects it.
+- The row's menu opens its name for typing. The field opens on the whole name with all of it taken, so the first keystroke replaces it, and it takes the type of the name it replaces. Enter, or a press on any other row or control, sends the `PATCH`. Escape on a row that was never named removes it. The row keeps its old name to a screen reader until the request lands.
+- A press on a folder row opens or closes it, and a press on a document row opens the document and gives it the keyboard.
+- The pane is one editable surface. It holds the room's markdown and draws it with the marks that give it its shape: a heading steps up, emphasis gains weight or slant, code takes the mono face, and a link carries the accent. The text a person sees is the text the room holds.
+- A change becomes a diff of the common prefix and the common suffix, so one keystroke appends one small update to the `Y.Text`. A remote update takes the room's text and leaves the caret where the person had it.
 - The tree and the chat take a drag from their own edge, so a person sets how much room each holds. A drag stops at a width that still holds the words: 160 px for the tree, 240 for the chat, and the pane keeps whatever is left.
-- The chat stands in a column on the right, and only beside a document that has a name. A document holds `Untitled` until a person names it, so a new document takes its room and its chat together. The column lists the room's lines, each under its writer's name, and an agent's line carries the accent colour on that name.
-- The settings icon in the sidebar header puts a screen in place of the workspace, so the tree and the chat stand down while it holds. Its rail takes the tree's width, background and edge, and lists the pages as rows: a mark, then the name, and grey for the page in force. Escape, or the back mark at the rail's head, returns the window to where it stood.
-- The Agents page holds the form: name, instructions, model, base URL, key. The key box opens blank and says whether a key is stored, because the server never sends one back, and the form says the key stays on this device. Save writes the profile and leaves the page in place.
-- The Appearance page holds the view the window opens on, the preview or the editor. The choice lands in `state.json` at once, and the pane's switcher still changes the view for the session.
-- The sidebar draws one hairline, on its right edge, and the chat draws one on its left, so the window reads as three panels and a divider between them is invisible until the pointer finds it.
-- The sidebar shows folders that expand, with their documents under each. Every row draws its mark first, then its name, so a folder and a document at one level hold the same two columns. A level inside steps in by one indent and lands under the name above it. A folder's mark opens with the folder, so the shape says what a press will do. A folder and a document take the same type. A guide line under an open folder runs in that folder's mark column from the folder down to the row a drop would touch, one line per level, and only while that row is hovered or aimed at. A row past the pointer in the same level draws no guide. A row offers an open hand, and a closed one while it is carried. With no document at all, the pane offers one New document button.
-- Three icon buttons in the sidebar header make a document, make a folder, and close every folder, in that order. The third leaves every row at its own level, and changes nothing on the server. The selected row names the level: under the selected folder, or beside the selected document, and at the root when nothing is selected. A press on any row selects it, and the selected row is the one drawn grey. A new folder arrives as a row named `New folder`, already open for typing.
-- A folder row's context menu makes a folder or a document inside it, so the row under the pointer names the place.
-- A row's menu holds one width, so the four actions read the same on a folder and on a document. Each action draws a mark, then its name, then its chord at the right edge, and the menu keeps a margin round them. A row highlights like a tree row does: the same corner, the same fill. A hairline stands above Delete, and Delete takes the danger colour.
-- The window answers those chords with no menu open: New folder, New document, Rename and Delete. The chord acts on the selected row, which is the row the menu would act on.
-- A new document does the same: the pane shows it and the tree takes its name. Its body opens as `# <title>`, written as the name is committed, so a document starts with the heading it is named by.
-- The row's menu opens its name for typing. The field starts empty and shows the old name as a hint, so the first keystroke replaces it. It takes the type of the name it replaces, so the row keeps its size. Enter, or a press on any other row or control, sends the `PATCH`. The keyboard leaving the field for anything else puts the old name back. Escape on a row that was never named removes it. A press on a folder row opens or closes it, and a press on a document row opens the document.
+- While the agent has no model, no address or no key, which are the three a run needs, the chat is one block and no field: the robot's mark, No agent yet, what an agent reads and where the key lives, then Set up an agent, which opens the page that holds the three. A message is never typed into a room that cannot answer it.
+- The chat is a card on the window rather than a third column: it keeps a small margin on every side but the one the drag finds, its own hairline, fill and small corner. It stands on the right, and only beside a document that has a name. A document holds `Untitled` until a person names it, so a new document takes its room and its chat together. The column lists the room's lines, each under its writer's name, and an agent's line carries the accent colour on that name.
+- The Settings row at the foot of the tree puts a page in place of the workspace, so the tree and the chat stand down while it holds. The page draws the same bar as the window, holding the way back and the page's name. Its rail takes the tree's width and edge, and lists the pages as rows: a mark, then the name, and the page in force takes the row's selected fill. The form is one column 480 wide, centred, with a label over each field. Escape, or the back mark, returns the window to where it stood.
+- The Agents page holds the form: name, instructions, model, base URL, key. Each box carries its own label, and each but the key names what it wants while it holds nothing. The key box opens on the key the device holds, in plain sight, with an eye at its end that hides or reads it; Save puts it back under dots.
+- Save can always be pressed. The four boxes a run needs — name, model, base URL and key — say *This field is required.* under themselves when they are empty, and a base URL that is not one says so, so nothing is sent until they stand. The instructions may stay empty.
+- The sidebar draws one hairline, on its right edge, so the window reads as two rooms with a card on the right.
+- A document drags. A line under a row says it will land there, in that row's level, indented to that level so a shallow drop draws a longer line than a deep one. Dropping on a folder row puts it inside; the head of the tree puts it at the top; the room under the last row puts it last. One `PATCH` carries the new parent and the new position.
+- The tree takes the drop at once and the request follows, so the next carry reads the order on screen. The row keeps its key, so the drawn rows spring to their new places.
 - A carried row resting on a closed folder for 550 ms opens that folder, so a drop can aim inside it.
-- A carried row shows its name in a small chip beside the pointer, set 8px away so it stays close but never under the cursor. It appears as soon as the press travels 4px, before any target is found.
-- A landing that would leave the row where it already sits draws no mark: no line, no wash.
-- A document drags. A line under a row says it will land there, in that row's level, drawn last so a nesting guide never cuts it, and indented to that level so a shallow drop draws a longer line than a deep one; dropping on a folder row always puts it inside — a document never lands above a folder, at any level — the header puts it at the head of the documents with the line drawn under the folders, and the room under the last row puts it last. One `PATCH` carries the new parent and the new position.
-- The tree takes the drop at once and the request follows, so the next carry reads the order on screen.
-- A row that lands slides from its old place into its new one over 180 ms, painted over what it passes. A press stops the slide.
-- A release anywhere ends a carry: on a row, on the header, on the page, or at the window edge.
-- A press is a carry only once it travels 4 px, and a release either finishes the carry or counts as a click on the row it started on, never both.
-- The row's context menu renames it or deletes it. The server answers 409 to a folder that would move inside itself.
-- The two maker chords answer the same as the header icons, so a chord shown in the menu and an icon in the header never disagree. The icons name their chord to a screen reader.
-- A chord stays quiet while a name field or the delete confirm holds the keyboard, and Delete stays quiet while the document field is focused. A typed key then edits text, and never removes a row.
-- A failed request puts one line above the tree with Retry beside it. The line stays until the request works or the person dismisses it.
+- A release anywhere ends a carry: on a row, on the header, or at the window edge.
+- A folder a carried row would land in takes the selected fill while it is aimed at.
+- A press is a carry only once the pointer travels, so a press that never moves is a click on the row it started on.
+- A failed request says so in a toast centred over the window's foot, clear of the chat's field and the tree's own row: the sentence is read whole wherever the person was. A tree request's toast carries Retry; every toast carries a close mark and stays until the request works or the person dismisses it.
+- A box of the settings form that cannot be sent as it stands says so under itself, in the danger colour, with its edge drawn to match: an address that is not one is answered at the base URL, not at the foot of the page, and it says what the box wants: must be a web address, starting with http:// or https://. The line goes as soon as the box is edited.
 - A room that drops draws one line at the foot of the sidebar, Reconnecting..., and the line goes when the room answers again. A refusal draws Cannot open this document. instead, in the danger colour.
 - Deleting a document takes its `document_update`, comment and `agent_edit_source` rows with it, through the foreign keys SQLite enforces.
 - Deleting a folder takes the folders under it and their documents. The confirm names how many documents go.
-- `state.json` in the data directory holds the open document, the open folders, the selected row and the view the window opens on, so the window comes back as it was left. A row or a folder the server no longer holds is dropped from it.
+- `state.json` in the data directory holds the open document, the open folders and the selected row, so the window comes back as it was left. A row or a folder the server no longer holds is dropped from it.
 
 ## Rules
 
 - The client reads and writes through the API, never the database.
-- The pane shows the rendered text first. A person writes only after pressing the pencil mark, and the field takes the whole pane rather than a share of it.
 - A chat line names its writer from `GET /users`, and a writer the server does not list reads as Someone.
 - A message goes to `POST /documents/:id/messages`, which answers 202. The run's reply arrives in the room like any other update, so a message needs no local echo.
 - HTTP creates the document row. A room needs it, so a room never comes first.
@@ -54,25 +55,24 @@ One window: a folder tree on the left, a document on the right. The tree comes f
 - A position is taken from the neighbours of the same kind. A folder beside a document never enters the midpoint, or a level that mixes the two would refuse the first place.
 - A dropped document takes the midpoint between the documents it lands between, so one request moves it and nothing else is renumbered.
 - A folder takes a place among folders, or moves into one, and never among documents. A folder row answers a carried folder with its top and bottom thirds to reorder. A carried document gets "inside" on its top two thirds and "the first place inside" on its foot.
-- Type comes from the `font` table: 16 px for the document, 14 px for the sidebar and its labels, 12 px for captions, and six heading levels one rung apart above the document size. A view names a token, never a size, and the rows keep 32 px, so the type moves and the hit areas do not.
-- The line a folder draws always sits under that folder row, never above it.
-- The folder that would take a carried row, and every row of it in sight, is washed in a faint accent, drawn as one block: rounded at its two ends and square between them. A folder offers neither itself nor anything it holds.
-- A new row takes one past its last sibling as `position`.
-- A chord lives in `keys.rs`, one entry per action: the modifier, the key and the printed glyph. The menu and the window read that one entry, so a chord shown is a chord that runs.
+- Type and colour come from Rune: `Kit::neutral` for the window, `tok::type_` for the pane. `crate::theme` holds the sizes the code names, and a view names a token and never a value. The rows keep 28 px with 4 of air between them, so the type moves and the hit areas do not.
+- A chord lives in `keys.rs`, one entry per action: Rune's own spelling of the modifier, the key and the printed label. The menu and the window read that one entry, so a chord shown is a chord that runs.
 - A dropped room retries by itself, and each attempt waits twice as long as the one before, up to five seconds. A refusal ends the retries, because the same attempt fails until the token or the document changes.
-- macOS takes the command key, Windows and Linux take control, chosen at build time from the target. A glyph sits beside its key, so a signpost cannot drift from the key it runs.
+- Rune resolves the modifier per platform: the command key on a Mac, control elsewhere.
 
 ## Not now
 
-- Drag to move. A folder picker in the context menu covers a tree this small.
-- A caret that survives a remote update. The pane holds a `String`, so the answer arrives at the end of the text.
-- Undo across a reload. Freya's editor keeps undo for the session; Yjs could carry one later.
+- An Appearance page. It held one choice, the view the window opens on, and the pane has one view now, so the page had nothing left to ask.
+- A title on the tree's rows for the whole path. The tree shows the level a row sits at and no more.
+- A caret that survives a remote update with the undo history intact. The caret stays; the history does not.
+- Undo across a reload. The editor keeps undo for the session; Yjs could carry one later.
 - A trash. Delete is final, behind one confirm.
-- A text size control. The type is fixed in the theme, and the Appearance page holds one choice only.
+- A text size control. Rune carries the type scale, and the window names no size of its own.
 - Remapping a chord. `keys.rs` holds the map, one entry per action, and no surface reads it for a choice yet.
-- Arrow keys inside an open menu. Freya gives a menu its own focus, and its rows answer the pointer only.
+- The row menu under test. The platform draws it, and a headless run cannot click it, so the chords carry the coverage and the menu shares their table.
 - A tooltip on the header icons naming their chord. The chord reaches the accessibility tree and the menu, not a hover.
-- A size that follows the operating system. Freya 0.5 scales the window by the display factor, and sends no text-only setting.
+- The nesting guide. The kit row steps in by its indent and draws no line per level, so a deep tree reads by indentation alone.
+- The wash over a whole branch. The kit row paints one fill for the row it lands in, so the folder it takes is marked and its holders are not.
 - A chat that follows the newest line. A line arrives below the fold, and a person scrolls.
-- A tint on the block an agent wrote. `MarkdownViewer` takes no hook per block, so this needs a renderer of our own.
+- A tint on the block an agent wrote. The pane is one field, and the field takes no hook per block.
 - A key in the operating system's store. The form writes it to the local database in clear text, and the form says the key stays on this device.

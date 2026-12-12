@@ -1,168 +1,189 @@
-use freya::prelude::*;
+use rune::{El, ScrollSpec, Tx, col, icon, row, text, text_input};
+use rune_kit::Kit;
 
-use crate::keys;
-use crate::sync::ChatEntry;
-use crate::text::{Message, text};
-use crate::theme::{self, radius, space, stroke, use_palette};
-use crate::ui::{Screen, button, write};
+use crate::screen::Screen;
+use crate::text::{self as words, Message};
+use crate::theme::{self, icon as marks, space};
 
-const LINE_HEIGHT: f32 = space::MD * 3.;
+/// The room's lines and the field a person asks from, on a card of its own.
+pub fn chat(s: &Screen, k: &Kit) -> El {
+    let width = s.chat_width;
+    // Without a model, an address and a key, there is nothing to ask: the card says so instead.
+    let held = match s.agent_ready() {
+        true => ready(s, k, width),
+        false => no_agent(k, width),
+    };
 
-/// The room's chat beside the document. A message goes to the server, and the run answers here.
-pub struct Chat {
-    screen: Screen,
+    // The card keeps 8 of air round it, so it reads as a thing on the window and not a column.
+    row()
+        .key("chat-wrap")
+        .w(width + space::SM)
+        .h_full()
+        .shrink()
+        // No air on the grip's side: the card sits against the edge the drag finds.
+        .pt(space::SM)
+        .pr(space::SM)
+        .pb(space::SM)
+        .child(held)
 }
 
-impl Chat {
-    pub fn new(screen: &Screen) -> Self {
-        Self {
-            screen: screen.clone(),
-        }
-    }
-}
-
-// The signals decide what the chat draws, so one window stands for the same chat.
-impl PartialEq for Chat {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-// A component, so a window that shows no chat leaves its hooks out of the window's own count.
-impl Component for Chat {
-    fn render(&self) -> impl IntoElement {
-        panel(&self.screen)
-    }
-}
-
-fn panel(screen: &Screen) -> Element {
-    let palette = use_palette();
-    let field = use_a11y();
-
-    rect()
-        .width(Size::fill())
-        .height(Size::fill())
-        .content(Content::flex())
-        .background(palette.raised)
-        .border(
-            Border::new()
-                .width(BorderWidth {
-                    left: stroke::HAIRLINE,
-                    ..Default::default()
-                })
-                .fill(palette.hairline),
-        )
+// The card's own chrome: its fill, hairline, corner and padding.
+fn card(k: &Kit, width: f32) -> El {
+    col()
+        .key("chat")
+        .w(width)
+        .grow(1.0)
+        .min_w(0.0)
         .padding(space::MD)
-        .spacing(space::SM)
-        .child(header())
-        .child(lines(screen))
-        .child(composer(screen, field))
-        .into_element()
+        .gap(space::MD)
+        .radius(k.radius.sm)
+        .border(theme::stroke::HAIRLINE, k.c.border_base)
+        .fill(k.c.bg_base)
 }
 
-fn header() -> Element {
-    rect()
-        .horizontal()
-        .width(Size::fill())
-        .height(Size::px(theme::BAR_HEIGHT))
-        .cross_align(Alignment::Center)
-        .child(label().body().theme_color().text(text(Message::Chat)))
-        .into_element()
-}
+fn ready(s: &Screen, k: &Kit, width: f32) -> El {
+    let mut body = col()
+        .key("chat-body")
+        .w_full()
+        .gap(space::LG)
+        .grow(1.0)
+        .min_h(0.0);
 
-fn lines(screen: &Screen) -> Element {
-    let palette = use_palette();
-    let entries = screen.chat.read().clone();
-
-    // An empty room names the one thing to do, in the middle of the space it has.
-    if entries.is_empty() {
-        return rect()
-            .width(Size::fill())
-            .height(Size::flex(1.))
-            .center()
-            .child(
-                label()
-                    .body()
-                    .color(palette.muted)
-                    .text(text(Message::FirstMessage)),
-            )
-            .into_element();
+    if s.chat.is_empty() {
+        body = body.child(
+            text(words::text(Message::FirstMessage).into_owned())
+                .font(k.ty.ui)
+                .color(k.c.text_faint),
+        );
     }
 
-    let listed: Vec<Element> = entries.iter().map(|entry| line(screen, entry)).collect();
+    for (index, entry) in s.chat.iter().enumerate() {
+        let who = match entry.agent {
+            true => s
+                .profile
+                .as_ref()
+                .map(|profile| profile.display_name.clone())
+                .unwrap_or_else(|| words::text(Message::Someone).into_owned()),
+            false => s
+                .person_name(&entry.author)
+                .unwrap_or_else(|| words::text(Message::Someone).into_owned()),
+        };
+        let ink = match entry.agent {
+            true => k.c.text_accent,
+            false => k.c.text_muted,
+        };
 
-    rect()
-        .width(Size::fill())
-        .height(Size::flex(1.))
+        body = body.child(
+            col()
+                .key(format!("message/{index}"))
+                .w_full()
+                .gap(space::XS)
+                .child(text(who).font(k.ty.small).color(ink))
+                .child(
+                    text(entry.text.clone())
+                        .font(k.ty.ui)
+                        .color(k.c.text_base)
+                        .wrap()
+                        .w_full(),
+                ),
+        );
+    }
+
+    card(k, width)
         .child(
-            ScrollView::new().expanded().show_scrollbar(true).child(
-                rect()
-                    .width(Size::fill())
-                    .spacing(space::SM)
-                    .children(listed)
-                    .into_element(),
+            row()
+                .key("chat-header")
+                .w_full()
+                .h(space::XL)
+                .items_center()
+                .child(
+                    text(words::text(Message::Chat).into_owned())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base),
+                ),
+        )
+        .child(
+            col()
+                .key("chat-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(body.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0)),
+        )
+        .child(composer(s, k))
+}
+
+// The no-agent state: one block at the card's head, and no field under it.
+fn no_agent(k: &Kit, width: f32) -> El {
+    card(k, width).child(
+        col()
+            .key("no-agent")
+            .w_full()
+            .gap(space::MD)
+            .child(icon(&marks::AGENTS, theme::font::XXL).color(k.c.text_muted))
+            .child(
+                text(words::text(Message::NoAgentYet).into_owned())
+                    .font(k.ty.ui_medium)
+                    .color(k.c.text_base),
+            )
+            .child(
+                text(words::text(Message::NoAgentText).into_owned())
+                    .font(k.ty.ui)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .w_full(),
+            )
+            .child(
+                row()
+                    .key("set-up-agent")
+                    .role("button")
+                    .label(words::text(Message::SetUpAgent).into_owned())
+                    .cursor(rune::Cursor::Pointer)
+                    .on_press(|s: &mut Screen, tx: &mut Tx| {
+                        s.open_settings();
+                        tx.instant();
+                    })
+                    .child(
+                        text(words::text(Message::SetUpAgent).into_owned())
+                            .font(k.ty.ui)
+                            .color(k.c.text_accent),
+                    ),
             ),
-        )
-        .into_element()
+    )
 }
 
-fn line(screen: &Screen, entry: &ChatEntry) -> Element {
-    let palette = use_palette();
-    let name = match screen.person_name(&entry.author) {
-        Some(name) => name,
-        None => text(Message::Someone).into_owned(),
-    };
-    // An agent line takes the accent on its name, so a reply reads apart from the ask.
-    let color = if entry.agent {
-        palette.accent
-    } else {
-        palette.muted
-    };
-
-    rect()
-        .width(Size::fill())
-        .spacing(space::XXS)
-        .child(label().caption().color(color).text(name))
-        .child(label().theme_color().max_lines(12).text(entry.text.clone()))
-        .into_element()
-}
-
-fn composer(screen: &Screen, field: AccessibilityId) -> Element {
-    let screen_for_value = screen.clone();
-    let value = WritableSetter::new(screen.draft, move |draft: String| {
-        write(screen_for_value.draft, draft);
-    });
-    let send = {
-        let screen = screen.clone();
-
-        move |_: Event<PressEventData>| screen.send()
-    };
-    let on_submit = {
-        let screen = screen.clone();
-
-        move |_: String| screen.send()
-    };
-
-    rect()
-        .horizontal()
-        .width(Size::fill())
-        .spacing(space::SM)
-        .content(Content::flex())
-        .cross_align(Alignment::Center)
+// The field to ask from: the page's own ground inside the card, with the send mark at its end.
+fn composer(s: &Screen, k: &Kit) -> El {
+    row()
+        .key("composer")
+        .w_full()
+        .h(theme::space::XXXL)
+        .pl(space::MD)
+        .pr(space::XS)
+        .gap(space::XS)
+        .items_center()
+        .radius(k.radius.sm)
+        .fill(k.c.page)
         .child(
-            // The field carries its own line and its own name, so it needs no box.
-            Input::new(value)
-                .a11y_id(field)
-                .theme_layout(InputLayoutThemePartial {
-                    corner_radius: Some(Preference::Specific(CornerRadius::new_all(radius::SM))),
-                    padding: Some(Preference::Specific(Gaps::new_all(space::SM))),
-                })
-                .width(Size::flex(1.))
-                .height(Size::px(LINE_HEIGHT))
-                .placeholder(text(Message::AskPlaceholder).into_owned())
-                .on_pre_key_down(keys::hands_over)
-                .on_submit(on_submit),
+            text_input(&s.draft, k.ty.ui)
+                .key("draft")
+                .label(words::text(Message::AskPlaceholder).into_owned())
+                .grow(1.0)
+                .shrink()
+                .color(k.c.text_base)
+                .caret(k.c.text_base, k.selection())
+                .placeholder(
+                    words::text(Message::AskPlaceholder).into_owned(),
+                    k.c.text_faint,
+                )
+                .on_edit(|s: &mut Screen| &mut s.draft)
+                .on_submit(|s: &mut Screen, _: &mut Tx| s.send()),
         )
-        .child(button::primary(Message::Send, send))
-        .into_element()
+        .child(
+            icon(&marks::SEND, theme::font::MD)
+                .key("chat-send")
+                .color(k.c.text_accent)
+                .cursor(rune::Cursor::Pointer)
+                .on_press(|s: &mut Screen| s.send()),
+        )
 }

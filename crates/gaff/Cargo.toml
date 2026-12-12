@@ -6,15 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-freya = { version = "0.5", features = ["icons-lucide", "markdown"] }
 futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 yrs = "0.28"
-
-[dev-dependencies]
-freya-core = "0.5"
-freya-testing = "0.5"

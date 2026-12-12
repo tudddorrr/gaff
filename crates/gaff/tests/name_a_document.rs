@@ -1,15 +1,15 @@
 mod support;
 
-use freya::prelude::{Key, NamedKey};
 use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
+use rune::Key;
 use support::{
-    Server, answers, begin, click, eventually, eventually_labels, point, press_chord, press_label,
-    right_click, runner, settle, shows, temp_dir,
+    Server, answers, begin, click, eventually, eventually_labels, point, press_chord, runner,
+    settle, shows, temp_dir,
 };
 
 // The letter a maker chord carries, which must never reach the document.
@@ -47,16 +47,13 @@ fn a_new_document_opens_its_name_for_typing() {
     settle(&mut test);
 
     test.write_text("Notes");
-    test.press_key(Key::Named(NamedKey::Enter));
+    test.press_key(Key::Enter);
 
     eventually_labels(&mut test, "the typed name in the tree", |labels| {
         labels.contains("Notes")
     });
 
-    // The body opens with the name it was just given. The pane shows it rendered, so the mark is
-    // in the field behind Edit.
-    press_label(&mut test, text(Message::Editor).as_ref());
-
+    // The body opens with the name it was just given, on the one surface the pane holds.
     eventually(&mut test, "the heading in the pane", |screen| {
         screen.contains("# Notes")
     });
@@ -76,10 +73,10 @@ fn a_new_document_opens_its_name_for_typing() {
 }
 
 #[test]
-fn a_row_renames_from_its_menu() {
-    shows("The menu opens the name of a row, and Enter keeps the new one.");
+fn a_row_renames_from_its_chord() {
+    shows("The chord the menu shows opens the name with no menu open.");
 
-    let dir = temp_dir("naming-rename");
+    let dir = temp_dir("naming-chord");
     let server = Server::spawn(&dir);
 
     sync::runtime().block_on(answers(&dir));
@@ -97,16 +94,14 @@ fn a_row_renames_from_its_menu() {
         screen.contains("Plan")
     });
 
-    right_click(&mut test, "Plan");
-    click(&mut test, text(Message::Rename).as_ref());
+    click(&mut test, "Plan");
     settle(&mut test);
 
-    eventually(&mut test, "the row open for typing", |screen| {
-        screen.contains("Plan")
-    });
+    press_chord(&mut test, Action::Rename);
+    settle(&mut test);
 
     test.write_text("Roadmap");
-    test.press_key(Key::Named(NamedKey::Enter));
+    test.press_key(Key::Enter);
 
     eventually_labels(&mut test, "the new name in the tree", |labels| {
         labels.contains("Roadmap") && !labels.contains("Plan")
@@ -183,8 +178,8 @@ fn a_name_that_loses_the_keyboard_keeps_the_old_one() {
 }
 
 #[test]
-fn a_folder_named_from_its_menu_keeps_what_it_holds() {
-    shows("A folder takes a new name from its menu, and what it holds stays in sight.");
+fn a_folder_renamed_keeps_what_it_holds() {
+    shows("A folder takes a new name from its chord, and what it holds stays in sight.");
 
     let dir = temp_dir("naming-folder");
     let server = Server::spawn(&dir);
@@ -209,27 +204,29 @@ fn a_folder_named_from_its_menu_keeps_what_it_holds() {
         screen.contains("Work")
     });
 
-    // The mark is the control that opens a folder, and it answers at once.
+    // The row opens its folder, so what it holds comes into sight.
     click(&mut test, "Work");
     eventually(&mut test, "the document inside it", |screen| {
         screen.contains("Plan")
     });
 
-    right_click(&mut test, "Work");
-    click(&mut test, text(Message::Rename).as_ref());
+    press_chord(&mut test, Action::Rename);
     settle(&mut test);
 
     // The name is open for typing and the folder still shows what it holds.
     eventually_labels(&mut test, "the folder open for typing", |labels| {
-        labels.contains("Plan") && !labels.contains("Work")
+        labels.contains("Plan")
     });
 
     test.write_text("Build");
-    test.press_key(Key::Named(NamedKey::Enter));
+    eventually(&mut test, "the typed name in the field", |screen| {
+        screen.contains("Build")
+    });
+    test.press_key(Key::Enter);
     settle(&mut test);
 
     eventually_labels(&mut test, "the folder and what it holds", |labels| {
-        labels.contains("Build") && labels.contains("Plan")
+        labels.contains("Build") && labels.contains("Plan") && !labels.contains("Work")
     });
 
     let listed = sync::runtime()
@@ -242,44 +239,6 @@ fn a_folder_named_from_its_menu_keeps_what_it_holds() {
             .collect::<Vec<_>>(),
         ["Build"]
     );
-
-    drop(server);
-}
-
-#[test]
-fn a_row_renames_from_its_chord() {
-    shows("The chord the menu shows opens the name with no menu open.");
-
-    let dir = temp_dir("naming-chord");
-    let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
-
-    let (base, user) = published(&dir);
-    sync::runtime().block_on(async {
-        http::documents::create(&base, "Plan", None)
-            .await
-            .expect("a new document");
-    });
-
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually(&mut test, "the row in the tree", |screen| {
-        screen.contains("Plan")
-    });
-
-    click(&mut test, "Plan");
-    settle(&mut test);
-
-    test.press_key(Key::Named(NamedKey::F2));
-    settle(&mut test);
-
-    test.write_text("Roadmap");
-    test.press_key(Key::Named(NamedKey::Enter));
-
-    eventually_labels(&mut test, "the new name in the tree", |labels| {
-        labels.contains("Roadmap") && !labels.contains("Plan")
-    });
 
     drop(server);
 }
@@ -349,6 +308,9 @@ fn a_chord_stays_quiet_while_the_name_field_holds_the_keyboard() {
 
     click(&mut test, text(Message::NewDocument).as_ref());
     settle(&mut test);
+
+    // The chord stays quiet only while the name field holds the keyboard, so the flow waits for it.
+    support::keyboard(&mut test, "the name field");
 
     press_chord(&mut test, Action::NewDocument);
     settle(&mut test);

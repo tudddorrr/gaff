@@ -56,8 +56,9 @@ async fn two_people_edit_one_document_and_the_text_survives_a_restart() {
     let document = seed(&dir);
     let alex: UserId = ALEX.parse().unwrap();
     let sam: UserId = SAM.parse().unwrap();
-    let one = Sync::open(None, &dir, document.clone(), &alex);
-    let two = Sync::open(None, &dir, document, &sam);
+    let quiet = || -> rune::Waker { std::sync::Arc::new(|| {}) };
+    let one = Sync::open(None, &dir, document.clone(), &alex, quiet());
+    let two = Sync::open(None, &dir, document, &sam, quiet());
     let first = one.replica();
     let second = two.replica();
     let task_one = tokio::spawn(one.run());

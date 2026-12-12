@@ -20,6 +20,18 @@ struct One {
     profile: Profile,
 }
 
+#[derive(Deserialize)]
+struct Key {
+    key: String,
+}
+
+// The key as the device stores it, for the page that masks, reveals and replaces it.
+pub async fn device_key(base: &str) -> Result<String, Error> {
+    let answer: Key = send(client().get(format!("{base}{PATH}/key"))).await?;
+
+    Ok(answer.key)
+}
+
 pub async fn get(base: &str) -> Result<Profile, Error> {
     let answer: One = send(client().get(format!("{base}{PATH}"))).await?;
 

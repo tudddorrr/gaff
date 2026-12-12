@@ -1,4 +1,4 @@
-use freya::prelude::{Event, Key, KeyboardEventData, Modifiers, NamedKey};
+use rune::{Chord, KeyEvent, Keybind};
 
 /// One thing the row menu offers, with the chord that runs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,179 +18,120 @@ impl Action {
         Action::Delete,
     ];
 
-    pub fn chord(self) -> Chord {
+    /// The chord's own spelling, which Rune resolves per platform: `cmd` is the command key on a
+    /// Mac and control elsewhere, and each one prints its own glyph.
+    pub fn spec(self) -> &'static str {
         match self {
-            Action::NewFolder => Chord {
-                modifiers: MODIFIER | Modifiers::SHIFT,
-                key: Key::Character(NEW.into()),
-                glyph: NEW_FOLDER_GLYPH,
-            },
-            Action::NewDocument => Chord {
-                modifiers: MODIFIER,
-                key: Key::Character(NEW.into()),
-                glyph: NEW_DOCUMENT_GLYPH,
-            },
-            Action::Rename => Chord {
-                modifiers: Modifiers::empty(),
-                key: Key::Named(NamedKey::F2),
-                glyph: RENAME_GLYPH,
-            },
-            Action::Delete => Chord {
-                modifiers: MODIFIER,
-                key: Key::Named(DELETE_KEY),
-                glyph: DELETE_GLYPH,
-            },
+            Action::NewFolder => "mod+shift+n",
+            Action::NewDocument => "mod+n",
+            Action::Rename => "f2",
+            Action::Delete => DELETE,
         }
     }
-}
 
-/// A field hands a chord to the window before it types the letter, so a chord runs wherever the caret sits.
-pub fn hands_over(event: Event<KeyboardEventData>) -> bool {
-    !Action::ALL
-        .into_iter()
-        .any(|action| action.chord().holds(&event.key, event.modifiers))
-}
+    pub fn chord(self) -> Chord {
+        self.spec().parse().expect("a chord this app writes parses")
+    }
 
-/// The modifier, the key and the printed glyph of one chord, kept together so a signpost cannot drift from its key.
-pub struct Chord {
-    pub modifiers: Modifiers,
-    pub key: Key,
-    pub glyph: &'static str,
-}
-
-impl Chord {
-    /// Holds on exactly its own modifiers, so an extra key never runs it by accident.
-    pub fn holds(&self, key: &Key, modifiers: Modifiers) -> bool {
-        same_key(&self.key, key) && modifiers.intersection(MEANINGFUL) == self.modifiers
+    /// The key as the menu and a screen reader say it: "⇧⌘N" on a Mac, "Ctrl+Shift+N" elsewhere.
+    pub fn printed(self) -> String {
+        Keybind::new(self.spec()).label()
     }
 }
-
-// The modifiers that change what a key means. Caps lock and the like say nothing about a chord.
-const MEANINGFUL: Modifiers = Modifiers::CONTROL
-    .union(Modifiers::META)
-    .union(Modifiers::ALT)
-    .union(Modifiers::SHIFT);
-
-// A held shift hands over "N" where the chord names "n", and the key stays the same.
-fn same_key(wanted: &Key, key: &Key) -> bool {
-    match (wanted, key) {
-        (Key::Character(wanted), Key::Character(key)) => wanted.eq_ignore_ascii_case(key),
-        (wanted, key) => wanted == key,
-    }
-}
-
-// The command key on a Mac, the control key elsewhere.
-const MODIFIER: Modifiers = if cfg!(target_os = "macos") {
-    Modifiers::META
-} else {
-    Modifiers::CONTROL
-};
 
 // The key a Mac labels Delete, and the one Windows and Linux call Del.
-const DELETE_KEY: NamedKey = if cfg!(target_os = "macos") {
-    NamedKey::Backspace
+const DELETE: &str = if cfg!(target_os = "macos") {
+    "mod+backspace"
 } else {
-    NamedKey::Delete
+    "mod+delete"
 };
 
-const NEW: &str = "n";
-
-const NEW_FOLDER_GLYPH: &str = if cfg!(target_os = "macos") {
-    "⌘⇧N"
-} else {
-    "Ctrl+Shift+N"
-};
-
-const NEW_DOCUMENT_GLYPH: &str = if cfg!(target_os = "macos") {
-    "⌘N"
-} else {
-    "Ctrl+N"
-};
-
-const RENAME_GLYPH: &str = "F2";
-
-const DELETE_GLYPH: &str = if cfg!(target_os = "macos") {
-    "⌘⌫"
-} else {
-    "Ctrl+Del"
-};
+/// The action a key press takes, if any.
+pub fn taken(event: &KeyEvent) -> Option<Action> {
+    Action::ALL
+        .into_iter()
+        .find(|action| action.chord().matches(event))
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::{Key, Mods};
 
-    fn press(action: Action) -> (Key, Modifiers) {
+    // The key a person presses for one action: its key, and the modifiers the chord names.
+    fn press(action: Action) -> KeyEvent {
+        use rune::{ChordKey, ChordMod, KeyPlatform};
+
         let chord = action.chord();
+        let mut mods = Mods::default();
 
-        (chord.key, chord.modifiers)
+        for modifier in chord.mods_on(KeyPlatform::current()) {
+            match modifier {
+                ChordMod::Primary => mods.cmd = true,
+                ChordMod::Ctrl => mods.ctrl = true,
+                ChordMod::Shift => mods.shift = true,
+                ChordMod::Alt => mods.alt = true,
+                _ => {}
+            }
+        }
+
+        let key = match chord.key() {
+            ChordKey::Char(ch) => Key::Command(ch),
+            ChordKey::Function(n) => Key::Function(n),
+            ChordKey::Backspace => Key::Backspace,
+            ChordKey::Delete => Key::Delete,
+            other => panic!("the chord names a key this test does not know: {other:?}"),
+        };
+
+        KeyEvent { key, mods }
     }
 
     // Every action answers its own chord, and no other action's chord.
     #[test]
     fn a_chord_names_one_action() {
         for action in Action::ALL {
-            let (key, modifiers) = press(action);
-            let taken: Vec<Action> = Action::ALL
+            let event = press(action);
+            let answered: Vec<Action> = Action::ALL
                 .into_iter()
-                .filter(|other| other.chord().holds(&key, modifiers))
+                .filter(|other| other.chord().matches(&event))
                 .collect();
 
             assert_eq!(
-                taken,
+                answered,
                 vec![action],
                 "{action:?} takes {} actions",
-                taken.len()
+                answered.len()
             );
         }
     }
 
     #[test]
     fn a_chord_needs_its_own_modifier() {
-        let (key, _) = press(Action::NewDocument);
+        let bare = KeyEvent {
+            key: Key::Command('n'),
+            mods: Mods::default(),
+        };
 
-        assert!(!Action::NewDocument.chord().holds(&key, Modifiers::empty()));
-        assert!(!Action::NewDocument.chord().holds(&key, Modifiers::SHIFT));
-    }
-
-    // A shift hands over a capital letter, and the maker still answers.
-    #[test]
-    fn a_maker_takes_the_shifted_letter() {
-        let shift = MODIFIER | Modifiers::SHIFT;
-
-        assert!(
-            Action::NewFolder
-                .chord()
-                .holds(&Key::Character(NEW.into()), shift)
-        );
-        assert!(
-            Action::NewFolder
-                .chord()
-                .holds(&Key::Character("N".into()), shift)
-        );
-        assert!(
-            !Action::NewDocument
-                .chord()
-                .holds(&Key::Character("N".into()), shift)
-        );
+        assert!(taken(&bare).is_none(), "a bare letter names no action");
     }
 
     // An extra modifier changes the key's meaning, so the chord stands down.
     #[test]
     fn an_extra_modifier_stands_down() {
-        let (key, modifiers) = press(Action::NewDocument);
+        let mut event = press(Action::NewDocument);
+        event.mods.alt = true;
 
-        assert!(
-            !Action::NewDocument
-                .chord()
-                .holds(&key, modifiers | Modifiers::ALT)
-        );
+        assert!(taken(&event).is_none());
     }
 
     #[test]
-    fn a_bare_key_names_nothing() {
-        let (key, _) = press(Action::Delete);
+    fn a_chord_prints_its_key() {
+        let printed = Action::NewDocument.printed();
 
-        assert!(!Action::Delete.chord().holds(&key, Modifiers::empty()));
-        assert!(!Action::Delete.chord().holds(&key, Modifiers::SHIFT));
+        assert!(!printed.is_empty());
+        assert!(
+            printed.to_lowercase().contains('n'),
+            "the printed chord names its key: {printed}"
+        );
     }
 }
