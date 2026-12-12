@@ -100,7 +100,7 @@ sh .agents/skills/demo/shot.sh [suite] [flow]       # record flows, print PNG pa
 cargo test -p gaff
 cargo fmt --all
 cargo clippy -p gaff --all-targets -- -D warnings
-sh scripts/check.sh          # the verify block below, one command
+sh scripts/check.sh          # every check, one run
 
 docker build -f docker/Dockerfile -t gaff:dev .
 docker compose -f docker/compose.example.yaml up
@@ -111,9 +111,7 @@ Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps,
 ## Verify before reporting
 
 ```
-pnpm -C server lint && pnpm -C server fmt && pnpm -C server typecheck
-pnpm -C server test && pnpm -C server build
-cargo test -p gaff && cargo clippy -p gaff --all-targets -- -D warnings
+sh scripts/check.sh
 ```
 
 Then boot the server on a temp `GAFF_DATA_DIR` and confirm `server.url` and `/health`.
