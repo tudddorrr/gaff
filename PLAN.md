@@ -8,14 +8,9 @@ This is the work document for v1. When a step lands, delete it here: the code be
 
 The tree boots a server and a window with a folder tree, one editable markdown surface, and a chat column beside it. A document is a row plus a room; HTTP creates the row. An agent runs from the chat and writes the room through its tools, and a Trello connector feeds it the cards a person pastes. [docs/app.md](docs/app.md) holds how the window works, [docs/sync.md](docs/sync.md) how the room does, [docs/agents.md](docs/agents.md) how a run works, [docs/connectors.md](docs/connectors.md) how a card reaches the document.
 
-## 2. Local agents
-
-- A tint on the block an agent wrote. The marker is a comment today, and the pane is one field with no hook per block.
-- Refuse to write where another client has a caret. The client sends no awareness yet.
-
 ## 3. Accounts and publish
 
-Split the server by where it runs. Steps 1 and 2 build in the flat tree; do the move here, before accounts arrive, so it stays one change instead of a rewrite. One package, two entrypoints:
+Split the server by where it runs. The flat tree holds until now; do the move here, before accounts arrive, so it stays one change instead of a rewrite. One package, two entrypoints:
 
 ```
 server/src/
