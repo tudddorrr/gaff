@@ -57,16 +57,24 @@ fn published(dir: &Path) -> (String, UserId) {
     )
 }
 
+// A server whose gateway is the stub, so a run calls it instead of the internet.
+fn served(dir: &Path, url: &str) -> Server {
+    Server::spawn_with(dir, &[("GAFF_MODEL_API", url.to_string())])
+}
+
 // The agent is set up once and kept, so the flow shows asking rather than typing a url.
-fn set_up(base: &str, url: &str) {
+fn set_up(base: &str) {
     sync::runtime().block_on(async {
-        http::agent::save(
+        http::agent::create(
             base,
-            "You",
-            Some("Write a short block."),
-            "stub",
-            Some(url),
-            Some("sk-stub"),
+            &http::agent::Form {
+                provider: "opencode-go",
+                name: "You",
+                model: "stub",
+                effort: None,
+                instructions: Some("Write a short block."),
+                key: Some("sk-stub"),
+            },
         )
         .await
         .expect("the agent settings");
@@ -126,14 +134,14 @@ fn asking_the_agent_writes_a_block_into_the_document() {
     shows("Ask in the chat, and the answer arrives with a marked block in the document.");
 
     let dir = temp_dir("agent-ask");
-    let server = Server::spawn(&dir);
+    let (stub, url) = Stub::spawn();
+    let server = served(&dir, &url);
 
     sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
-    let (stub, url) = Stub::spawn();
 
-    set_up(&base, &url);
+    set_up(&base);
 
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)
@@ -222,14 +230,14 @@ fn a_long_question_wraps_inside_the_chat_card() {
     shows("A question longer than the chat is wide wraps in the card instead of running off it.");
 
     let dir = temp_dir("chat-wrap");
-    let server = Server::spawn(&dir);
+    let (stub, url) = Stub::spawn();
+    let server = served(&dir, &url);
 
     sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
-    let (stub, url) = Stub::spawn();
 
-    set_up(&base, &url);
+    set_up(&base);
 
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)
@@ -279,14 +287,14 @@ fn the_chat_follows_the_newest_line() {
     );
 
     let dir = temp_dir("chat-follow");
-    let server = Server::spawn(&dir);
+    let (stub, url) = Stub::spawn();
+    let server = served(&dir, &url);
 
     sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
-    let (stub, url) = Stub::spawn();
 
-    set_up(&base, &url);
+    set_up(&base);
 
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)

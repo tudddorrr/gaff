@@ -31,7 +31,7 @@ server/src/
 
 `local/` never imports `remote/` and the reverse holds too. That boundary is what lets the remote bundle exclude the AI SDK and every connector, so the container exposed to the internet holds no model keys and no provider tokens.
 
-Entities all live in `db/` rather than inside a role, because the shared ORM wiring would otherwise have to import from `local/` and `remote/`, which inverts the dependency. The boundary is enforced by what each entrypoint registers: `remote.ts` leaves out `Folder`, `AgentProfile`, `ExternalResource`, and the two edit-source tables, so a stray query against them fails instead of silently working. It also leaves out `GET /agent-profile/key`, which reads the model key back in clear text. One schema for both for now: the remote database still carries those tables, empty.
+Entities all live in `db/` rather than inside a role, because the shared ORM wiring would otherwise have to import from `local/` and `remote/`, which inverts the dependency. The boundary is enforced by what each entrypoint registers: `remote.ts` leaves out `Folder`, `Agent`, `ExternalResource`, and the two edit-source tables, so a stray query against them fails instead of silently working. It also leaves out `GET /agents/:id/key`, which returns a model key in clear text. One schema for both for now: the remote database still carries those tables, empty.
 
 - Local user becomes a member on first sign-in; existing documents keep their ids.
 - Sign in with GitHub and Google. Self-hosted instances use usernames, passwords, and one-time invite links, with no email.

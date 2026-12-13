@@ -2,12 +2,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rune::{AppHandle, Latest, TextEdit, Waker};
+use rune_kit::ComboboxState;
 use tokio::task::JoinHandle;
 
 use crate::discovery;
 use crate::http::connector::{Check, Field as Box, Service, Source, Step};
-use crate::http::{self, Connector, Document, Folder, Person, Profile};
-use crate::ids::{ConnectorId, DocumentId, FolderId, UserId};
+use crate::http::{self, Agent, Connector, Document, Folder, Model, Person, Provider};
+use crate::ids::{AgentId, ConnectorId, DocumentId, FolderId, UserId};
 use crate::startup::Start;
 use crate::state;
 use crate::sync::{self, ChatEntry, Live, Replica, Sync};
@@ -26,13 +27,11 @@ pub struct Status {
 }
 
 /// Where a failure belongs: the surface the person acted on, so the words stand beside it.
-/// Which box of the settings form a failure belongs to.
+/// Which box of the agent form a failure belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Name,
-    Instructions,
     Model,
-    Base,
     Key,
 }
 
@@ -54,6 +53,7 @@ pub struct Notice {
 pub enum Act {
     Row(Row),
     Connector(ConnectorId),
+    Agent(AgentId),
 }
 
 #[derive(Clone)]
@@ -151,14 +151,63 @@ impl Edit {
     }
 }
 
-/// The agent's form, one field per box the page shows.
-#[derive(Clone, Default)]
-pub struct Agent {
+/// One agent as the form holds it, and the two pickers it opens.
+pub struct Form {
+    /// The agent this form saves, or none while it makes a new one.
+    pub id: Option<AgentId>,
+    pub provider: String,
     pub name: TextEdit,
     pub instructions: TextEdit,
-    pub model: TextEdit,
-    pub base: TextEdit,
+    /// The model the person chose, by the catalog's own id for it.
+    pub model: String,
+    /// The level it reasons at, out of the ones its model lists. Empty sends none, so the model
+    /// reasons at its own default.
+    pub effort: String,
     pub key: TextEdit,
+    // Whether the key's box draws its value as dots until a person asks to see it.
+    pub reveal: bool,
+    pub result: Option<http::agent::Check>,
+    pub checking: bool,
+    pub model_pick: ComboboxState,
+    // Whether the effort's list stands open.
+    pub effort_open: bool,
+}
+
+impl Form {
+    /// A new agent, empty but for the subscription it is added under.
+    fn new(provider: &str) -> Self {
+        Self {
+            id: None,
+            provider: provider.to_string(),
+            name: TextEdit::default(),
+            instructions: TextEdit::default(),
+            model: String::new(),
+            effort: String::new(),
+            key: TextEdit::default(),
+            reveal: true,
+            result: None,
+            checking: false,
+            model_pick: ComboboxState::default(),
+            effort_open: false,
+        }
+    }
+
+    fn edit(agent: &Agent) -> Self {
+        Self {
+            id: Some(agent.id.clone()),
+            provider: agent.provider.clone(),
+            name: TextEdit::new(&agent.name),
+            instructions: TextEdit::new(agent.instructions.as_deref().unwrap_or("")),
+            model: agent.model.clone(),
+            effort: agent.effort.clone().unwrap_or_default(),
+            key: TextEdit::default(),
+            reveal: true,
+            result: None,
+            checking: false,
+            model_pick: ComboboxState::default(),
+            effort_open: false,
+        }
+    }
 }
 
 /// What one load of the tree answered, so a newer answer replaces a slower older one.
@@ -193,11 +242,20 @@ pub struct Screen {
     // The chat stands on the right until a person puts it away.
     pub chat_open: bool,
     pub people: Vec<Person>,
-    pub profile: Option<Profile>,
     // The settings screen holds the window while it is up.
     pub settings: bool,
     pub page: Page,
-    pub agent: Agent,
+    // One row per agent the device holds, in the order the server lists them, so the first one is
+    // the one a run uses.
+    pub agents: Vec<Agent>,
+    // The subscriptions an agent may be added under, so the page keeps no list of its own.
+    pub providers: Vec<Provider>,
+    // The catalog the form offers, read when the form opens.
+    pub models: Vec<Model>,
+    // Whether the last read of the catalog failed, so the form can say why it stands empty.
+    pub models_unread: bool,
+    // The form standing over the page, while one is open.
+    pub form: Option<Form>,
     // One row per connector the device holds, in the order the server lists them.
     pub connectors: Vec<Connector>,
     // The services the server names, so the page draws a group and a dialog per one it is handed.
@@ -215,8 +273,6 @@ pub struct Screen {
     pub notice: Option<Notice>,
     // Boxes of the form that cannot be sent as they stand, and what each one wants.
     pub field_error: Vec<(Field, Message)>,
-    // The key's box draws its value as dots until a person asks to see it.
-    pub reveal_key: bool,
     pub drag: Option<crate::tree::Drag>,
     // The row a pointer went down on, before it travelled far enough to carry it.
     pub holding: Option<Row>,
@@ -235,7 +291,8 @@ pub struct Screen {
     handle: AppHandle<Screen>,
     waker: Waker,
     pub load: Latest<Loaded>,
-    pub agent_load: Latest<Option<(Profile, Option<String>)>>,
+    pub agent_load: Latest<Option<http::agent::Listed>>,
+    pub model_load: Latest<Option<Vec<Model>>>,
     pub connector_load: Latest<Option<(Vec<Connector>, Vec<Service>)>>,
 }
 
@@ -269,10 +326,13 @@ impl Screen {
             search_at: 0,
             chat_open: true,
             people: Vec::new(),
-            profile: None,
             settings: false,
             page: Page::default(),
-            agent: Agent::default(),
+            agents: Vec::new(),
+            providers: Vec::new(),
+            models: Vec::new(),
+            models_unread: false,
+            form: None,
             connectors: Vec::new(),
             services: Vec::new(),
             adding: false,
@@ -286,7 +346,6 @@ impl Screen {
             confirm: None,
             notice: None,
             field_error: Vec::new(),
-            reveal_key: false,
             drag: None,
             holding: None,
             selected: None,
@@ -298,6 +357,7 @@ impl Screen {
             focused_on: None,
             load: Latest::new(waker.clone()),
             agent_load: Latest::new(waker.clone()),
+            model_load: Latest::new(waker.clone()),
             connector_load: Latest::new(waker.clone()),
             waker,
             handle,
@@ -380,8 +440,18 @@ impl Screen {
             changed = true;
         }
 
-        if let Some(profile) = self.agent_load.take() {
-            self.fill_profile(profile);
+        if let Some(listed) = self.agent_load.take() {
+            self.fill_agents(listed);
+            changed = true;
+        }
+
+        if let Some(models) = self.model_load.take() {
+            self.models_unread = models.is_none();
+            // A read that failed keeps the catalog the form already offers.
+            if let Some(models) = models {
+                self.models = models;
+            }
+
             changed = true;
         }
 
@@ -396,7 +466,7 @@ impl Screen {
     /// The first boot fills the tree and both settings pages, so the window opens with them.
     pub fn first_run(&mut self) {
         self.refresh();
-        self.load_agent();
+        self.load_agents();
         self.load_connectors();
     }
 
@@ -425,8 +495,8 @@ impl Screen {
     pub fn open_settings(&mut self) {
         self.settings = true;
 
-        if self.profile.is_none() {
-            self.load_agent();
+        if self.agents.is_empty() {
+            self.load_agents();
         }
 
         self.load_connectors();
@@ -440,6 +510,8 @@ impl Screen {
     /// Which page of settings stands. The rail names it, and the body follows.
     pub fn show_page(&mut self, page: Page) {
         self.page = page;
+        // The menu holds rows of the page that opened it, so a page change puts it away.
+        self.adding = false;
     }
 
     fn load_connectors(&mut self) {
@@ -468,7 +540,7 @@ impl Screen {
             .collect();
     }
 
-    /// The services a row may be added for: the ones the server names.
+    /// The services a row may be added for: the ones the server sends.
     pub fn services(&self) -> &[Service] {
         &self.services
     }
@@ -488,6 +560,10 @@ impl Screen {
 
     pub fn stop_adding(&mut self) {
         self.adding = false;
+    }
+
+    pub fn toggle_adding(&mut self) {
+        self.adding = !self.adding;
     }
 
     /// Adds a row of the service the person chose, then opens its dialog, so the boxes stand at
@@ -686,67 +762,290 @@ impl Screen {
         });
     }
 
-    fn load_agent(&mut self) {
+    fn load_agents(&mut self) {
         let Some(base) = self.base.clone() else {
             return;
         };
 
         self.agent_load.request(base, |base| {
-            sync::runtime().block_on(async {
-                let profile = http::agent::get(&base).await.ok();
-                let key = http::agent::device_key(&base).await.ok();
-
-                profile.map(|profile| (profile, key))
-            })
+            sync::runtime().block_on(async { http::agent::list(&base).await.ok() })
         });
     }
 
-    fn fill_profile(&mut self, loaded: Option<(Profile, Option<String>)>) {
-        let Some((profile, key)) = loaded else {
+    fn fill_agents(&mut self, listed: Option<http::agent::Listed>) {
+        let Some(listed) = listed else {
             return;
         };
 
-        self.agent.name = TextEdit::new(&profile.display_name);
-        self.agent.instructions = TextEdit::new(profile.instructions.as_deref().unwrap_or(""));
-        self.agent.model = TextEdit::new(&profile.model);
-        self.agent.base = TextEdit::new(profile.base_url.as_deref().unwrap_or(""));
-        // A key the device holds opens under dots; an empty box opens plain, so it can be typed in.
-        let held = key.as_deref().is_some_and(|key| !key.is_empty());
+        self.agents = listed.agents;
+        self.providers = listed.providers;
+    }
 
-        self.agent.key = TextEdit::new(key.as_deref().unwrap_or_default());
-        self.reveal_key = !held;
-        self.agent.key.set_revealed(!held);
-        self.profile = Some(profile);
+    /// Reads the catalog when a form opens, so the window never waits on it at boot.
+    fn load_models(&mut self, provider: &str) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let provider = provider.to_string();
+
+        self.model_load.request(base, move |base| {
+            sync::runtime().block_on(async { http::agent::models(&base, &provider).await.ok() })
+        });
+    }
+
+    /// Opens the form for a new agent under the subscription a person chose.
+    pub fn start_agent(&mut self, provider: &str) {
+        self.adding = false;
+        self.field_error.clear();
+        self.form = Some(Form::new(provider));
+        self.load_models(provider);
+    }
+
+    /// Opens one agent as the form that edits it, with the key it holds under dots.
+    pub fn open_agent(&mut self, id: &AgentId) {
+        let Some(agent) = self.agents.iter().find(|one| &one.id == id) else {
+            return;
+        };
+        let form = Form::edit(agent);
+        let provider = form.provider.clone();
+
+        self.field_error.clear();
+        self.form = Some(form);
+        self.load_models(&provider);
+        self.load_key(id.clone());
+    }
+
+    // A key the device holds comes back only for this page, and only while the box stands empty.
+    fn load_key(&mut self, id: AgentId) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let screen = self.handle();
+
+        let asked = id.clone();
+
+        sync::runtime().spawn(async move {
+            let key = sync::ask(async move { http::agent::device_key(&base, &asked).await }).await;
+
+            screen.update_if(move |s, _| {
+                let Ok(key) = key else {
+                    return false;
+                };
+                let Some(form) = s.form.as_mut() else {
+                    return false;
+                };
+
+                // A key that lands after the person typed one of their own never replaces it.
+                if form.id.as_ref() != Some(&id) || !form.key.text.is_empty() {
+                    return false;
+                }
+
+                form.reveal = key.is_empty();
+                form.key = TextEdit::new(&key);
+                form.key.set_revealed(form.reveal);
+
+                true
+            });
+        });
+    }
+
+    pub fn close_form(&mut self) {
+        self.form = None;
+        self.field_error.clear();
+    }
+
+    /// The efforts the chosen model reasons at, empty when the catalog lists none.
+    pub fn efforts(&self) -> Vec<String> {
+        let Some(form) = self.form.as_ref() else {
+            return Vec::new();
+        };
+
+        self.models
+            .iter()
+            .find(|model| model.id == form.model)
+            .map(|model| model.efforts.clone())
+            .unwrap_or_default()
+    }
+
+    // The catalog lists the levels a model takes, not the one it takes by default. So a chosen
+    // model opens on no level and the run sends none.
+    pub fn pick_model(&mut self, id: &str) {
+        if let Some(form) = self.form.as_mut() {
+            form.model = id.to_string();
+            form.effort = String::new();
+            form.effort_open = false;
+            form.result = None;
+        }
+
+        self.clear_field_error(Field::Model);
+    }
+
+    /// The level the person pressed, or none for the model's own default.
+    pub fn pick_effort(&mut self, level: Option<String>) {
+        if let Some(form) = self.form.as_mut() {
+            form.effort = level.unwrap_or_default();
+            form.effort_open = false;
+            form.result = None;
+        }
+    }
+
+    pub fn open_effort(&mut self, open: bool) {
+        if let Some(form) = self.form.as_mut() {
+            form.effort_open = open;
+        }
+    }
+
+    /// The model's name as a person reads it, or the id when the catalog no longer lists it.
+    pub fn model_name(&self, id: &str) -> String {
+        self.models
+            .iter()
+            .find(|model| model.id == id)
+            .map(|model| model.name.clone())
+            .unwrap_or_else(|| id.to_string())
+    }
+
+    /// What the row under an agent shows: the model it runs, then the effort it runs it at.
+    pub fn agent_meta(&self, agent: &Agent) -> String {
+        text::text(Message::AgentMeta {
+            model: self.model_name(&agent.model),
+            effort: agent.effort.clone(),
+        })
+        .into_owned()
+    }
+
+    /// The subscriptions a row may be added under: the ones the server sends.
+    pub fn providers(&self) -> &[Provider] {
+        &self.providers
+    }
+
+    pub fn provider_name(&self, id: &str) -> String {
+        self.providers
+            .iter()
+            .find(|provider| provider.id == id)
+            .map(|provider| provider.name.clone())
+            .unwrap_or_default()
+    }
+
+    /// The page a person makes a key on, for the link under the key's box.
+    pub fn console(&self, id: &str) -> Option<String> {
+        self.providers
+            .iter()
+            .find(|provider| provider.id == id)
+            .map(|provider| provider.console.clone())
+    }
+
+    /// The rows of one subscription, in the order the server listed them.
+    pub fn agents_of(&self, provider: &str) -> Vec<&Agent> {
+        self.agents
+            .iter()
+            .filter(|agent| agent.provider == provider)
+            .collect()
+    }
+
+    /// The agent a run uses: the first in the list, which needs its model and its key.
+    pub fn agent_ready(&self) -> bool {
+        self.agents
+            .first()
+            .is_some_and(|agent| agent.has_key && !agent.model.trim().is_empty())
+    }
+
+    /// The name the chat colours, which is the first agent's.
+    pub fn agent_name(&self) -> Option<String> {
+        self.agents.first().map(|agent| agent.name.clone())
+    }
+
+    // Whether the agent this form edits already holds a key, so a blank box stands for it.
+    fn holds_key(&self, id: &Option<AgentId>) -> bool {
+        id.as_ref()
+            .is_some_and(|id| self.agents.iter().any(|one| &one.id == id && one.has_key))
+    }
+
+    /// Asks the gateway whether it accepts the model and the key, before anything is saved.
+    pub fn check_agent(&mut self) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let Some(form) = self.form.as_ref() else {
+            return;
+        };
+        let provider = form.provider.clone();
+        let model = form.model.clone();
+        let key = form.key.text.trim().to_string();
+        let id = form.id.clone();
+        let holds = key.is_empty() && self.holds_key(&id);
+
+        self.field_error.clear();
+
+        if model.is_empty() {
+            self.field_error.push((Field::Model, Message::Required));
+
+            return;
+        }
+
+        if key.is_empty() && !holds {
+            self.field_error.push((Field::Key, Message::Required));
+
+            return;
+        }
+
+        if let Some(form) = self.form.as_mut() {
+            form.checking = true;
+            form.result = None;
+        }
+
+        let screen = self.handle();
+
+        sync::runtime().spawn(async move {
+            let key = (!key.is_empty()).then_some(key);
+            let answer = sync::ask(async move {
+                http::agent::test(&base, id.as_ref(), &provider, &model, key.as_deref()).await
+            })
+            .await;
+
+            screen.update_if(move |s, _| {
+                if let Some(form) = s.form.as_mut() {
+                    form.checking = false;
+                    form.result = Some(answer);
+                }
+
+                true
+            });
+        });
     }
 
     pub fn save_agent(&mut self) {
         let Some(base) = self.base.clone() else {
             return;
         };
+        let Some(form) = self.form.as_ref() else {
+            return;
+        };
 
         self.field_error.clear();
 
-        let name = self.agent.name.text.trim().to_string();
-        let instructions = self.agent.instructions.text.trim().to_string();
-        let model = self.agent.model.text.trim().to_string();
-        let address = self.agent.base.text.trim().to_string();
-        let key = self.agent.key.text.trim().to_string();
+        let name = form.name.text.trim().to_string();
+        let instructions = form.instructions.text.trim().to_string();
+        let model = form.model.clone();
+        // A level its model no longer lists goes, so the run never sends one the model cannot take.
+        let effort = self
+            .efforts()
+            .into_iter()
+            .find(|level| *level == form.effort);
+        let provider = form.provider.clone();
+        let key = form.key.text.trim().to_string();
+        let id = form.id.clone();
+        let holds = key.is_empty() && self.holds_key(&id);
 
-        // Every box is required: a run needs all five, so the form says which are missing and
-        // which one is wrong, and nothing is sent until they stand.
-        for (field, text) in [
-            (Field::Name, &name),
-            (Field::Model, &model),
-            (Field::Base, &address),
-            (Field::Key, &key),
+        // A run needs a name, a model and a key, so the form shows what stands missing and sends
+        // nothing until it stands.
+        for (field, missing) in [
+            (Field::Name, name.is_empty()),
+            (Field::Model, model.is_empty()),
+            (Field::Key, key.is_empty() && !holds),
         ] {
-            if text.is_empty() {
+            if missing {
                 self.field_error.push((field, Message::Required));
             }
-        }
-
-        if !address.is_empty() && !is_address(&address) {
-            self.field_error.push((Field::Base, Message::NotUrl));
         }
 
         if !self.field_error.is_empty() {
@@ -754,28 +1053,83 @@ impl Screen {
         }
 
         let screen = self.handle();
-        let display_name = name.clone();
 
         sync::runtime().spawn(async move {
             let saved = sync::ask(async move {
-                http::agent::save(
-                    &base,
-                    &display_name,
-                    (!instructions.is_empty()).then_some(instructions.as_str()),
-                    &model,
-                    (!address.is_empty()).then_some(address.as_str()),
-                    (!key.is_empty()).then_some(key.as_str()),
-                )
-                .await
+                let form = http::agent::Form {
+                    provider: &provider,
+                    name: &name,
+                    model: &model,
+                    effort: effort.as_deref(),
+                    instructions: (!instructions.is_empty()).then_some(instructions.as_str()),
+                    key: (!key.is_empty()).then_some(key.as_str()),
+                };
+
+                match &id {
+                    Some(id) => http::agent::save(&base, id, &form).await,
+                    None => http::agent::create(&base, &form).await,
+                }
             })
             .await;
 
             screen.update_if(|s, _| {
                 match saved {
-                    Ok(profile) => {
-                        let key = Some(s.agent.key.text.clone());
+                    Ok(agent) => {
+                        s.form = None;
+                        s.field_error.clear();
 
-                        s.fill_profile(Some((profile, key)));
+                        match s.agents.iter_mut().find(|one| one.id == agent.id) {
+                            Some(held) => *held = agent,
+                            None => s.agents.push(agent),
+                        }
+                    }
+                    Err(error) => s.fail_at(Where::Form, error),
+                }
+
+                true
+            });
+        });
+    }
+
+    /// Asks before an agent goes, because the key it holds is not something a person keeps a copy of.
+    pub fn ask_remove_agent(&mut self, id: AgentId) {
+        let Some(agent) = self.agents.iter().find(|one| one.id == id) else {
+            return;
+        };
+        let title = text::text(Message::RemoveAgentTitle {
+            name: agent.name.clone(),
+        })
+        .into_owned();
+
+        self.confirm = Some(Confirm {
+            act: Act::Agent(id),
+            title,
+            detail: None,
+            verb: Message::Remove,
+        });
+    }
+
+    fn delete_agent(&mut self, id: AgentId) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let screen = self.handle();
+        let gone_id = id.clone();
+
+        sync::runtime().spawn(async move {
+            let gone = sync::ask(async move { http::agent::remove(&base, &gone_id).await }).await;
+
+            screen.update_if(move |s, _| {
+                match gone {
+                    Ok(()) => {
+                        s.agents.retain(|one| one.id != id);
+
+                        if s.form
+                            .as_ref()
+                            .is_some_and(|form| form.id.as_ref() == Some(&id))
+                        {
+                            s.close_form();
+                        }
                     }
                     Err(error) => s.fail_at(Where::Form, error),
                 }
@@ -907,14 +1261,6 @@ impl Screen {
         self.open = self.tabs.get(at.saturating_sub(1)).cloned();
         self.remember_view();
         self.connect();
-    }
-
-    /// True when a run has what it needs to answer: a model, an address and a key, exactly the
-    /// three the server asks for before it spends anything.
-    pub fn agent_ready(&self) -> bool {
-        self.profile.as_ref().is_some_and(|profile| {
-            profile.has_key && !profile.model.trim().is_empty() && profile.base_url.is_some()
-        })
     }
 
     /// A document holds a room once a person has named it, and the placeholder name is no name.
@@ -1135,6 +1481,7 @@ impl Screen {
         };
 
         match &confirm.act {
+            Act::Agent(id) => self.delete_agent(id.clone()),
             Act::Connector(id) => {
                 if self.edit.as_ref().is_some_and(|edit| edit.id == *id) {
                     self.edit = None;
@@ -1300,16 +1647,12 @@ impl Screen {
     }
 }
 
-// An address the run could call: one of the two schemes the server accepts.
-fn is_address(value: &str) -> bool {
-    value.starts_with("http://") || value.starts_with("https://")
-}
-
 // The server names a refusal, and the words for it live in `crate::text`.
 fn refusal(code: &str) -> Message {
     match code {
         "folder_cycle" => Message::FolderCycle,
-        "field_not_url" => Message::NotUrl,
+        "no_such_agent" => Message::NoAgent,
+        "unknown_provider" => Message::Failed,
         "agent_busy" => Message::AgentBusy,
         "agent_not_set_up" => Message::AgentNotSetUp,
         "no_such_document" => Message::NoDocument,

@@ -387,7 +387,7 @@ fn a_maker_chord_lands_in_the_selected_folder() {
 #[test]
 fn a_search_finds_a_document_and_opens_it() {
     shows(
-        "The bar's search lists the documents that match, with the folder that holds them, and Enter opens one.",
+        "The bar's search lists the documents that match, with the folders that hold them, and Enter opens one.",
     );
 
     let dir = temp_dir("organise-search");
@@ -400,23 +400,22 @@ fn a_search_finds_a_document_and_opens_it() {
         let work = http::folders::create(&base, "Work", None)
             .await
             .expect("the folder");
-        let notes = http::folders::create(&base, "Notes", None)
+        // A folder inside the first, so the palette has a path to read out.
+        let notes = http::folders::create(&base, "Notes", Some(&work.id))
             .await
             .expect("the second folder");
 
-        http::documents::create(&base, "Plan", Some(&work.id))
-            .await
-            .expect("a document inside the first");
-        http::documents::create(&base, "Ideas", Some(&notes.id))
+        http::documents::create(&base, "Plan", Some(&notes.id))
             .await
             .expect("a document inside the second");
+        http::documents::create(&base, "Ideas", Some(&work.id))
+            .await
+            .expect("a document beside the second");
     });
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    eventually_labels(&mut test, "both folders", |labels| {
-        labels.contains("Work") && labels.contains("Notes")
-    });
+    eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
 
     // The mark opens the palette with the field ready.
     press_label(&mut test, text(Message::SearchDocuments).as_ref());
@@ -435,9 +434,12 @@ fn a_search_finds_a_document_and_opens_it() {
         test.poll_n(std::time::Duration::from_millis(20), 5);
     }
 
+    // The row shows every folder over the document, the outermost first.
+    let listed = support::texts(&mut test).join("\n");
+
     assert!(
-        support::texts(&mut test).join("\n").contains("Work"),
-        "the palette does not name the folder"
+        listed.contains("Work / Notes"),
+        "the palette does not name the folders that hold the document:\n{listed}"
     );
 
     // The tree stays as it was, so the palette found a document the closed folder hides.

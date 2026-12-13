@@ -105,7 +105,7 @@ kind! {
     Document,
     Comment,
     Connector,
-    AgentProfile,
+    Agent,
     ContextItem,
     EditContext,
 }
@@ -116,7 +116,7 @@ pub type FolderId = Id<Folder>;
 pub type DocumentId = Id<Document>;
 pub type CommentId = Id<Comment>;
 pub type ConnectorId = Id<Connector>;
-pub type AgentProfileId = Id<AgentProfile>;
+pub type AgentId = Id<Agent>;
 pub type ContextItemId = Id<ContextItem>;
 pub type EditContextId = Id<EditContext>;
 

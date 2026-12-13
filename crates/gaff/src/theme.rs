@@ -78,6 +78,9 @@ pub const GRIP: f32 = 6.;
 // A drag past this leaves the pane too little, so a panel stops here however far it travels.
 pub const PANEL_MAX: f32 = 640.;
 
+// The column an agent's name holds in its row, so every model starts on the same line.
+pub const AGENT: f32 = 104.;
+
 // The settings form, and the card a delete confirm draws: a column wide enough for a sentence.
 pub const FORM: f32 = 480.;
 pub const DIALOG: f32 = 320.;

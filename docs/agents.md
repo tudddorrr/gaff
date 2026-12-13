@@ -1,14 +1,18 @@
 # Agents
 
-One agent per person, one run per document. A person asks in the room's chat, and the run writes the document through tools, in the same room every client reads.
+A device holds as many agents as a person makes, and one run per document answers with the first. A person asks in the room's chat, and the run writes the document through tools, in the same room every client reads.
 
 ## How it works
 
-- A device holds one profile: a display name, instructions, a model, a base URL and a key. `GET` and `PATCH /agent-profile` read and write it, and the key itself never comes back in an answer, only whether one is stored.
-- A run needs all three of model, base URL and key. Without them the ask is refused with `agent_not_set_up`, so the person learns the reason before a request leaves the machine.
-- The profile reaches a model through the Vercel AI SDK and `createOpenAICompatible`, so any endpoint that speaks the OpenAI shape works, which is what a person's own key usually reaches. The field takes a base URL and the SDK appends `/chat/completions`, so a whole endpoint pasted into it keeps only its base.
-- A request to the opencode console gateway, and only that gateway, carries `x-opencode-session`: a stable session named by the document, which the gateway needs to route the conversation and reuse its cache.
-- A run that fails says what the model answered, so a wrong base URL, model or key is visible in the chat instead of in the log.
+- An agent is a name, instructions, a subscription, a model, the effort it reasons at, and a key. `GET /agents` lists them with the subscriptions the server sends, `POST /agents` makes one, `PATCH` and `DELETE /agents/:id` change and remove it, and `GET /agents/:id/key` returns one key for the device's own form. No other answer carries a key, only whether one is stored.
+- A run uses the first agent in the list, in the order the agents were made. It needs that one's model and key; without them the ask is refused with `agent_not_set_up`, so the person learns the reason before a request leaves the machine.
+- One subscription ships today: OpenCode Go, whose gateway is fixed at `https://opencode.ai/inference/go/openai/v1`. The base URL is the server's, never a field, so nobody types an address and no answer carries one. `GAFF_MODEL_API` points a test at its own stub.
+- The model a form offers is the subscription's entry in the models.dev catalog, limited to the chat models that call tools and shown by name. `GET /agent-models` reads it the first time a form opens, keeps the last copy in `models.json` in the data directory, and reads it again when that copy is a day old. A device with no network answers with the last copy, so a form still opens.
+- The efforts a model offers come from its own catalog entry. The entry lists the levels and not the one the model takes by default. So an agent with no level sends none, and the model reasons at its own default. A level its model no longer lists is dropped the next time the form saves the agent.
+- The model is reached through the Vercel AI SDK and `createOpenAICompatible`, which appends `/chat/completions` to the gateway. The effort reaches it as `reasoning_effort`.
+- A run adds `x-opencode-session` to a request only when its agent is under OpenCode Go. The value is `ses_` and the document's id, so one conversation keeps one session for the gateway to route and cache. Which header goes out follows the provider id on the agent row, not the URL, so a second subscription on the same host gets none. A check sends the same header with the agent's id, because the gateway turns away a request without it.
+- `POST /agent-check` asks the gateway whether a model and a key answer before anything is saved, so a wrong model or key is caught in the form rather than on the first ask. It sends one turn of one token.
+- A run that fails says what the model answered, so a wrong model or key is visible in the chat instead of in the log.
 - A message goes to `POST /documents/:id/messages`. The server appends it to the room's chat as that person, refuses with `agent_busy` when a run holds the lock, and otherwise answers 202 and starts the run.
 - A run opens a direct connection to the document, so every tool writes into the copy the clients read and the log receives it. Its context carries the owner, kind `agent`, and its run id.
 - The run takes `Y.Map('locks')` with an expiry of five minutes, and clears its own claim at the end. A run that dies leaves its claim until that expiry.
@@ -36,5 +40,5 @@ One agent per person, one run per document. A person asks in the room's chat, an
 - A tint on a block an agent wrote. The marker is a comment, invisible in the rendered text, and the preview has no hook per block.
 - Streaming. A reply lands when the answer is whole, so the chat is quiet until then.
 - A per-user or per-day budget. The step limit bounds one run, and nothing bounds the day.
-- A key encrypted at rest. The profile table holds it in clear text, on the device.
+- A key encrypted at rest. The agent table holds it in clear text, on the device.
 - A claim that costs no log row. The claim rides the room, so it lands in `document_update` like any other update, and pruning bounds it with the rest.

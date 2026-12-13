@@ -131,21 +131,21 @@ fn the_chat_says_the_agent_is_not_set_up_where_the_person_asked() {
         "the field still offers to send: {offered}"
     );
 
-    // The link takes the person to the page that holds the model, the address and the key,
+    // The link takes the person to the page that holds the subscription, the model and the key,
     // rather than refusing after a send.
     press_label(&mut test, text(Message::SetUpAgent).as_ref());
 
     eventually(&mut test, "the agent page", |screen| {
-        screen.contains(text(Message::Model).as_ref())
-            && screen.contains(text(Message::ApiKey).as_ref())
+        screen.contains(text(Message::NoAgentsYet).as_ref())
+            && screen.contains(text(Message::AddAgent).as_ref())
     });
 
     drop(server);
 }
 
 #[test]
-fn the_form_says_a_base_url_is_not_an_address_above_save() {
-    shows("A base URL that is not one answers above Save, in the column the person filled.");
+fn the_form_says_what_a_new_agent_still_needs_above_save() {
+    shows("Saving an agent with no name shows the line under the name box, above Save.");
 
     let dir = temp_dir("alerts-form");
     let server = Server::spawn(&dir);
@@ -161,21 +161,29 @@ fn the_form_says_a_base_url_is_not_an_address_above_save() {
 
     press_label(&mut test, text(Message::Settings).as_ref());
     eventually(&mut test, "the agent page", |screen| {
-        screen.contains(text(Message::BaseUrl).as_ref())
+        screen.contains(text(Message::NoAgentsYet).as_ref())
     });
 
-    support::click_field(&mut test, text(Message::BaseUrl).as_ref());
-    support::keyboard(&mut test, "the base URL field");
-    test.write_text("not an address");
+    press_label(&mut test, text(Message::AddAgent).as_ref());
+
+    eventually(&mut test, "the one subscription in the menu", |screen| {
+        screen.contains("OpenCode Go")
+    });
+
+    press_label(&mut test, "OpenCode Go");
+
+    eventually(&mut test, "the agent form", |screen| {
+        screen.contains(text(Message::ApiKey).as_ref())
+    });
 
     press_label(&mut test, text(Message::Save).as_ref());
 
-    let seen = eventually(&mut test, "the words under the box", |screen| {
-        screen.contains(text(Message::NotUrl).as_ref())
+    let seen = eventually(&mut test, "the words under the name", |screen| {
+        screen.contains(text(Message::Required).as_ref())
     });
-    assert!(seen.contains(text(Message::NotUrl).as_ref()), "{seen}");
+    assert!(seen.contains(text(Message::Required).as_ref()), "{seen}");
 
-    // The line stands under the base URL and nowhere else: it is a child of that field's group.
+    // The line stands under a box and nowhere else: it is a child of that field's group.
     let in_field = test
         .inner
         .elements()

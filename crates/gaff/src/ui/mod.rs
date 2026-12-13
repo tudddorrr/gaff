@@ -147,6 +147,13 @@ fn grip(s: &Screen, edge: Edge) -> El {
 pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key == Key::Escape {
         // A dialog over the page takes the key first, so one press closes one thing.
+        if s.form.is_some() {
+            s.close_form();
+            tx.instant();
+
+            return true;
+        }
+
         if s.adding {
             s.stop_adding();
             tx.instant();

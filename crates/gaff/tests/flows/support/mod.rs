@@ -285,7 +285,12 @@ impl Window {
 }
 
 pub fn runner(start: Start) -> Window {
-    let inner = ui::app(start).headless_runtime(SIZE, Env::new(true, 1.0));
+    sized(start, SIZE)
+}
+
+// A window of the given size, so a flow can stand in a window too short for what it holds.
+pub fn sized(start: Start, size: (f32, f32)) -> Window {
+    let inner = ui::app(start).headless_runtime(size, Env::new(true, 1.0));
     let mut window = Window {
         flow: flow_dir().map(Flow::open),
         inner,
@@ -640,9 +645,9 @@ pub fn click_field(test: &mut Window, name: &str) {
 pub fn point_by_label(test: &mut Window, text: &str) -> Option<(f64, f64)> {
     test.sync_and_update();
 
-    all_shown(test)
+    let found: Vec<(ElementInfo, (f64, f64))> = all_shown(test)
         .into_iter()
-        .find(|(info, _, _)| {
+        .filter(|(info, _, _)| {
             let name = info
                 .accessible_name
                 .clone()
@@ -651,7 +656,15 @@ pub fn point_by_label(test: &mut Window, text: &str) -> Option<(f64, f64)> {
 
             name.is_some_and(|name| reads_as(&name, text))
         })
-        .map(|(_, _, center)| center)
+        .map(|(info, _, center)| (info, center))
+        .collect();
+
+    // A word and the control that carries it read the same, so the control answers the press.
+    found
+        .iter()
+        .find(|(info, _)| !info.role.is_empty())
+        .or_else(|| found.first())
+        .map(|(_, center)| *center)
 }
 
 // A chord carries modifiers, so a plain press_key cannot stand in for one.

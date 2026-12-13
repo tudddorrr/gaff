@@ -1,23 +1,27 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DocumentId } from '../src/db/ids.ts'
-import { sessionHeaders } from '../src/agent/session.ts'
+import { checkHeaders, sessionHeaders } from '../src/agent/session.ts'
 
 const DOCUMENT = '0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11' as DocumentId
 
-test('the console gateway is sent a session named by the document', () => {
-  const headers = sessionHeaders('https://opencode.ai/inference/go/openai/v1', DOCUMENT)
+test('the OpenCode Go gateway is sent a session named by the document', () => {
+  const headers = sessionHeaders('opencode-go', DOCUMENT)
 
   assert.deepEqual(headers, { 'x-opencode-session': 'ses_0b8f8f1e3a634b399a1e2b0b2b5f0d11' })
 })
 
-test('any other endpoint is told nothing about a session', () => {
-  for (const baseUrl of [
-    'https://api.openai.com/v1',
-    'https://opencode.ai.example.com/v1',
-    'http://127.0.0.1:8080/v1',
-    'not a url',
-  ]) {
-    assert.deepEqual(sessionHeaders(baseUrl, DOCUMENT), {}, baseUrl)
+test('a check names a session of its own, so the gateway routes it', () => {
+  const agent = '6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b'
+
+  assert.deepEqual(checkHeaders('opencode-go', agent), {
+    'x-opencode-session': 'ses_6b1a0f4c9e2d4f6a8d3b1c2d3e4f5a6b',
+  })
+})
+
+test('no other provider is told about a session', () => {
+  for (const provider of ['opencode', 'openai', 'anthropic', '']) {
+    assert.deepEqual(sessionHeaders(provider, DOCUMENT), {}, provider)
+    assert.deepEqual(checkHeaders(provider, 'any'), {}, provider)
   }
 })

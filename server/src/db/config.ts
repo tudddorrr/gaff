@@ -3,9 +3,9 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DATA_DIR } from '../env.ts'
 import { Activity } from './entities/Activity.ts'
+import { Agent } from './entities/Agent.ts'
 import { AgentEditRef } from './entities/AgentEditRef.ts'
 import { AgentEditSource } from './entities/AgentEditSource.ts'
-import { AgentProfile } from './entities/AgentProfile.ts'
 import { Comment } from './entities/Comment.ts'
 import { Connector } from './entities/Connector.ts'
 import { Document } from './entities/Document.ts'
@@ -18,7 +18,7 @@ import { NamingStrategy, migrationName } from './naming.ts'
 const ENTITIES = [
   AgentEditRef,
   AgentEditSource,
-  AgentProfile,
+  Agent,
   Activity,
   Comment,
   Connector,
