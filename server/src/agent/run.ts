@@ -3,12 +3,12 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { APICallError, generateText, stepCountIs } from 'ai'
 import type { AgentRunId, DocumentId, UserId } from '../db/ids.ts'
 import type { Room, Rooms } from '../sync/server.ts'
+import type { Credentials } from './agents.ts'
 import type { ChatEntry } from './chat.ts'
-import type { Credentials } from './profile.ts'
 import { newId } from '../db/ids.ts'
+import { firstAgent } from './agents.ts'
 import { appendChat, readChat } from './chat.ts'
 import { claim, LOCK_MS, release } from './locks.ts'
-import { credentials, readProfile } from './profile.ts'
 import { sessionHeaders } from './session.ts'
 import { tools } from './tools.ts'
 
@@ -33,7 +33,8 @@ function failed(error: unknown): string {
     return FAILED
   }
 
-  return `The model answered ${error.statusCode}. Check the base URL, the model and the key in settings.`
+  // The address is the server's now, so the two a person can fix are the model and the key.
+  return `The model answered ${error.statusCode}. Check the model and the key in settings.`
 }
 
 // A model that writes only into the document still owes the chat one line.
@@ -54,7 +55,6 @@ type Run = {
   author: UserId
   runId: AgentRunId
   profile: Credentials
-  instructions: string | null
 }
 
 function model(run: Run) {
@@ -62,7 +62,7 @@ function model(run: Run) {
     name: 'gaff',
     baseURL: run.profile.baseUrl,
     apiKey: run.profile.key,
-    headers: sessionHeaders(run.profile.baseUrl, run.document),
+    headers: sessionHeaders(run.profile.provider, run.document),
   })
 
   return provider.chatModel(run.profile.model)
@@ -86,7 +86,8 @@ async function answer(run: Run): Promise<void> {
     const history = await run.room.read(readChat)
     const result = await generateText({
       model: model(run),
-      system: run.instructions === null ? SYSTEM : `${SYSTEM}\n\n${run.instructions}`,
+      system:
+        run.profile.instructions === null ? SYSTEM : `${SYSTEM}\n\n${run.profile.instructions}`,
       messages: history.slice(-HISTORY).map((entry) => ({
         role: entry.agent ? ('assistant' as const) : ('user' as const),
         content: entry.text,
@@ -100,6 +101,9 @@ async function answer(run: Run): Promise<void> {
         from: null,
       }),
       stopWhen: stepCountIs(MAX_STEPS),
+      // A level the model lists is the level it reasons at. A model with no levels sends none.
+      providerOptions:
+        run.profile.effort === null ? undefined : { gaff: { reasoningEffort: run.profile.effort } },
     })
 
     await say(run.room, reply(run, result.text))
@@ -115,7 +119,7 @@ async function answer(run: Run): Promise<void> {
 
 // Adds the message to the room and starts the run that answers it.
 export async function ask(rooms: Rooms, em: EntityManager, asked: Asked): Promise<Outcome> {
-  const profile = await credentials(em, asked.author)
+  const profile = await firstAgent(em, asked.author)
 
   if (profile === null) {
     return { refused: 'agent_not_set_up' }
@@ -156,15 +160,13 @@ export async function ask(rooms: Rooms, em: EntityManager, asked: Asked): Promis
     throw error
   }
 
-  const { instructions } = await readProfile(em, asked.author)
   const run: Run = {
     room,
     em,
     document: asked.document,
     author: asked.author,
     runId,
-    profile,
-    instructions: instructions?.trim() || null,
+    profile: { ...profile, instructions: profile.instructions?.trim() || null },
   }
 
   // The route has answered, so a run that fails after this point has only the log to tell.

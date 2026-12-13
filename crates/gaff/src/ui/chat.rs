@@ -61,9 +61,7 @@ fn ready(s: &Screen, k: &Kit, width: f32) -> El {
     for (index, entry) in s.chat.iter().enumerate() {
         let who = match entry.agent {
             true => s
-                .profile
-                .as_ref()
-                .map(|profile| profile.display_name.clone())
+                .agent_name()
                 .unwrap_or_else(|| words::text(Message::Someone).into_owned()),
             false => s
                 .person_name(&entry.author)

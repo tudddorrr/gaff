@@ -8,11 +8,11 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 use crate::tree::Row;
 
-/// One line of the palette: the document, and the folder that holds it.
+/// One line of the palette: the document, and the folders that hold it.
 pub struct Hit {
     pub document: DocumentId,
     pub name: String,
-    pub folder: Option<String>,
+    pub path: Vec<String>,
 }
 
 /// The documents a query finds, in the tree's own order. An empty query finds every document.
@@ -27,19 +27,10 @@ pub fn hits(s: &Screen) -> Vec<Hit> {
             continue;
         }
 
-        let folder = s
-            .parent_of(&Row::Document(document.id.clone()))
-            .and_then(|id| {
-                s.folders
-                    .iter()
-                    .find(|folder| folder.id == id)
-                    .map(|folder| folder.name.clone())
-            });
-
         found.push(Hit {
             document: document.id.clone(),
             name: document.title.clone(),
-            folder,
+            path: s.path_of(&Row::Document(document.id.clone())),
         });
     }
 
@@ -168,12 +159,17 @@ fn hit_row(k: &Kit, hit: &Hit, active: bool) -> El {
                 .truncate(),
         );
 
-    if let Some(folder) = &hit.folder {
+    if !hit.path.is_empty() {
         line = line.child(
-            text(folder.clone())
-                .font(k.ty.small)
-                .color(k.c.text_faint)
-                .truncate(),
+            text(
+                words::text(Message::Path {
+                    folders: hit.path.clone(),
+                })
+                .into_owned(),
+            )
+            .font(k.ty.small)
+            .color(k.c.text_faint)
+            .truncate(),
         );
     }
 

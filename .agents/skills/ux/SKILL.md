@@ -34,7 +34,7 @@ Then name every way a gesture can end: release on a row, on the header, on the p
 - Copy is one person talking to another. The app has no intentions, and a machine the reader never chose to run stays out of the sentence.
 - Name nothing the reader has not met: no trade word, no word from the code, no word the app invented.
 - Shorten by cutting what the reader already knows, never by dropping a fact.
-- A refusal says what happened and the way out. It claims nothing the app cannot know.
+- Write a refusal, a validation line and an error as plain facts. Say what happened and what to do about it, and claim nothing the app cannot know. No joke, no "oops", no exclamation mark. "This field is required.", not "Fill this in."
 
 `.agents/skills/ux-review/brief.md` holds the long form of these questions and the list of what to flag.
 

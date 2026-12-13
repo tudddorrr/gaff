@@ -11,7 +11,6 @@ import type { DocumentId, UserId } from '../src/db/ids.ts'
 process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-agent-'))
 process.env.GAFF_PORT = '0'
 
-const { start } = await import('../src/boot.ts')
 const { CHAT } = await import('../src/agent/chat.ts')
 const { LOCKS } = await import('../src/agent/locks.ts')
 const { TEXT } = await import('../src/agent/tools.ts')
@@ -24,11 +23,9 @@ const MODEL = 'stub'
 const API_KEY = 'sk-stub'
 const ASK = 'Add a block from the ticket'
 
-type App = Awaited<ReturnType<typeof start>>
 type Body = Record<string, unknown>
 type Plan = (body: Body) => Body | Promise<Body>
 
-let app: App = await start()
 const script: Plan[] = []
 const asked: Body[] = []
 const headers: Record<string, string | string[] | undefined>[] = []
@@ -54,6 +51,16 @@ const model = createServer((request, response) => {
 await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve))
 
 const base = `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`
+
+// A device calls the one gateway its agent is under. The stub stands in for it, so the run is
+// exercised as it ships and only the gateway is the test's.
+process.env.GAFF_MODEL_API = base
+
+const { start } = await import('../src/boot.ts')
+
+type App = Awaited<ReturnType<typeof start>>
+
+const app: App = await start()
 
 after(async () => {
   model.close()
@@ -104,26 +111,34 @@ function completion(message: Body): Body {
 async function send(path: string, method: string, body?: unknown) {
   const response = await fetch(`${app.url}${path}`, {
     method,
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
+  const raw = await response.text()
 
-  return { status: response.status, body: (await response.json()) as Body }
+  return { status: response.status, body: (raw === '' ? {} : JSON.parse(raw)) as Body }
 }
 
+// One agent per test: a run answers with the first one, so the agent before it goes.
 async function setup(overrides: Body = {}) {
-  const saved = await send('/agent-profile', 'PATCH', {
-    displayName: 'You',
+  const held = (await send('/agents', 'GET')).body.agents as { id: string }[]
+
+  for (const agent of held) {
+    await send(`/agents/${agent.id}`, 'DELETE')
+  }
+
+  const made = await send('/agents', 'POST', {
+    provider: 'opencode-go',
+    name: 'You',
     instructions: 'Be brief.',
     model: MODEL,
-    baseUrl: base,
     key: API_KEY,
     ...overrides,
   })
 
-  assert.equal(saved.status, 200)
+  assert.equal(made.status, 201)
 
-  return saved.body
+  return made.body
 }
 
 async function document(title: string): Promise<DocumentId> {
@@ -214,8 +229,8 @@ test('a message and its answers land in the room, and the block refreshes in pla
     ],
   )
   assert.equal(locks, null)
-  // Only the console gateway reads a session, so this endpoint is told nothing about one.
-  assert.equal(headers[0]?.['x-opencode-session'], undefined)
+  // OpenCode Go routes a conversation by its session, so the run sends one for the document.
+  assert.equal(headers[0]?.['x-opencode-session'], `ses_${documentId.replaceAll('-', '')}`)
   assert.ok(rows.some((row) => row.actorKind === 'agent' && row.runId !== null))
   assert.ok(rows.every((row) => row.runId === null || row.actorKind === 'agent'))
 
@@ -273,7 +288,18 @@ test('a second ask waits while a run holds the lock', async () => {
 })
 
 test('a device with no key is told to set the agent up', async () => {
-  await setup({ key: null })
+  const made = await setup()
+  const agent = made.agent as { id: string }
+
+  const cleared = await send(`/agents/${agent.id}`, 'PATCH', {
+    provider: 'opencode-go',
+    name: 'You',
+    model: MODEL,
+    key: null,
+  })
+
+  assert.equal(cleared.status, 200)
+  assert.equal((cleared.body.agent as { hasKey: boolean }).hasKey, false)
 
   const documentId = await document('No key')
   const refused = await ask(documentId, ASK)
@@ -282,27 +308,100 @@ test('a device with no key is told to set the agent up', async () => {
   assert.deepEqual(refused.body.error, { code: 'agent_not_set_up', params: {} })
   assert.equal((await replayed(documentId)).chat.length, 0)
 
-  const pasted = await send('/agent-profile', 'PATCH', {
-    baseUrl: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
+  // An agent that holds no key needs one before it can be saved again.
+  const blank = await send(`/agents/${agent.id}`, 'PATCH', {
+    provider: 'opencode-go',
+    name: 'You',
+    model: MODEL,
+    key: ' ',
   })
 
-  assert.equal(pasted.status, 200)
-  assert.equal(
-    (pasted.body.profile as { baseUrl: string }).baseUrl,
-    'https://opencode.ai/inference/go/openai/v1',
+  assert.equal(blank.status, 400)
+  assert.deepEqual(blank.body.error, { code: 'field_required', params: { field: 'key' } })
+
+  const listed = await send('/agents', 'GET')
+
+  assert.equal(listed.status, 200)
+  assert.deepEqual(
+    (listed.body.agents as { hasKey: boolean }[]).map((one) => one.hasKey),
+    [false],
   )
-
-  const bad = await send('/agent-profile', 'PATCH', { baseUrl: 'not a url' })
-
-  assert.equal(bad.status, 400)
-  assert.deepEqual(bad.body.error, { code: 'field_not_url', params: { field: 'baseUrl' } })
-
-  const saved = await send('/agent-profile', 'GET')
-
-  assert.equal(saved.status, 200)
-  assert.equal((saved.body.profile as { hasKey: boolean }).hasKey, false)
+  assert.deepEqual(listed.body.providers, [
+    { id: 'opencode-go', name: 'OpenCode Go', console: 'https://opencode.ai/console' },
+  ])
 
   await setup()
+})
+
+test('a second agent joins the list, and the first one answers', async () => {
+  await setup()
+
+  const second = await send('/agents', 'POST', {
+    provider: 'opencode-go',
+    name: 'Reviewer',
+    model: 'glm-5.3',
+    effort: 'high',
+    key: 'sk-second',
+  })
+
+  assert.equal(second.status, 201)
+  assert.equal((second.body.agent as { effort: string }).effort, 'high')
+
+  const listed = await send('/agents', 'GET')
+  const names = (listed.body.agents as { name: string }[]).map((one) => one.name)
+
+  assert.deepEqual(names, ['You', 'Reviewer'])
+
+  const documentId = await document('Two agents')
+
+  script.push(() => said('First.'))
+  assert.equal((await ask(documentId, ASK)).status, 202)
+  await waitFor(
+    'the first agent to answer',
+    async () => (await replayed(documentId)).chat.length === 2,
+  )
+
+  // The first agent holds no effort, so the request carries none.
+  assert.equal((asked.at(-1) as Body).reasoning_effort, undefined)
+
+  const key = await send(`/agents/${(second.body.agent as { id: string }).id}/key`, 'GET')
+
+  assert.equal(key.status, 200)
+  assert.equal(key.body.key, 'sk-second')
+})
+
+test('the effort an agent holds reaches the gateway', async () => {
+  const made = await setup({ effort: 'max' })
+  const agent = made.agent as { id: string; effort: string }
+
+  assert.equal(agent.effort, 'max')
+
+  const documentId = await document('Effort')
+
+  script.push(() => said('Done.'))
+
+  assert.equal((await ask(documentId, ASK)).status, 202)
+  await waitFor('the run to answer', async () => (await replayed(documentId)).chat.length === 2)
+
+  assert.equal((asked.at(-1) as Body).reasoning_effort, 'max')
+})
+
+test('a check asks the gateway before anything is saved', async () => {
+  script.length = 0
+
+  const answer = await send('/agent-check', 'POST', {
+    provider: 'opencode-go',
+    model: MODEL,
+    key: API_KEY,
+  })
+
+  assert.equal(answer.status, 200)
+  assert.deepEqual(answer.body, { result: { ok: true } })
+
+  const empty = await send('/agent-check', 'POST', { provider: 'opencode-go', model: MODEL })
+
+  assert.equal(empty.status, 400)
+  assert.deepEqual(empty.body.error, { code: 'field_required', params: { field: 'key' } })
 })
 
 test('the writer of a chat line is named by the users route', async () => {

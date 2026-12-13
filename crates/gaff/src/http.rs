@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-pub use agent::Profile;
+pub use agent::{Agent, Model, Provider};
 pub use connector::Connector;
 pub use documents::Document;
 pub use folders::Folder;

@@ -38,6 +38,9 @@ pub enum Message {
     Search,
     SearchDocuments,
     NoMatch,
+    Path {
+        folders: Vec<String>,
+    },
     Notifications,
     Back,
     Agents,
@@ -61,17 +64,20 @@ pub enum Message {
     Checking,
     NeedApiKey,
     Edit,
-    ConnectorChecked,
-    ConnectorRefused {
-        service: String,
+    Checked,
+    Refused {
+        who: String,
         status: String,
     },
-    ConnectorUnreachable,
+    Silent {
+        who: String,
+    },
     Remove,
     RemoveConnectorTitle {
         name: String,
     },
     NoConnector,
+    NoAgent,
     Send,
     AskPlaceholder,
     Someone,
@@ -79,23 +85,41 @@ pub enum Message {
     AgentBusy,
     AgentNotSetUp,
     NoAgentYet,
+    NoAgentsYet,
     NoAgentText,
     SetUpAgent,
+    AddAgent,
+    RemoveAgentTitle {
+        name: String,
+    },
+    AgentMeta {
+        model: String,
+        effort: Option<String>,
+    },
+    NewAgent {
+        provider: String,
+    },
+    EditAgent {
+        provider: String,
+    },
     Name,
     Instructions,
     Model,
-    BaseUrl,
+    ChooseModel,
+    SearchModels,
+    ModelsUnread,
+    Effort,
+    Level(String),
+    ModelDefault,
     ApiKey,
+    Console,
     Save,
     ShowKey,
     HideKey,
     Required,
     NameHint,
     InstructionsHint,
-    ModelHint,
-    BaseUrlHint,
     FolderCycle,
-    NotUrl,
     NoDocument,
     NoFolder,
     Failed,
@@ -107,6 +131,16 @@ pub enum Message {
 
 fn fixed(value: &'static str) -> Cow<'static, str> {
     Cow::Borrowed(value)
+}
+
+// A level the catalog writes in lower case, as the row shows it: "high" is "High".
+fn capitalise(level: &str) -> String {
+    let mut letters = level.chars();
+
+    match letters.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + letters.as_str(),
+        None => String::new(),
+    }
 }
 
 /// The name a control reads out: its own message, and the chord it answers when it has one.
@@ -138,20 +172,21 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::Document => fixed("Document"),
         Message::CloseTab { name } => Cow::Owned(format!("Close {name}")),
         Message::NotSetUp => fixed("Gaff is not set up on this device."),
-        Message::NotAvailable => fixed("The documents on this device are not available."),
+        Message::NotAvailable => fixed("Gaff cannot reach the documents on this device."),
         Message::DeleteTitle { name } => Cow::Owned(format!("Delete “{name}”?")),
-        Message::DeleteFolder => fixed("This folder and the folders inside it will be deleted."),
+        Message::DeleteFolder => fixed("This also deletes the folders inside it."),
         Message::DeleteFolderDocuments { count } => Cow::Owned(match count {
-            1 => "1 document will be deleted.".to_string(),
-            count => format!("{count} documents will be deleted."),
+            1 => "This also deletes 1 document.".to_string(),
+            count => format!("This also deletes {count} documents."),
         }),
         Message::Irreversible => fixed("You cannot undo this."),
         Message::Reconnecting => fixed("Reconnecting..."),
-        Message::RoomRefused => fixed("Cannot open this document."),
+        Message::RoomRefused => fixed("Gaff cannot open this document."),
         Message::Settings => fixed("Settings"),
         Message::Search => fixed("Search"),
         Message::SearchDocuments => fixed("Search documents"),
         Message::NoMatch => fixed("No document matches."),
+        Message::Path { folders } => Cow::Owned(folders.join(" / ")),
         Message::Notifications => fixed("Notifications"),
         Message::Back => fixed("Back"),
         Message::Agents => fixed("Agents"),
@@ -170,14 +205,16 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::NeedApiKey => fixed("Add the API key first."),
         Message::Checking => fixed("Checking..."),
         Message::Edit => fixed("Edit"),
-        Message::ConnectorChecked => fixed("Connection successful"),
-        Message::ConnectorRefused { service, status } => {
-            Cow::Owned(format!("{service} refused it ({status})."))
+        Message::Checked => fixed("Connection successful"),
+        Message::Refused { who, status } => {
+            Cow::Owned(format!("{who} refused the check ({status})."))
         }
-        Message::ConnectorUnreachable => fixed("Nothing answered. Check your connection."),
+        // A check that got no answer at all shows only that, because the app cannot tell why.
+        Message::Silent { who } => Cow::Owned(format!("{who} did not answer.")),
         Message::Remove => fixed("Remove"),
         Message::RemoveConnectorTitle { name } => Cow::Owned(format!("Remove “{name}”?")),
         Message::NoConnector => fixed("That connector is no longer available."),
+        Message::NoAgent => fixed("That agent is no longer available."),
         Message::Send => fixed("Send"),
         Message::AskPlaceholder => fixed("Ask the agent"),
         Message::Someone => fixed("Someone"),
@@ -185,6 +222,24 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::AgentBusy => fixed("An agent is already working on this document."),
         Message::AgentNotSetUp => fixed("Set up your agent first."),
         Message::NoAgentYet => fixed("No agent yet"),
+        Message::NoAgentsYet => fixed("No agents yet."),
+        Message::AddAgent => fixed("Add agent"),
+        Message::RemoveAgentTitle { name } => Cow::Owned(format!("Remove “{name}”?")),
+        Message::AgentMeta { model, effort } => Cow::Owned(match effort {
+            Some(effort) => format!("{model} · {}", text(Message::Level(effort))),
+            None => model,
+        }),
+        Message::NewAgent { provider } => Cow::Owned(format!("New {provider} agent")),
+        Message::EditAgent { provider } => Cow::Owned(format!("Edit {provider} agent")),
+        Message::ChooseModel => fixed("Choose a model"),
+        Message::SearchModels => fixed("Search models"),
+        Message::ModelsUnread => fixed(
+            "The model list could not be read. Check your connection, then open the form again.",
+        ),
+        Message::Effort => fixed("Effort"),
+        Message::Level(level) => Cow::Owned(capitalise(&level)),
+        Message::ModelDefault => fixed("Model default"),
+        Message::Console => fixed("OpenCode Console"),
         Message::NoAgentText => fixed(
             "An agent reads this document and the tools you connect. Your key stays on this device.",
         ),
@@ -192,7 +247,6 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::Name => fixed("Name"),
         Message::Instructions => fixed("Instructions"),
         Message::Model => fixed("Model"),
-        Message::BaseUrl => fixed("Base URL"),
         Message::ApiKey => fixed("API key"),
         Message::Save => fixed("Save"),
         Message::ShowKey => fixed("Show key"),
@@ -202,10 +256,7 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::InstructionsHint => {
             fixed("Teach your agent about gotchas or where specific context lives.")
         }
-        Message::ModelHint => fixed("your-model-1.0"),
-        Message::BaseUrlHint => fixed("https://api.yourprovider.com"),
         Message::FolderCycle => fixed("A folder cannot go inside itself."),
-        Message::NotUrl => fixed("Please provide a valid URL."),
         Message::NoDocument => fixed("That document is no longer available."),
         Message::NoFolder => fixed("That folder is no longer available."),
         Message::Failed => fixed("Something went wrong."),

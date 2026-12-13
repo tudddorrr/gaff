@@ -128,16 +128,33 @@ mark!(
 );
 
 // A brand mark is its own filled shape, so it takes no stroke from the group.
+//
+// OpenCode's square with a square hole, on this set's 24 grid. Its favicon draws the same shape
+// at 512, a ring 96 in from every edge.
+pub static OPENCODE: Icon = Icon {
+    name: "gaff-opencode",
+    view: 24.0,
+    body: r#"<path fill="currentColor" fill-rule="evenodd" d="M22 24H2V0h20zM17 4.8H7v14.4h10z"/>"#,
+};
+
 pub static TRELLO: Icon = Icon {
     name: "gaff-trello",
     view: 24.0,
     body: r#"<path fill="currentColor" d="M21.147 0H2.853A2.86 2.86 0 000 2.853v18.294A2.86 2.86 0 002.853 24h18.294A2.86 2.86 0 0024 21.147V2.853A2.86 2.86 0 0021.147 0zM10.34 17.287a.953.953 0 01-.953.953h-4a.954.954 0 01-.954-.953V5.38a.953.953 0 01.954-.953h4a.954.954 0 01.953.953zm9.233-5.467a.944.944 0 01-.953.947h-4a.947.947 0 01-.953-.947V5.38a.953.953 0 01.953-.953h4a.954.954 0 01.953.953z"/>"#,
 };
 
-/// The mark of a service, by the id the server names it by.
+/// The mark of a service, by the id the server gives it.
 pub fn service(source: &str) -> &'static Icon {
     match source {
         "trello" => &TRELLO,
         _ => &CONNECTORS,
+    }
+}
+
+/// The mark of the subscription an agent is added under, by the id the server gives it.
+pub fn provider(id: &str) -> &'static Icon {
+    match id {
+        "opencode-go" => &OPENCODE,
+        _ => &AGENTS,
     }
 }

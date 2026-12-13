@@ -38,14 +38,18 @@ fn seed(base: &str) {
             .await
             .expect("a new document");
 
-        // The three a run needs, so the chat shows its title and the window carries its grip.
-        http::agent::save(
+        // The model and the key a run needs, so the chat shows its title and the window carries
+        // its grip.
+        http::agent::create(
             base,
-            "You",
-            None,
-            "stub",
-            Some("http://127.0.0.1:9"),
-            Some("sk-stub"),
+            &http::agent::Form {
+                provider: "opencode-go",
+                name: "You",
+                model: "stub",
+                effort: None,
+                instructions: None,
+                key: Some("sk-stub"),
+            },
         )
         .await
         .expect("the agent settings");

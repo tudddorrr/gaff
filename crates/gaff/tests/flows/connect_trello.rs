@@ -91,29 +91,33 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
 
     let dir = temp_dir("trello-connector");
     let trello = Stub::spawn("test/stub-trello.ts", &[]);
+    let model = Stub::spawn("test/stub-model.ts", &[("STUB_CARD", CARD)]);
     // The app reads no env var: the harness rewrites the one host it calls, before it loads.
     let server = Server::spawn_with(
         &dir,
         &[
             ("NODE_OPTIONS", format!("--import={FAKE}")),
             ("STUB_TRELLO", trello.url.clone()),
+            ("GAFF_MODEL_API", model.url.clone()),
         ],
     );
 
     sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
-    let model = Stub::spawn("test/stub-model.ts", &[("STUB_CARD", CARD)]);
 
     // The agent is set up behind the page, so the flow shows the connector and the read.
     sync::runtime().block_on(async {
-        http::agent::save(
+        http::agent::create(
             &base,
-            "You",
-            Some("Write what the card says."),
-            "stub",
-            Some(&model.url),
-            Some("sk-stub"),
+            &http::agent::Form {
+                provider: "opencode-go",
+                name: "You",
+                model: "stub",
+                effort: None,
+                instructions: Some("Write what the card says."),
+                key: Some("sk-stub"),
+            },
         )
         .await
         .expect("the agent settings");
@@ -152,7 +156,7 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
 
     // The menu's edge stands on the button's, so it reads as the button's own list.
     let button = boxes_by_key(&mut test, "add-connector");
-    let menu = boxes_by_key(&mut test, "connector-menu");
+    let menu = boxes_by_key(&mut test, "add-menu");
     let button_right = button.first().map(|one| one.0 + one.2).unwrap_or_default();
     let menu_right = menu.first().map(|one| one.0 + one.2).unwrap_or_default();
 
@@ -215,7 +219,7 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
     press_label(&mut test, text(Message::Check).as_ref());
 
     eventually(&mut test, "the refusal under the boxes", |screen| {
-        screen.contains("Trello refused it (401)")
+        screen.contains("Trello refused the check (401)")
     });
 
     // The refused key goes and the right one takes its place, and the check answers.
@@ -246,7 +250,7 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
     press_label(&mut test, text(Message::Check).as_ref());
 
     eventually(&mut test, "the check to answer", |screen| {
-        screen.contains(text(Message::ConnectorChecked).as_ref())
+        screen.contains(text(Message::Checked).as_ref())
     });
 
     press_label(&mut test, text(Message::Save).as_ref());

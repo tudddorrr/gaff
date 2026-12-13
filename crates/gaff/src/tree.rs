@@ -263,6 +263,28 @@ impl Screen {
         }
     }
 
+    /// The folders a row sits in, the outermost first, so a page can say where a document lives.
+    pub fn path_of(&self, row: &Row) -> Vec<String> {
+        let mut path: Vec<String> = Vec::new();
+        let mut next = self.parent_of(row);
+
+        // A folder that sits inside itself would walk for ever, so the walk stays inside the tree.
+        while let Some(id) = next
+            && path.len() <= self.folders.len()
+        {
+            let Some(folder) = self.folders.iter().find(|folder| folder.id == id) else {
+                break;
+            };
+
+            path.push(folder.name.clone());
+            next = folder.parent_id.clone();
+        }
+
+        path.reverse();
+
+        path
+    }
+
     pub fn name_of(&self, row: &Row) -> Option<String> {
         match row {
             Row::Folder(id) => self
