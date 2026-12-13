@@ -3,8 +3,8 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use crate::support::{
-    Server, answers, begin, box_of, click, eventually, press_label, runner, screen, settle, shows,
-    temp_dir,
+    self, Server, answers, begin, box_of, click, eventually, press_label, runner, screen, settle,
+    shows, temp_dir,
 };
 use gaff::discovery;
 use gaff::http;
@@ -266,6 +266,71 @@ fn a_long_question_wraps_inside_the_chat_card() {
     assert!(
         height > 40.0,
         "the question runs on one line out of the card, {height} tall"
+    );
+
+    drop(stub);
+    drop(server);
+}
+
+#[test]
+fn the_chat_follows_the_newest_line() {
+    shows(
+        "A room longer than the card keeps its newest line in view, whether a person or the agent wrote it.",
+    );
+
+    let dir = temp_dir("chat-follow");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let (stub, url) = Stub::spawn();
+
+    set_up(&base, &url);
+
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the chat field", |screen| {
+        screen.contains(text(Message::AskPlaceholder).as_ref())
+    });
+
+    // One question long enough to fill the card several times over.
+    let question = "Write the ticket into the document, and say what you changed in the paragraph \
+        under it, in one line. "
+        .repeat(40);
+
+    press_label(&mut test, text(Message::AskPlaceholder).as_ref());
+    settle(&mut test);
+    test.write_text(&question);
+    test.press_key(Key::Enter);
+
+    eventually(&mut test, "the answer in the chat", |screen| {
+        screen.contains("I wrote the block.")
+    });
+    settle(&mut test);
+
+    let card = support::boxes_by_key(&mut test, "chat")
+        .first()
+        .copied()
+        .expect("the chat card");
+    let answer = box_of(&mut test, "I wrote the block.").expect("the answer's line");
+
+    assert!(
+        answer.1 + answer.2 <= card.1 + card.3,
+        "the newest line stands at {} in a card that ends at {}",
+        answer.1 + answer.2,
+        card.1 + card.3
+    );
+    assert!(
+        answer.1 >= card.1,
+        "the newest line stands above the card, at {}",
+        answer.1
     );
 
     drop(stub);

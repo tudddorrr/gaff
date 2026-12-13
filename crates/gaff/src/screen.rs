@@ -1,11 +1,13 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rune::{AppHandle, Latest, TextEdit, Waker};
 use tokio::task::JoinHandle;
 
 use crate::discovery;
-use crate::http::{self, Document, Folder, Person, Profile};
-use crate::ids::{DocumentId, FolderId, UserId};
+use crate::http::connector::{Check, Field as Box, Service, Source, Step};
+use crate::http::{self, Connector, Document, Folder, Person, Profile};
+use crate::ids::{ConnectorId, DocumentId, FolderId, UserId};
 use crate::startup::Start;
 use crate::state;
 use crate::sync::{self, ChatEntry, Live, Replica, Sync};
@@ -47,11 +49,106 @@ pub struct Notice {
     pub text: String,
 }
 
+/// What a confirm does once the person agrees.
+#[derive(Clone)]
+pub enum Act {
+    Row(Row),
+    Connector(ConnectorId),
+}
+
 #[derive(Clone)]
 pub struct Confirm {
-    pub row: Row,
+    pub act: Act,
     pub title: String,
     pub detail: Option<String>,
+    // The word on the button, so removing a key does not read as deleting a document.
+    pub verb: Message,
+}
+
+/// Which page of settings stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Agents,
+    Connectors,
+}
+
+/// One connector's dialog: its name and the boxes its service asks for, as the person types them.
+#[derive(Clone)]
+pub struct Edit {
+    pub id: ConnectorId,
+    pub source: Source,
+    pub service: String,
+    pub steps: Vec<Step>,
+    pub name: TextEdit,
+    pub boxes: Vec<Filled>,
+    // Whether the name box stands empty, so the line under it stands.
+    pub unnamed: bool,
+    pub result: Option<Check>,
+    pub checking: bool,
+}
+
+/// One box of a dialog: the field it fills, and what it holds.
+#[derive(Clone)]
+pub struct Filled {
+    pub field: Box,
+    pub edit: TextEdit,
+}
+
+impl Edit {
+    // A box opens under dots when it holds a secret, and plain when it holds none, so it can be
+    // typed in.
+    fn new(connector: &Connector, service: &Service) -> Self {
+        let boxes = service
+            .fields
+            .iter()
+            .map(|field| {
+                let held = connector
+                    .values
+                    .get(&field.name)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut edit = TextEdit::new(&held);
+
+                edit.set_revealed(!field.secret || held.is_empty());
+
+                Filled {
+                    field: field.clone(),
+                    edit,
+                }
+            })
+            .collect();
+
+        Self {
+            id: connector.id.clone(),
+            source: connector.source,
+            service: service.label.clone(),
+            steps: service.steps.clone(),
+            name: TextEdit::new(&connector.name),
+            boxes,
+            unnamed: false,
+            result: None,
+            checking: false,
+        }
+    }
+
+    /// A step's link with the boxes filled in, or `None` when a box it names stands empty.
+    pub fn link(&self, href: &str) -> Option<String> {
+        http::connector::fill_link(href, &self.values())
+    }
+
+    /// What the dialog would save, in the shape the wire takes.
+    pub fn values(&self) -> BTreeMap<String, String> {
+        self.boxes
+            .iter()
+            .map(|box_of| {
+                (
+                    box_of.field.name.clone(),
+                    box_of.edit.text.trim().to_string(),
+                )
+            })
+            .collect()
+    }
 }
 
 /// The agent's form, one field per box the page shows.
@@ -99,7 +196,15 @@ pub struct Screen {
     pub profile: Option<Profile>,
     // The settings screen holds the window while it is up.
     pub settings: bool,
+    pub page: Page,
     pub agent: Agent,
+    // One row per connector the device holds, in the order the server lists them.
+    pub connectors: Vec<Connector>,
+    // The services the server names, so the page draws a group and a dialog per one it is handed.
+    pub services: Vec<Service>,
+    // The menu Add connector opens, and the dialog that follows a choice in it.
+    pub adding: bool,
+    pub edit: Option<Edit>,
     pub replica: Option<Arc<Replica>>,
     pub session: Option<JoinHandle<()>>,
     pub expanded: Vec<FolderId>,
@@ -131,6 +236,7 @@ pub struct Screen {
     waker: Waker,
     pub load: Latest<Loaded>,
     pub agent_load: Latest<Option<(Profile, Option<String>)>>,
+    pub connector_load: Latest<Option<(Vec<Connector>, Vec<Service>)>>,
 }
 
 impl Screen {
@@ -165,7 +271,12 @@ impl Screen {
             people: Vec::new(),
             profile: None,
             settings: false,
+            page: Page::default(),
             agent: Agent::default(),
+            connectors: Vec::new(),
+            services: Vec::new(),
+            adding: false,
+            edit: None,
             replica: None,
             session: None,
             expanded: Vec::new(),
@@ -187,6 +298,7 @@ impl Screen {
             focused_on: None,
             load: Latest::new(waker.clone()),
             agent_load: Latest::new(waker.clone()),
+            connector_load: Latest::new(waker.clone()),
             waker,
             handle,
         }
@@ -273,13 +385,19 @@ impl Screen {
             changed = true;
         }
 
+        if let Some(connectors) = self.connector_load.take() {
+            self.fill_connectors(connectors);
+            changed = true;
+        }
+
         changed
     }
 
-    /// The first boot fills the tree and the agent's form, so the window opens with both.
+    /// The first boot fills the tree and both settings pages, so the window opens with them.
     pub fn first_run(&mut self) {
         self.refresh();
         self.load_agent();
+        self.load_connectors();
     }
 
     /// A field the person edits clears the words about it, so the line never outlives the fix.
@@ -310,10 +428,262 @@ impl Screen {
         if self.profile.is_none() {
             self.load_agent();
         }
+
+        self.load_connectors();
     }
 
     pub fn close_settings(&mut self) {
         self.settings = false;
+        self.page = Page::default();
+    }
+
+    /// Which page of settings stands. The rail names it, and the body follows.
+    pub fn show_page(&mut self, page: Page) {
+        self.page = page;
+    }
+
+    fn load_connectors(&mut self) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+
+        self.connector_load.request(base, |base| {
+            sync::runtime().block_on(async { http::connector::list(&base).await.ok() })
+        });
+    }
+
+    fn fill_connectors(&mut self, loaded: Option<(Vec<Connector>, Vec<Service>)>) {
+        let Some((connectors, services)) = loaded else {
+            return;
+        };
+
+        // The page holds no dialog for a service this build does not know, so its rows stay out.
+        self.services = services
+            .into_iter()
+            .filter(|service| service.id != Source::Other)
+            .collect();
+        self.connectors = connectors
+            .into_iter()
+            .filter(|connector| connector.source != Source::Other)
+            .collect();
+    }
+
+    /// The services a row may be added for: the ones the server names.
+    pub fn services(&self) -> &[Service] {
+        &self.services
+    }
+
+    /// The rows of one service, in the order the server listed them.
+    pub fn connectors_of(&self, service: &Source) -> Vec<&Connector> {
+        self.connectors
+            .iter()
+            .filter(|connector| connector.source == *service)
+            .collect()
+    }
+
+    /// Opens the menu that names the services a row can be added for.
+    pub fn start_adding(&mut self) {
+        self.adding = true;
+    }
+
+    pub fn stop_adding(&mut self) {
+        self.adding = false;
+    }
+
+    /// Adds a row of the service the person chose, then opens its dialog, so the boxes stand at
+    /// once.
+    pub fn add_connector(&mut self, source: Source) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let screen = self.handle();
+
+        self.adding = false;
+
+        sync::runtime().spawn(async move {
+            let created =
+                sync::ask(async move { http::connector::create(&base, source).await }).await;
+
+            screen.update_if(|s, _| {
+                match created {
+                    Ok(connector) => {
+                        let id = connector.id.clone();
+
+                        s.connectors.push(connector);
+                        s.open_edit(&id);
+                    }
+                    Err(error) => s.fail_at(Where::Form, error),
+                }
+
+                true
+            });
+        });
+    }
+
+    pub fn open_edit(&mut self, id: &ConnectorId) {
+        let Some(connector) = self.connectors.iter().find(|one| &one.id == id) else {
+            return;
+        };
+        let Some(service) = self
+            .services
+            .iter()
+            .find(|service| service.id == connector.source)
+        else {
+            return;
+        };
+
+        self.edit = Some(Edit::new(connector, service));
+    }
+
+    /// A step's link, from the open dialog and the boxes as they stand.
+    pub fn link(&self, href: &str) -> Option<String> {
+        self.edit.as_ref().and_then(|edit| edit.link(href))
+    }
+
+    /// Says which box stands empty before a service's page can open.
+    pub fn need_api_key(&mut self) {
+        self.notice = Some(Notice {
+            at: Where::Form,
+            text: text::text(Message::NeedApiKey).into_owned(),
+        });
+    }
+
+    pub fn cancel_edit(&mut self) {
+        // A row whose dialog is called off without a name was never wanted, so it goes.
+        if let Some(edit) = self.edit.take()
+            && edit.name.text.trim().is_empty()
+            && self
+                .connectors
+                .iter()
+                .any(|one| one.id == edit.id && one.name.is_empty())
+        {
+            self.delete_connector(edit.id);
+        }
+    }
+
+    pub fn save_edit(&mut self) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let Some(edit) = self.edit.clone() else {
+            return;
+        };
+        let name = edit.name.text.trim().to_string();
+
+        // The name is what a person calls the account, so the row cannot stand without one.
+        if name.is_empty() {
+            if let Some(open) = self.edit.as_mut() {
+                open.unnamed = true;
+            }
+
+            return;
+        }
+
+        let values = edit.values();
+        let id = edit.id.clone();
+        let screen = self.handle();
+
+        sync::runtime().spawn(async move {
+            let saved =
+                sync::ask(async move { http::connector::save(&base, &id, &name, &values).await })
+                    .await;
+
+            screen.update_if(|s, _| {
+                match saved {
+                    Ok(connector) => {
+                        s.edit = None;
+
+                        match s.connectors.iter_mut().find(|one| one.id == connector.id) {
+                            Some(held) => *held = connector,
+                            None => s.connectors.push(connector),
+                        }
+                    }
+                    Err(error) => s.fail_at(Where::Form, error),
+                }
+
+                true
+            });
+        });
+    }
+
+    /// Asks the service whether the boxes answer, before anything is saved.
+    pub fn check_edit(&mut self) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let Some(edit) = self.edit.clone() else {
+            return;
+        };
+
+        if let Some(open) = self.edit.as_mut() {
+            open.checking = true;
+            open.result = None;
+        }
+
+        let values = edit.values();
+        let id = edit.id.clone();
+        let screen = self.handle();
+
+        sync::runtime().spawn(async move {
+            let answer =
+                sync::ask(async move { http::connector::test(&base, &id, &values).await }).await;
+
+            screen.update_if(move |s, _| {
+                if let Some(open) = s.edit.as_mut() {
+                    open.checking = false;
+                    open.result = Some(answer);
+                }
+
+                true
+            });
+        });
+    }
+
+    /// Asks before a key goes, because a pasted token is not something a person keeps a copy of.
+    pub fn ask_remove_connector(&mut self, id: ConnectorId) {
+        let Some(connector) = self.connectors.iter().find(|one| one.id == id) else {
+            return;
+        };
+        // A row added and not yet named still has to be removable, so it goes by its service.
+        let name = match connector.name.trim() {
+            "" => self
+                .services
+                .iter()
+                .find(|service| service.id == connector.source)
+                .map(|service| service.label.clone())
+                .unwrap_or_else(|| text::text(Message::Trello).into_owned()),
+            typed => typed.to_string(),
+        };
+        let title = text::text(Message::RemoveConnectorTitle { name }).into_owned();
+
+        self.confirm = Some(Confirm {
+            act: Act::Connector(id),
+            title,
+            detail: None,
+            verb: Message::Remove,
+        });
+    }
+
+    fn delete_connector(&mut self, id: ConnectorId) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let screen = self.handle();
+        let gone_id = id.clone();
+
+        sync::runtime().spawn(async move {
+            let gone =
+                sync::ask(async move { http::connector::remove(&base, &gone_id).await }).await;
+
+            screen.update_if(move |s, _| {
+                match gone {
+                    Ok(()) => s.connectors.retain(|one| one.id != id),
+                    Err(error) => s.fail_at(Where::Form, error),
+                }
+
+                true
+            });
+        });
     }
 
     fn load_agent(&mut self) {
@@ -747,20 +1117,32 @@ impl Screen {
     }
 
     pub fn ask_delete(&mut self, row: Row, title: String, detail: Option<String>) {
-        self.confirm = Some(Confirm { row, title, detail });
+        self.confirm = Some(Confirm {
+            act: Act::Row(row),
+            title,
+            detail,
+            verb: Message::Delete,
+        });
     }
 
-    pub fn cancel_delete(&mut self) {
+    pub fn cancel_confirm(&mut self) {
         self.confirm = None;
     }
 
-    pub fn delete_confirmed(&mut self) {
+    pub fn act_confirmed(&mut self) {
         let Some(confirm) = self.confirm.take() else {
             return;
         };
 
-        match &confirm.row {
-            Row::Folder(id) => {
+        match &confirm.act {
+            Act::Connector(id) => {
+                if self.edit.as_ref().is_some_and(|edit| edit.id == *id) {
+                    self.edit = None;
+                }
+
+                self.delete_connector(id.clone());
+            }
+            Act::Row(Row::Folder(id)) => {
                 let gone = self.open.clone().is_some_and(|document| {
                     self.documents_in(id).contains(&Row::Document(document))
                 });
@@ -771,7 +1153,7 @@ impl Screen {
 
                 self.delete_folder(id.clone());
             }
-            Row::Document(id) => {
+            Act::Row(Row::Document(id)) => {
                 if self.open.as_ref() == Some(id) {
                     self.open = None;
                 }
@@ -932,6 +1314,7 @@ fn refusal(code: &str) -> Message {
         "agent_not_set_up" => Message::AgentNotSetUp,
         "no_such_document" => Message::NoDocument,
         "no_such_folder" => Message::NoFolder,
+        "no_such_connector" => Message::NoConnector,
         _ => Message::Failed,
     }
 }

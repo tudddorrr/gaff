@@ -6,15 +6,12 @@ This is the work document for v1. When a step lands, delete it here: the code be
 
 ## Where it stands
 
-The tree boots a server and a window with a folder tree, one editable markdown surface, and a chat column beside it. A document is a row plus a room; HTTP creates the row. An agent runs from the chat and writes the room through its tools. [docs/app.md](docs/app.md) holds how the window works, [docs/sync.md](docs/sync.md) how the room does, [docs/agents.md](docs/agents.md) how a run works.
+The tree boots a server and a window with a folder tree, one editable markdown surface, and a chat column beside it. A document is a row plus a room; HTTP creates the row. An agent runs from the chat and writes the room through its tools, and a Trello connector feeds it the cards a person pastes. [docs/app.md](docs/app.md) holds how the window works, [docs/sync.md](docs/sync.md) how the room does, [docs/agents.md](docs/agents.md) how a run works, [docs/connectors.md](docs/connectors.md) how a card reaches the document.
 
 ## 2. Local agents
 
-- Jira connector: email plus API token, ADF to markdown, `external_resource` cache, and the `agent_edit_ref` rows that make a citation.
 - A tint on the block an agent wrote. The marker is a comment today, and the pane is one field with no hook per block.
 - Refuse to write where another client has a caret. The client sends no awareness yet.
-
-Done when: paste a Jira ticket into the chat, get a document, ask for citations, see them.
 
 ## 3. Accounts and publish
 

@@ -3,11 +3,15 @@ import { createServer } from 'node:http'
 
 // A model that answers one tool call and then a line of text, so a flow can run an agent
 // without a key. It prints its own url and is killed with its parent.
+// With STUB_CARD set it reads that Trello card first, writes the card's text, then names the
+// block's source, so a flow proves the connector and the citation end to end.
 const HEADING = '## Ticket ABC-1'
 const BODY = 'A body the model wrote.'
 const ANSWER = 'I wrote the block.'
+const CARD = process.env.STUB_CARD ?? ''
 
-type Message = { content?: unknown; tool_calls?: unknown[] }
+type Body = { messages?: unknown }
+type Message = { role?: string; content?: unknown; tool_calls?: unknown[] }
 
 function completion(message: Message) {
   return {
@@ -20,22 +24,79 @@ function completion(message: Message) {
   }
 }
 
-function answer(calls: number) {
-  if (calls === 0) {
-    return {
-      role: 'assistant',
-      content: null,
-      tool_calls: [
-        {
-          id: 'call_1',
-          type: 'function',
-          function: {
-            name: 'insert_markdown',
-            arguments: JSON.stringify({ markdown: `${HEADING}\n\n${BODY}` }),
-          },
-        },
-      ],
+function call(id: string, name: string, args: unknown): Message {
+  return {
+    role: 'assistant',
+    content: null,
+    tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+  }
+}
+
+// The words a tool answered with, whichever shape the provider put them in.
+function held(value: unknown, out: string[]): void {
+  if (Array.isArray(value)) {
+    for (const one of value) {
+      held(one, out)
     }
+
+    return
+  }
+
+  if (typeof value !== 'object' || value === null) {
+    return
+  }
+
+  for (const [key, one] of Object.entries(value)) {
+    if (typeof one === 'string' && ['value', 'result', 'content', 'text'].includes(key)) {
+      out.push(one)
+    } else {
+      held(one, out)
+    }
+  }
+}
+
+// The newest tool answer in the conversation, which is what a model writes from.
+function lastAnswer(messages: unknown): string {
+  if (!Array.isArray(messages)) {
+    return ''
+  }
+
+  const answers: string[] = []
+
+  for (const message of messages) {
+    if (typeof message === 'object' && message !== null && 'role' in message) {
+      if (message.role === 'tool') {
+        held(message, answers)
+      }
+    }
+  }
+
+  return answers.at(-1) ?? ''
+}
+
+function answer(calls: number, body: Body): Message {
+  if (CARD !== '') {
+    if (calls === 0) {
+      return call('call_1', 'read_trello_card', { link: CARD })
+    }
+
+    if (calls === 1) {
+      return call('call_2', 'insert_markdown', { markdown: lastAnswer(body.messages) })
+    }
+
+    if (calls === 2) {
+      return call('call_3', 'list_used_context', {})
+    }
+
+    if (calls === 3) {
+      return { role: 'assistant', content: `Written from ${lastAnswer(body.messages)}` }
+    }
+
+    return { role: 'assistant', content: ANSWER }
+  }
+
+  if (calls === 0) {
+    return call('call_1', 'insert_markdown', { markdown: `${HEADING}\n\n${BODY}` })
   }
 
   return { role: 'assistant', content: ANSWER }
@@ -50,11 +111,12 @@ const server = createServer((request, response) => {
     raw += String(chunk)
   })
   request.on('end', () => {
-    const body = completion(answer(calls))
+    const body: Body = raw === '' ? {} : (JSON.parse(raw) as Body)
+    const message = answer(calls, body)
 
     calls += 1
     response.setHeader('content-type', 'application/json')
-    response.end(JSON.stringify(body))
+    response.end(JSON.stringify(completion(message)))
   })
 })
 

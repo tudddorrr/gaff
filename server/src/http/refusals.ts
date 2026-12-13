@@ -4,6 +4,9 @@ export type Code =
   | 'field_not_id'
   | 'field_not_url'
   | 'no_such_folder'
+  | 'no_such_connector'
+  | 'unknown_source'
+  | 'connector_refused'
   | 'no_such_document'
   | 'folder_cycle'
   | 'position_not_number'
@@ -21,6 +24,9 @@ const SENTENCES: Record<Code, Sentence> = {
   field_not_id: ({ field }) => `${field} is not an id`,
   field_not_url: ({ field }) => `${field} is not an http url`,
   no_such_folder: () => 'no such folder',
+  no_such_connector: () => 'no such connector',
+  unknown_source: ({ source }) => `${source} is not a service`,
+  connector_refused: ({ status }) => `the service answered ${status}`,
   no_such_document: () => 'no such document',
   folder_cycle: () => 'a folder cannot move inside itself',
   position_not_number: () => 'position must be a number',

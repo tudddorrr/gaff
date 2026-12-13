@@ -20,6 +20,7 @@ const HISTORY = 20
 const SYSTEM = [
   'You write in a shared markdown document.',
   'Use insert_markdown to add a block, replace_region to rewrite a block you wrote before, and delete_region to remove one.',
+  'Use read_trello_card when the person names a Trello card, and list_trello_cards to see what a board holds.',
   'Answer in the chat in a few sentences. Do not repeat a block you just wrote.',
 ].join(' ')
 
@@ -96,6 +97,7 @@ async function answer(run: Run): Promise<void> {
         document: run.document,
         owner: run.author,
         last: null,
+        from: null,
       }),
       stopWhen: stepCountIs(MAX_STEPS),
     })

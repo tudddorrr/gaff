@@ -41,6 +41,37 @@ pub enum Message {
     Notifications,
     Back,
     Agents,
+    Connectors,
+    Trello,
+    AddConnector,
+    NoConnectorsYet,
+    ConnectorsEmpty,
+    Field(String),
+    Step {
+        number: usize,
+        title: String,
+    },
+    NewConnector {
+        service: String,
+    },
+    EditConnector {
+        service: String,
+    },
+    Check,
+    Checking,
+    NeedApiKey,
+    Edit,
+    ConnectorChecked,
+    ConnectorRefused {
+        service: String,
+        status: String,
+    },
+    ConnectorUnreachable,
+    Remove,
+    RemoveConnectorTitle {
+        name: String,
+    },
+    NoConnector,
     Send,
     AskPlaceholder,
     Someone,
@@ -124,6 +155,29 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::Notifications => fixed("Notifications"),
         Message::Back => fixed("Back"),
         Message::Agents => fixed("Agents"),
+        Message::Connectors => fixed("Connectors"),
+        Message::Trello => fixed("Trello"),
+        Message::AddConnector => fixed("Add connector"),
+        Message::NoConnectorsYet => fixed("No connectors yet."),
+        Message::ConnectorsEmpty => {
+            fixed("An agent reads content from your connector sources. Keys stay on this device.")
+        }
+        Message::Field(label) => Cow::Owned(label),
+        Message::Step { number, title } => Cow::Owned(format!("{number}. {title}")),
+        Message::NewConnector { service } => Cow::Owned(format!("New {service} connector")),
+        Message::EditConnector { service } => Cow::Owned(format!("Edit {service} connector")),
+        Message::Check => fixed("Check"),
+        Message::NeedApiKey => fixed("Add the API key first."),
+        Message::Checking => fixed("Checking..."),
+        Message::Edit => fixed("Edit"),
+        Message::ConnectorChecked => fixed("Connection successful"),
+        Message::ConnectorRefused { service, status } => {
+            Cow::Owned(format!("{service} refused it ({status})."))
+        }
+        Message::ConnectorUnreachable => fixed("Nothing answered. Check your connection."),
+        Message::Remove => fixed("Remove"),
+        Message::RemoveConnectorTitle { name } => Cow::Owned(format!("Remove “{name}”?")),
+        Message::NoConnector => fixed("That connector is no longer available."),
         Message::Send => fixed("Send"),
         Message::AskPlaceholder => fixed("Ask the agent"),
         Message::Someone => fixed("Someone"),
@@ -154,7 +208,7 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::NotUrl => fixed("Please provide a valid URL."),
         Message::NoDocument => fixed("That document is no longer available."),
         Message::NoFolder => fixed("That folder is no longer available."),
-        Message::Failed => fixed("Something went wrong. Please try again."),
+        Message::Failed => fixed("Something went wrong."),
         Message::WithChord { message, chord } => {
             Cow::Owned(format!("{} ({chord})", text(*message)))
         }

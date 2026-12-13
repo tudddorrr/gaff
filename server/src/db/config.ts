@@ -7,6 +7,7 @@ import { AgentEditRef } from './entities/AgentEditRef.ts'
 import { AgentEditSource } from './entities/AgentEditSource.ts'
 import { AgentProfile } from './entities/AgentProfile.ts'
 import { Comment } from './entities/Comment.ts'
+import { Connector } from './entities/Connector.ts'
 import { Document } from './entities/Document.ts'
 import { DocumentUpdate } from './entities/DocumentUpdate.ts'
 import { ExternalResource } from './entities/ExternalResource.ts'
@@ -20,6 +21,7 @@ const ENTITIES = [
   AgentProfile,
   Activity,
   Comment,
+  Connector,
   ExternalResource,
   DocumentUpdate,
   Document,

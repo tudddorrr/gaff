@@ -1,9 +1,10 @@
 use rune::{El, ScrollSpec, Tx, col, icon, row, text, text_input};
 use rune_kit::Kit;
 
+use crate::icons as marks;
 use crate::screen::Screen;
 use crate::text::{self as words, Message};
-use crate::theme::{self, icon as marks, space};
+use crate::theme::{self, space};
 
 /// The room's lines and the field a person asks from, on a card of its own.
 pub fn chat(s: &Screen, k: &Kit) -> El {
@@ -108,7 +109,9 @@ fn ready(s: &Screen, k: &Kit, width: f32) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(body.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0)),
+                // The newest line stays in view while a person is at the foot of the room. Scrolling
+                // up lets go, so reading back is never pulled away under them.
+                .child(body.scroll(ScrollSpec::stick_bottom()).grow(1.0).min_h(0.0)),
         )
         .child(composer(s, k))
 }
@@ -158,8 +161,9 @@ fn composer(s: &Screen, k: &Kit) -> El {
         .key("composer")
         .w_full()
         .h(theme::space::XXXL)
+        // The mark takes the same air on its edge as the words take on theirs.
         .pl(space::MD)
-        .pr(space::XS)
+        .pr(space::MD)
         .gap(space::XS)
         .items_center()
         .radius(k.radius.sm)

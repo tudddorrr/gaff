@@ -1,9 +1,10 @@
 use rune::{El, col, icon, row};
 use rune_kit::{Button, ControlSize, Kit, Toast};
 
+use crate::icons as marks;
 use crate::screen::{Screen, Where};
 use crate::text::{self as words, Message};
-use crate::theme::{self, icon as marks, space};
+use crate::theme::{self, space};
 
 /// A failure as a toast over the window: a panel is narrow, and the sentence has to be read
 /// whole wherever it happened.
@@ -16,7 +17,10 @@ pub fn notice(s: &Screen, k: &Kit) -> Option<El> {
         .size(theme::font::MD, theme::font::MD)
         .child(icon(&marks::ALERT, theme::font::MD).color(k.c.danger.fg));
 
+    // A sentence wraps rather than ending in an ellipsis: the line has to read whole wherever the
+    // person was, which is why it is a toast and not a word inside a panel.
     let mut toast = Toast::new("notice", notice.text.clone())
+        .wrap_title(true)
         .lead(mark)
         .closable()
         .on_close(|s: &mut Screen| s.notice = None)

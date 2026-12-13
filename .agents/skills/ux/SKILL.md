@@ -49,4 +49,4 @@ Then name every way a gesture can end: release on a row, on the header, on the p
 
 Take a frame with `sh .agents/skills/demo/shot.sh <suite>` and read it. `demo` says which parts to compare and what a difference between them costs.
 
-- A design frame does not draw the traffic lights. Align a part to them by the leading inset the platform reports and by element rects in a frame. Never align to them by eye from the design.
+- A Doop frame draws the traffic lights as three dots, 12 px across, at the bar's leading edge. Align a part to them by their rect in the frame.

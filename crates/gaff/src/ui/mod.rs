@@ -37,6 +37,11 @@ pub fn view(s: &Screen, cx: &mut Cx<Screen>) -> El {
         offline::screen(&s.status, &k)
     };
 
+    if s.settings {
+        settings::menu(s, &k, &mut layer);
+        settings::dialog(s, &k, &mut layer);
+    }
+
     if let Some(confirm) = &s.confirm {
         sidebar::confirm(confirm, &k, &mut layer);
     }
@@ -99,8 +104,8 @@ fn grip(s: &Screen, edge: Edge) -> El {
         Edge::Chat => s.chat_width,
     };
     let floor = match edge {
-        Edge::Sidebar => theme::SIDEBAR_FLOOR,
-        Edge::Chat => theme::CHAT_FLOOR,
+        // One floor for both panels, so neither drags narrower than the other.
+        Edge::Sidebar | Edge::Chat => theme::PANEL_FLOOR,
     };
     // The trailing panel grows leftwards, so its drag reads the other way.
     let way = match edge {
@@ -141,8 +146,23 @@ fn grip(s: &Screen, edge: Edge) -> El {
 /// The chords, the Escape key, and the row a chord acts on.
 pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key == Key::Escape {
+        // A dialog over the page takes the key first, so one press closes one thing.
+        if s.adding {
+            s.stop_adding();
+            tx.instant();
+
+            return true;
+        }
+
+        if s.edit.is_some() {
+            s.cancel_edit();
+            tx.instant();
+
+            return true;
+        }
+
         if s.confirm.is_some() {
-            s.cancel_delete();
+            s.cancel_confirm();
 
             return true;
         }
@@ -282,6 +302,9 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
 
 /// The app the binary runs and the flow tests drive, so both take one path through startup.
 pub fn app(start: Start) -> rune::App<Screen> {
+    // One set for the whole window, the kit's own glyphs included.
+    rune::text::set_icon_swap(Some(crate::icons::from_kit));
+
     let spec = rune::AppSpec::<Screen> {
         min_size: Some((720., 480.)),
         poll: Some(poll),

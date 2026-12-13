@@ -39,7 +39,12 @@ impl Server {
     // A device the flow owns: the tour a server writes into a device with no documents goes
     // before the window opens, so a flow starts from the list it makes itself.
     pub fn spawn(dir: &Path) -> Self {
-        let server = Self::spawn_as_is(dir);
+        Self::spawn_with(dir, &[])
+    }
+
+    // A server a flow points at a stub, so a connector reaches one instead of the internet.
+    pub fn spawn_with(dir: &Path, env: &[(&str, String)]) -> Self {
+        let server = Self::spawn_as_is_with(dir, env);
 
         gaff::sync::runtime().block_on(async {
             answers(dir).await;
@@ -62,17 +67,26 @@ impl Server {
     // A device that already holds what the flow needs: the tour, or what a flow wrote before it
     // restarted the server.
     pub fn spawn_as_is(dir: &Path) -> Self {
-        let child = Command::new("node")
+        Self::spawn_as_is_with(dir, &[])
+    }
+
+    fn spawn_as_is_with(dir: &Path, env: &[(&str, String)]) -> Self {
+        let mut command = Command::new("node");
+
+        command
             .arg("src/main.ts")
             .current_dir(SERVER)
             .env("GAFF_DATA_DIR", dir)
             .env("GAFF_PORT", "0")
+            .envs(env.iter().map(|(name, value)| (*name, value)))
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("node on PATH, and pnpm -C server install has run");
+            .stderr(Stdio::null());
 
-        Self { child }
+        Self {
+            child: command
+                .spawn()
+                .expect("node on PATH, and pnpm -C server install has run"),
+        }
     }
 }
 
@@ -522,6 +536,25 @@ pub fn box_of(test: &mut Window, text: &str) -> Option<(f64, f64, f64)> {
     drawn(test, text)
 }
 
+// Every box an element names, in drawing order, so a test can measure one of a repeated part.
+pub fn boxes_by_key(test: &mut Window, key: &str) -> Vec<(f64, f64, f64, f64)> {
+    test.sync_and_update();
+
+    test.inner
+        .elements()
+        .into_iter()
+        .filter(|info| !info.exiting && info.key.as_deref() == Some(key))
+        .map(|info| {
+            (
+                info.rect[0] as f64,
+                info.rect[1] as f64,
+                info.rect[2] as f64,
+                info.rect[3] as f64,
+            )
+        })
+        .collect()
+}
+
 // The box a tree row draws in, so a test can measure the row rather than its words.
 pub fn row_of(test: &mut Window, name: &str) -> Option<(f64, f64, f64, f64)> {
     test.sync_and_update();
@@ -660,6 +693,12 @@ fn reads_as(label: &str, text: &str) -> bool {
         || label
             .strip_prefix(text)
             .is_some_and(|rest| rest.starts_with(" ("))
+}
+
+// The links the window asked the system to open, in order, which headless runs record instead of
+// opening.
+pub fn opened_links(test: &mut Window) -> Vec<String> {
+    test.inner.take_url_requests()
 }
 
 pub fn press_label(test: &mut Window, text: &str) {
