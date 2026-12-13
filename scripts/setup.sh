@@ -6,40 +6,43 @@ cd "$(dirname "$0")/.."
 pnpm -C server install
 cargo fetch
 
-if [ ! -f server/.env ]; then
-  printf 'GAFF_DATA_DIR=../data\n' > server/.env
+# Every checkout keeps its own data directory for the published address and the view state, and
+# opens the primary checkout's database, so an agent setting made in a worktree reaches every
+# other one and nothing is copied back and forth.
+env=server/.env
+primary=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+
+if [ ! -f "$env" ]; then
+  printf 'GAFF_DATA_DIR=../data\n' > "$env"
 fi
 
-# The primary checkout's database holds the folders, documents and agent settings a worktree
-# starts from, so a new worktree does not open empty.
-seed() {
-  if [ -f data/app.db ]; then
+share() {
+  if [ "$PWD" = "$primary" ]; then
     return
   fi
 
-  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return
-  source="$(dirname "$common")/data"
-
-  if [ "$source" = "$PWD/data" ] || [ ! -f "$source/app.db" ]; then
+  if grep -q '^GAFF_DB=' "$env"; then
     return
   fi
 
-  url=''
+  db="$primary/data/app.db"
+  mkdir -p "$primary/data"
 
-  if [ -f "$source/server.url" ]; then
-    url=$(sed -n 's|^http ||p' "$source/server.url")
+  # The first checkout to share the file leaves a copy behind, so a table a branch rewrites can
+  # still be opened by hand.
+  if [ -f "$db" ]; then
+    cp "$db" "$db.bak-$(date +%s)"
   fi
 
-  if [ -n "$url" ] && curl -fsS -m 1 "$url/health" >/dev/null 2>&1; then
-    echo "kept the worktree empty: the server in $source holds the database, stop it and rerun" >&2
-    return
-  fi
-
-  mkdir -p data
-  cp "$source/app.db" data/app.db
-  echo "copied documents and settings from $source/app.db"
+  printf 'GAFF_DB=%s\n' "$db" >> "$env"
+  echo "opened the database at $db"
 }
 
-seed
+share
 
-cat server/.env
+# A database this worktree kept before it shared one holds documents nothing else reads.
+if grep -q '^GAFF_DB=' "$env" && [ -f data/app.db ]; then
+  echo "this worktree still holds its own database at data/app.db, and nothing reads it now" >&2
+fi
+
+cat "$env"

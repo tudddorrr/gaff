@@ -106,7 +106,7 @@ docker build -f docker/Dockerfile -t gaff:dev .
 docker compose -f docker/compose.example.yaml up
 ```
 
-Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps, fetches crates, writes `server/.env` naming a per-worktree data dir, and copies the primary checkout's `data/app.db` into a worktree that holds none, so a new worktree opens with your documents and agent settings. It skips the copy while the primary's server answers `/health`, and says why. Each worktree builds into its own `target`, so a check never waits on another worktree's build.
+Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps, fetches crates, and writes `server/.env` with a data directory of the worktree's own. A worktree also gets `GAFF_DB` pointing at the primary checkout's `data/app.db`, so every checkout opens one database: an agent, a connector or a document made in one reaches all of them, and nothing is copied back. The first share leaves a timestamped copy of that file beside it, and a worktree that kept a database of its own before says where the file sits. Two servers may hold the file at once, and SQLite makes the second writer wait up to five seconds. A branch that rewrites a table changes the schema under every other checkout, so merge it before opening them. Each worktree builds into its own `target`, so a check never waits on another worktree's build.
 
 ## Verify before reporting
 

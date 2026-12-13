@@ -1,7 +1,8 @@
-import { NodeSqliteDialect, SqliteDriver } from '@mikro-orm/sql'
+import { SqliteDriver } from '@mikro-orm/sql'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { DATA_DIR } from '../env.ts'
+import { DB_FILE } from '../env.ts'
+import { sqliteDialect } from './dialect.ts'
 import { Activity } from './entities/Activity.ts'
 import { Agent } from './entities/Agent.ts'
 import { AgentEditRef } from './entities/AgentEditRef.ts'
@@ -29,13 +30,13 @@ const ENTITIES = [
   User,
 ]
 
-export function ormConfig(dbName: string = join(DATA_DIR, 'app.db')) {
+export function ormConfig(dbName: string = DB_FILE) {
   mkdirSync(dirname(dbName), { recursive: true })
 
   return {
     driver: SqliteDriver,
     dbName,
-    driverOptions: new NodeSqliteDialect(dbName),
+    driverOptions: sqliteDialect(dbName),
     namingStrategy: NamingStrategy,
     entities: ENTITIES,
     migrations: {
