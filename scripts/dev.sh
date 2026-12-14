@@ -13,7 +13,8 @@ up() {
 }
 
 # The build and the server boot do not wait on each other.
-cargo build -q -p gaff &
+echo "building the client, the window opens when it is done" >&2
+cargo build -p gaff &
 build=$!
 
 if ! up; then

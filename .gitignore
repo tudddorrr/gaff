@@ -8,6 +8,7 @@ node_modules/
 data/
 .env
 .DS_Store
+.cargo/config.toml
 .pi/handoffs
 
 # a worktree may symlink the build directory

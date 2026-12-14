@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import type { UserId } from './db/ids.ts'
@@ -33,6 +33,8 @@ export async function assertFreeServer(): Promise<void> {
 }
 
 export async function publish(http: string, user: UserId): Promise<void> {
+  // A first boot names a data directory nothing has created yet.
+  await mkdir(DATA_DIR, { recursive: true })
   await writeFile(FILE, `http ${http}\nuser ${user}\n`)
 }
 
