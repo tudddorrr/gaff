@@ -12,8 +12,7 @@ rust-version = "1.100"
 opt-level = 1
 
 [profile.test]
-# No check reads debug info, and it is most of the link time.
-debug = 0
+# Test takes dev's debug level, so the two share every dependency they compile.
 
 [profile.dev.package."*"]
 opt-level = 2
