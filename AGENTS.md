@@ -116,6 +116,8 @@ sh scripts/check.sh
 
 Then boot the server on a temp `GAFF_DATA_DIR` and confirm `server.url` and `/health`.
 
+After `/review` and its fixes, when the change alters what a user sees or does, run the `demo` skill and report the video path. Say so in one line when there is nothing to watch.
+
 ## Where things live
 
 ```
