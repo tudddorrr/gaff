@@ -20,11 +20,13 @@ const { FLUSH_MS } = await import('../src/sync/log.ts')
 type App = Awaited<ReturnType<typeof start>>
 type Replica = {
   provider: HocuspocusProvider
-  text: Y.Text
+  doc: Y.Doc
+  markdown: () => string
+  firstText: () => Y.Text
   close: () => void
 }
 
-const TEXT = 'content'
+const { BLOCKS, blockMap, readBlocks, toMarkdown } = await import('../src/sync/blocks.ts')
 const WAIT_MS = 5000
 const PATIENCE_MS = 20
 const PAST_FLUSH_MS = FLUSH_MS + 500
@@ -76,9 +78,25 @@ function replica(document: DocumentId, actor: string): Replica {
     document: doc,
   })
 
+  const firstText = () => {
+    const found = readBlocks(doc)[0]
+
+    assert.ok(found, 'no block yet')
+
+    const map = doc
+      .getArray(BLOCKS)
+      .toArray()
+      .find((item) => item instanceof Y.Map && item.get('id') === found.id)
+
+    assert.ok(map instanceof Y.Map, 'block is not a map')
+    return map.get('text') as Y.Text
+  }
+
   return {
     provider,
-    text: doc.getText(TEXT),
+    doc,
+    markdown: () => toMarkdown(readBlocks(doc)),
+    firstText,
     close: () => {
       provider.destroy()
       doc.destroy()
@@ -109,7 +127,7 @@ function replayed(rows: Row[]) {
     Y.applyUpdate(doc, new Uint8Array(row.payload))
   }
 
-  return doc.getText(TEXT).toJSON()
+  return toMarkdown(readBlocks(doc))
 }
 
 test('two replicas converge and the log survives a restart', async () => {
@@ -122,12 +140,14 @@ test('two replicas converge and the log survives a restart', async () => {
   await synced(one)
   await synced(two)
 
-  one.text.insert(0, 'hello ')
-  await waitFor('the first edit on the second replica', () => two.text.toJSON() === 'hello ')
+  one.doc.transact(() => {
+    one.doc.getArray(BLOCKS).push([blockMap({ id: 'b1', kind: 'text', text: 'hello ' })])
+  })
+  await waitFor('the first edit on the second replica', () => two.markdown() === 'hello ')
   await sleep(PAST_FLUSH_MS)
 
-  two.text.insert(two.text.length, 'world')
-  await waitFor('the second edit on the first replica', () => one.text.toJSON() === 'hello world')
+  two.firstText().insert(two.firstText().length, 'world')
+  await waitFor('the second edit on the first replica', () => one.markdown() === 'hello world')
   await sleep(PAST_FLUSH_MS)
 
   const rows = await rowsOf(document)
@@ -153,7 +173,63 @@ test('two replicas converge and the log survives a restart', async () => {
   const reader = replica(document, newId<'User'>())
 
   await synced(reader)
-  await waitFor('the text after a restart', () => reader.text.toJSON() === 'hello world')
+  await waitFor('the text after a restart', () => reader.markdown() === 'hello world')
+
+  reader.close()
+})
+
+test('a migrated legacy document writes its blocks down so edits survive a restart', async () => {
+  const document = await seed()
+  const legacy = new Y.Doc()
+
+  legacy.getText('content').insert(0, '# Old\n\nlegacy body')
+
+  const payload = Y.encodeStateAsUpdate(legacy)
+  const em = app.orm.em.fork()
+
+  legacy.destroy()
+  await em.insert(DocumentUpdate, {
+    document: em.getReference(Document, document),
+    seq: 1,
+    payload,
+    actorId: newId<'User'>(),
+    actorKind: 'user',
+    runId: null,
+    createdAt: new Date(),
+  })
+
+  const one = replica(document, newId<'User'>())
+  await synced(one)
+  await waitFor('the migrated blocks', () => one.markdown() === '# Old\n\nlegacy body')
+
+  const body = readBlocks(one.doc).find((block) => block.kind === 'text')
+  assert.ok(body, 'the legacy text became a text block')
+
+  const map = one.doc
+    .getArray(BLOCKS)
+    .toArray()
+    .find((item) => item instanceof Y.Map && item.get('id') === body.id)
+  assert.ok(map instanceof Y.Map, 'the text block is a map')
+  const text = map.get('text') as Y.Text
+  text.insert(text.length, ' edited')
+  await waitFor(
+    'the edit on the first replica',
+    () => one.markdown() === '# Old\n\nlegacy body edited',
+  )
+  await sleep(PAST_FLUSH_MS)
+
+  one.close()
+  await sleep(PAST_FLUSH_MS)
+  await app.stop()
+  app = await start()
+
+  const reader = replica(document, newId<'User'>())
+  await synced(reader)
+  await waitFor(
+    'the migrated edit after a restart',
+    () => reader.markdown() === '# Old\n\nlegacy body edited',
+  )
+  assert.equal(reader.doc.getText('content').length, 0, 'the legacy text stayed in the room')
 
   reader.close()
 })
@@ -164,8 +240,13 @@ test('a fast burst becomes one merged row', async () => {
 
   await synced(one)
 
+  one.doc.transact(() => {
+    one.doc.getArray(BLOCKS).push([blockMap({ id: 'b1', kind: 'text', text: '' })])
+  })
+  await waitFor('the empty block', () => one.markdown() === '')
+
   for (const letter of ['a', 'b', 'c', 'd', 'e']) {
-    one.text.insert(one.text.length, letter)
+    one.firstText().insert(one.firstText().length, letter)
   }
 
   await sleep(PAST_FLUSH_MS)
@@ -183,7 +264,9 @@ test('a room that unloads and opens again keeps counting from the last row', asy
   const one = replica(document, newId<'User'>())
 
   await synced(one)
-  one.text.insert(0, 'one')
+  one.doc.transact(() => {
+    one.doc.getArray(BLOCKS).push([blockMap({ id: 'b1', kind: 'text', text: 'one' })])
+  })
   await sleep(PAST_FLUSH_MS)
   one.close()
   await sleep(PAST_FLUSH_MS)
@@ -191,7 +274,7 @@ test('a room that unloads and opens again keeps counting from the last row', asy
   const again = replica(document, newId<'User'>())
 
   await synced(again)
-  again.text.insert(again.text.length, ' two')
+  again.firstText().insert(again.firstText().length, ' two')
   await sleep(PAST_FLUSH_MS)
 
   const rows = await rowsOf(document)

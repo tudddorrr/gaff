@@ -13,7 +13,7 @@ process.env.GAFF_PORT = '0'
 
 const { CHAT } = await import('../src/agent/chat.ts')
 const { LOCKS } = await import('../src/agent/locks.ts')
-const { TEXT } = await import('../src/agent/tools.ts')
+const { readBlocks, toMarkdown } = await import('../src/sync/blocks.ts')
 const { AgentEditSource } = await import('../src/db/entities/AgentEditSource.ts')
 const { DocumentUpdate } = await import('../src/db/entities/DocumentUpdate.ts')
 
@@ -165,7 +165,8 @@ async function replayed(documentId: DocumentId) {
   }
 
   return {
-    text: doc.getText(TEXT).toJSON(),
+    text: toMarkdown(readBlocks(doc)),
+    blocks: readBlocks(doc),
     chat: doc
       .getArray<string>(CHAT)
       .toArray()
@@ -175,12 +176,12 @@ async function replayed(documentId: DocumentId) {
   }
 }
 
-function regionIn(text: string): string {
-  const found = /<!-- agent owner:\S+ id:(\S+) -->/.exec(text)
+function regionIn(blocks: { region?: string }[]): string {
+  const found = blocks.find((block) => block.region !== undefined)
 
-  assert.ok(found, `no agent block in:\n${text}`)
+  assert.ok(found, 'no agent block in the document')
 
-  return found[1] as string
+  return found.region as string
 }
 
 test('a message and its answers land in the room, and the block refreshes in place', async () => {
@@ -213,14 +214,12 @@ test('a message and its answers land in the room, and the block refreshes in pla
     return chat.length === 2 && chat[1].agent === true
   })
 
-  const { text, chat, locks, rows } = await replayed(documentId)
+  const { text, blocks, chat, locks, rows } = await replayed(documentId)
 
-  assert.match(
-    text,
-    /^<!-- agent owner:[0-9a-f-]+ id:r_[\w-]+ -->\n# From the ticket\n\nsecond body\n<!-- \/agent -->\n$/,
-  )
+  assert.equal(text, '# From the ticket\n\nsecond body')
   assert.doesNotMatch(text, /first body/)
-  assert.equal(text.match(/<!-- agent /g)?.length, 1)
+  assert.equal(blocks.filter((block) => block.region !== undefined).length, 2)
+  assert.equal(new Set(blocks.map((block) => block.region)).size, 1)
   assert.deepEqual(
     chat.map((entry) => [entry.agent, entry.text]),
     [
@@ -236,7 +235,7 @@ test('a message and its answers land in the room, and the block refreshes in pla
 
   const sources = await app.orm.em
     .fork()
-    .find(AgentEditSource, { document: documentId, editId: regionIn(text) })
+    .find(AgentEditSource, { document: documentId, editId: regionIn(blocks) })
 
   assert.equal(sources.length, 2)
   assert.equal(sources[0]?.summary, '# From the ticket')

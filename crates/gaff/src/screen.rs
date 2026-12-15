@@ -1,5 +1,7 @@
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rune::{AppHandle, Latest, TextEdit, Waker};
 use rune_kit::ComboboxState;
@@ -11,13 +13,177 @@ use crate::http::{self, Agent, Connector, Document, Folder, Model, Person, Provi
 use crate::ids::{AgentId, ConnectorId, DocumentId, FolderId, UserId};
 use crate::startup::Start;
 use crate::state;
-use crate::sync::{self, ChatEntry, Live, Replica, Sync};
+use crate::sync::{self, ChatEntry, Live, Peer, Replica, StoredBlock, Sync};
 use crate::text::{self, Message};
 use crate::tree::Row;
+use crate::ui::markdown::{self, Block};
+
+/// A mark the selection menu puts on a selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Code,
+    Link,
+    Clear,
+}
+
+impl Mark {
+    // Every mark, in the order the menu draws them.
+    pub const ALL: [Mark; 7] = [
+        Mark::Bold,
+        Mark::Italic,
+        Mark::Underline,
+        Mark::Code,
+        Mark::Link,
+        Mark::Strike,
+        Mark::Clear,
+    ];
+
+    /// The markdown that opens and closes around the words, for the marks that wrap.
+    pub fn wrap(self) -> Option<(&'static str, &'static str)> {
+        Some(match self {
+            Mark::Bold => ("**", "**"),
+            Mark::Italic => ("*", "*"),
+            Mark::Underline => ("<u>", "</u>"),
+            Mark::Strike => ("~~", "~~"),
+            Mark::Code => ("`", "`"),
+            Mark::Link | Mark::Clear => return None,
+        })
+    }
+
+    /// The chord that puts the mark on, when it has one.
+    pub fn spec(self) -> Option<&'static str> {
+        match self {
+            Mark::Bold => Some("mod+b"),
+            Mark::Italic => Some("mod+i"),
+            Mark::Underline => Some("mod+u"),
+            Mark::Strike => Some("mod+shift+s"),
+            Mark::Code => Some("mod+e"),
+            Mark::Link | Mark::Clear => None,
+        }
+    }
+
+    pub fn chord(self) -> Option<rune::Chord> {
+        Some(
+            self.spec()?
+                .parse()
+                .expect("a chord this app writes parses"),
+        )
+    }
+}
+
+/// A link the pointer rests on, with the rectangle of its words, so a small popover can name
+/// its address and offer to edit it.
+#[derive(Clone)]
+pub struct HoveredLink {
+    pub block: String,
+    pub url: String,
+    pub raw: std::ops::Range<usize>,
+    pub rect: [f32; 4],
+}
+
+/// The link a selection waits for: the words it will wrap, and the address typed for it.
+pub struct Linking {
+    pub url: TextEdit,
+    pub pieces: Vec<Chosen>,
+    // Where the link mark stood when it was pressed, in window points, so the address box stands
+    // under it.
+    pub anchor: Option<(f32, f32)>,
+    // The words of the link a hover card opened the prompt from, so the prompt takes the card's
+    // place.
+    pub from_hover: Option<[f32; 4]>,
+    // The block the keyboard came from, with the selection it left, when the menu opened the
+    // prompt from a field selection rather than from a selection across blocks.
+    back: Option<(String, usize, usize)>,
+}
+
+/// The slash a person typed to open the block menu, and the block its menu has under the pointer.
+pub struct Slash {
+    // The block the slash was typed in, and where in it the slash stands.
+    pub block: String,
+    pub at: usize,
+    pub pick: usize,
+    // The query the pick was counted against, so narrowing starts again at the top.
+    query: String,
+}
+
+/// One block as the pane edits it: its kind, an id that survives edits, and its own text field.
+/// A kind this build does not draw keeps its room name in `raw_kind`, so pushing it back does
+/// not turn it into text.
+#[derive(Clone)]
+pub struct LiveBlock {
+    pub id: String,
+    pub kind: Block,
+    pub raw_kind: Option<String>,
+    pub edit: TextEdit,
+    pub region: Option<String>,
+    pub owner: Option<String>,
+    pub alt: Option<String>,
+}
+
+impl LiveBlock {
+    fn from_stored(stored: &StoredBlock) -> LiveBlock {
+        let kind = Block::from_name(&stored.kind).unwrap_or(Block::Text);
+
+        LiveBlock {
+            id: stored.id.clone(),
+            kind,
+            raw_kind: match Block::from_name(&stored.kind) {
+                Some(_) => None,
+                None => Some(stored.kind.clone()),
+            },
+            edit: match Block::from_name(&stored.kind) {
+                Some(Block::Heading(_)) if stored.text.is_empty() => TextEdit::new(" "),
+                _ => TextEdit::new(&stored.text),
+            },
+            region: stored.region.clone(),
+            owner: stored.owner.clone(),
+            alt: stored.alt.clone(),
+        }
+    }
+
+    fn stored(&self) -> StoredBlock {
+        StoredBlock {
+            id: self.id.clone(),
+            kind: self
+                .raw_kind
+                .clone()
+                .unwrap_or_else(|| self.kind.name().to_string()),
+            text: self.edit.text.clone(),
+            region: self.region.clone(),
+            owner: self.owner.clone(),
+            alt: self.alt.clone(),
+        }
+    }
+}
+
+/// One block's stretch of its own text that a selection across blocks covers, in the block's
+/// bytes. A selection made in the read text is kept this way, so the menus can shape and mark
+/// every block it touches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    pub block: String,
+    pub from: usize,
+    pub to: usize,
+}
 
 // A name the server stores and every member reads, so it is data and not copy.
 const NEW_FOLDER: &str = "New folder";
 const UNTITLED: &str = "Untitled";
+
+// A selection menu waits this long after a selection settles, so extending a selection or typing
+// does not flicker the menu in and out.
+const MENU_DELAY: Duration = Duration::from_millis(220);
+
+// How long the block list stays up after the pointer leaves it and its row, so a move between
+// the two does not drop it in the gap.
+const BLOCK_LIST_HOLD: Duration = Duration::from_millis(120);
+
+// How long a hovered link's popover stays after the pointer leaves the link, so it can be reached.
+const LINK_HOVER_HOLD: Duration = Duration::from_millis(140);
 
 #[derive(Clone)]
 pub struct Status {
@@ -229,10 +395,44 @@ pub struct Screen {
     pub open: Option<DocumentId>,
     // The documents open in the top bar, in the order they were opened.
     pub tabs: Vec<DocumentId>,
-    // The pane is one editable surface, and this is the text the room holds.
-    pub body: TextEdit,
-    // The text the room has already been told, so a keystroke sends only its own change.
-    pub synced: String,
+    // The document as blocks, each with a field of its own. An empty block exists only here,
+    // while the caret is in it: it never reaches the room.
+    pub blocks: Vec<LiveBlock>,
+    // The block the caret stands in, and the block a split or a menu asked the keyboard for.
+    pub focused_block: Option<String>,
+    pub pending_focus: Option<String>,
+    // The blocks' stretches a selection across blocks covers. Empty while the selection is one
+    // block's own.
+    pub chosen: Vec<Chosen>,
+    // The link prompt, while a selection waits for its address.
+    pub linking: Option<Linking>,
+    // The link the pointer rests on, and the little address popover it opens, which stays while
+    // the pointer is on the link or on the popover itself.
+    pub link_hover: Option<HoveredLink>,
+    link_over: bool,
+    link_pop_over: bool,
+    link_pop_close: Option<f64>,
+    // Whether the pointer rests on the block row or on the block list card, so the list shows
+    // only while one of them is hovered, with a short hold so moving between them keeps it up.
+    pub trigger_hover: bool,
+    pub list_hover: bool,
+    block_list_close: Option<f64>,
+    // Whether the next cleared selection must be ignored because it is the one the link prompt's
+    // focus took away, so the formatting menu stays on its snapshot after Cancel.
+    link_hold: bool,
+    // The document's own name, in the field at the head of the pane.
+    pub title: TextEdit,
+    // The name the title field was last set from, so a rename from the tree or another device
+    // reaches it unless the person is typing.
+    title_name: String,
+    // The name a rename request already asked the server for, so one save sends one request and
+    // a failed one waits for the person to name the document again.
+    title_sent: Option<String>,
+    // The blocks the room has already been told, so a keystroke sends only its own change.
+    pub synced: Vec<StoredBlock>,
+    // Whether the title's own heading was taken off the top of this document's blocks.
+    stripped: bool,
+    next_block: u64,
     pub chat: Vec<ChatEntry>,
     pub draft: TextEdit,
     // The words a person is looking a document up by, and where the palette stands.
@@ -279,6 +479,10 @@ pub struct Screen {
     pub selected: Option<Row>,
     // How the socket to the room stands, so the pane can word it.
     pub live: Live,
+    // The other people and agents in the room, and where each one's caret stands.
+    pub peers: Vec<Peer>,
+    // The line this window last told the room its caret stood on.
+    announced: Option<usize>,
     // How much room each side panel holds. A drag sets it, and the view reads it.
     pub sidebar: f32,
     pub chat_width: f32,
@@ -288,6 +492,26 @@ pub struct Screen {
     pub dwell: Option<crate::drag::Dwell>,
     // The document the pane took the keyboard for, so a new one takes it once.
     pub focused_on: Option<DocumentId>,
+    // The block list the selection menu opened, and whether a press put the menu away until the
+    // selection changes again.
+    pub menu_blocks: bool,
+    pub menu_closed: bool,
+    // Where the selection menu was first placed for the current selection. A mark makes the
+    // words wider, and the menu stays where it stood until the selection changes. The spot also
+    // keeps the menu drawn while the link prompt holds the keyboard and the selection has gone.
+    menu_spot: Cell<Option<(f32, f32)>>,
+    // Whether the selection has settled long enough for its menu to stand, when it may stand,
+    // and whether a drag is still making the selection or just let go of it.
+    pub menu_ready: bool,
+    menu_after: f64,
+    menu_dragging: bool,
+    menu_restart: bool,
+    // The slash the person typed and the block its menu has under the pointer, while one stands.
+    pub slash: Option<Slash>,
+    // The selection the menu last saw, so a new one opens the menu again.
+    menu_seen: (String, usize, usize, String),
+    // Whether a document just made waits for its title to take the keyboard.
+    pub focus_title: bool,
     handle: AppHandle<Screen>,
     waker: Waker,
     pub load: Latest<Loaded>,
@@ -317,8 +541,33 @@ impl Screen {
             documents: Vec::new(),
             open: None,
             tabs: Vec::new(),
-            body: TextEdit::default(),
-            synced: String::new(),
+            blocks: vec![LiveBlock {
+                id: "b0".to_string(),
+                kind: Block::Text,
+                raw_kind: None,
+                edit: TextEdit::default(),
+                region: None,
+                owner: None,
+                alt: None,
+            }],
+            focused_block: Some("b0".to_string()),
+            pending_focus: None,
+            chosen: Vec::new(),
+            linking: None,
+            link_hover: None,
+            link_over: false,
+            link_pop_over: false,
+            link_pop_close: None,
+            link_hold: false,
+            trigger_hover: false,
+            list_hover: false,
+            block_list_close: None,
+            title: TextEdit::default(),
+            title_name: String::new(),
+            title_sent: None,
+            synced: Vec::new(),
+            stripped: false,
+            next_block: 0,
             chat: Vec::new(),
             draft: TextEdit::default(),
             search: TextEdit::default(),
@@ -350,11 +599,23 @@ impl Screen {
             holding: None,
             selected: None,
             live: Live::Idle,
+            peers: Vec::new(),
+            announced: None,
             sidebar: crate::theme::SIDEBAR,
             chat_width: crate::theme::CHAT,
             grip_from: None,
             dwell: None,
             focused_on: None,
+            menu_blocks: false,
+            menu_closed: false,
+            menu_spot: Cell::new(None),
+            menu_ready: false,
+            menu_after: 0.0,
+            menu_dragging: false,
+            menu_restart: false,
+            slash: None,
+            menu_seen: (String::new(), 0, 0, String::new()),
+            focus_title: false,
             load: Latest::new(waker.clone()),
             agent_load: Latest::new(waker.clone()),
             model_load: Latest::new(waker.clone()),
@@ -430,6 +691,7 @@ impl Screen {
                     self.documents = loaded.documents;
                     self.people = loaded.people;
                     self.notice = None;
+                    self.follow_title();
                     // A document the server no longer holds takes its tab with it, whether it
                     // went by a delete here, a folder above it, or another device.
                     self.forget_gone();
@@ -1349,7 +1611,9 @@ impl Screen {
 
                         s.open_document(document.id.clone());
                         s.fresh = Some(Row::Document(document.id.clone()));
-                        s.start_rename(&Row::Document(document.id));
+                        // The name a document is made with is a placeholder, so the first
+                        // keystroke takes it, as a row's own name field does.
+                        s.focus_title = true;
                         s.refresh();
                     }
                     Err(error) => s.fail(error),
@@ -1372,6 +1636,7 @@ impl Screen {
         self.rename.anchor = 0;
         self.rename.focus = name.len();
         self.rename.focused = true;
+        self.pending_focus = None;
         self.renaming = Some(row.clone());
     }
 
@@ -1413,7 +1678,8 @@ impl Screen {
         let Some(base) = self.base.clone() else {
             return;
         };
-        let fresh = self.fresh.take().filter(|fresh| *fresh == row);
+        // A row renamed here is no longer fresh, so Escape later leaves it where it is.
+        self.fresh = None;
         let screen = self.handle();
         let typed = name.clone();
 
@@ -1430,36 +1696,13 @@ impl Screen {
 
             screen.update_if(move |s, _| {
                 match result {
-                    Ok(()) => {
-                        if matches!(fresh, Some(Row::Document(_))) {
-                            s.head(&name);
-                        }
-
-                        s.refresh();
-                    }
+                    Ok(()) => s.refresh(),
                     Err(error) => s.fail(error),
                 }
 
                 true
             });
         });
-    }
-
-    // A document made in this window opens with its own name as a heading.
-    pub fn head(&mut self, name: &str) {
-        let Some(replica) = self.replica.clone() else {
-            return;
-        };
-
-        if !replica.text().is_empty() {
-            return;
-        }
-
-        let heading = format!("# {name}\n\n");
-
-        replica.set_text(&heading);
-        self.body = TextEdit::new(&heading);
-        self.synced = heading;
     }
 
     pub fn ask_delete(&mut self, row: Row, title: String, detail: Option<String>) {
@@ -1566,10 +1809,18 @@ impl Screen {
 
         let Some(document) = self.open.clone() else {
             self.replica = None;
-            self.body = TextEdit::default();
-            self.synced = String::new();
+            self.blocks.clear();
+            self.focused_block = None;
+            self.pending_focus = None;
+            self.chosen.clear();
+            self.synced = Vec::new();
             self.chat.clear();
             self.live = Live::Idle;
+            self.peers.clear();
+            self.announced = None;
+            self.title = TextEdit::default();
+            self.title_name.clear();
+            self.title_sent = None;
 
             return;
         };
@@ -1586,10 +1837,39 @@ impl Screen {
         );
         let replica = session.replica();
 
-        self.synced = replica.text();
-        self.body = TextEdit::new(&self.synced);
+        self.synced = replica.blocks();
+        self.blocks = self.synced.iter().map(LiveBlock::from_stored).collect();
+
+        if self.blocks.is_empty() {
+            let fresh = self.fresh_block();
+
+            self.blocks.push(fresh);
+        }
+
+        self.stripped = false;
+        self.chosen.clear();
+        self.linking = None;
+        self.link_hover = None;
+        self.link_over = false;
+        self.link_pop_over = false;
+        self.link_pop_close = None;
+        self.link_hold = false;
+        self.trigger_hover = false;
+        self.list_hover = false;
+        self.block_list_close = None;
+        self.focused_block = self.blocks.first().map(|block| block.id.clone());
+        self.pending_focus = self.focused_block.clone();
         self.chat = replica.chat();
         self.live = replica.live();
+        self.peers = replica.peers();
+        self.announced = None;
+        self.title_name = self
+            .open
+            .clone()
+            .and_then(|id| self.name_of(&Row::Document(id)))
+            .unwrap_or_default();
+        self.title_sent = None;
+        self.title = TextEdit::new(&self.title_name);
         self.replica = Some(Arc::clone(&replica));
         self.session = Some(sync::runtime().spawn(async move {
             let _ = session.run().await;
@@ -1609,15 +1889,123 @@ impl Screen {
 
     /// Takes what the room holds now, leaving the caret where the person had it.
     fn caught_up(&mut self, replica: &Replica) -> bool {
-        let next = replica.text();
+        let stored = replica.blocks();
         let mut changed = false;
 
-        if next != self.synced {
-            let held = self.body.focus;
-            self.body.replace_text(&next);
-            self.body.set_caret(held.min(next.len()));
-            self.synced = next;
+        if stored != self.synced {
+            let focused = self.focused_block.clone();
+            let focused_at = focused
+                .as_ref()
+                .and_then(|id| self.blocks.iter().position(|block| &block.id == id));
+            let mut next_blocks: Vec<LiveBlock> = Vec::with_capacity(stored.len() + 1);
+
+            for want in &stored {
+                match self.blocks.iter().find(|block| block.id == want.id) {
+                    Some(old) => {
+                        let mut block = old.clone();
+
+                        block.kind = Block::from_name(&want.kind).unwrap_or(Block::Text);
+                        block.raw_kind = match Block::from_name(&want.kind) {
+                            Some(_) => None,
+                            None => Some(want.kind.clone()),
+                        };
+                        block.region = want.region.clone();
+                        block.owner = want.owner.clone();
+                        block.alt = want.alt.clone();
+
+                        if block.edit.text != want.text {
+                            let held = block.edit.focus;
+
+                            block.edit.replace_text(want.text.clone());
+                            block.edit.set_caret(held.min(want.text.len()));
+                        }
+
+                        next_blocks.push(block);
+                    }
+                    None => next_blocks.push(LiveBlock::from_stored(want)),
+                }
+            }
+
+            // The block the caret stands in may hold no words yet, so the room has never held it.
+            // It stays, at the place it stood. The placeholder a fresh connection starts with is
+            // no such block: the room's blocks take its place.
+            if !self.synced.is_empty()
+                && let Some(id) = &focused
+                && !stored.iter().any(|block| &block.id == id)
+                && let Some(old) = self.blocks.iter().find(|block| &block.id == id).cloned()
+                && old.edit.text.trim().is_empty()
+            {
+                let at = focused_at
+                    .unwrap_or(next_blocks.len())
+                    .min(next_blocks.len());
+
+                next_blocks.insert(at, old);
+            }
+
+            if next_blocks.is_empty() {
+                let fresh = self.fresh_block();
+
+                next_blocks.push(fresh);
+            }
+
+            self.blocks = next_blocks;
+            self.synced = stored;
             changed = true;
+
+            // The heading that repeats the document's own name comes off the top once, because
+            // the title now says it. A sync that lands in parts decides only once the first block
+            // is settled, or the heading arrives before the line under it and the check is spent.
+            if !self.stripped && !self.blocks.is_empty() && !self.title_name.trim().is_empty() {
+                let first = &self.blocks[0];
+                let repeats = first.kind.name().starts_with("heading")
+                    && first.edit.text.trim() == self.title_name.trim();
+
+                if repeats {
+                    let removed = self.blocks.remove(0);
+                    let next = match self.blocks.first() {
+                        Some(block) => block.id.clone(),
+                        None => {
+                            let fresh = self.fresh_block();
+                            let id = fresh.id.clone();
+
+                            self.blocks.push(fresh);
+
+                            id
+                        }
+                    };
+
+                    if self.focused_block.as_deref() == Some(removed.id.as_str()) {
+                        self.focused_block = Some(next.clone());
+                    }
+
+                    if self.pending_focus.as_deref() == Some(removed.id.as_str()) {
+                        self.pending_focus = Some(next.clone());
+                    }
+
+                    self.stripped = true;
+                    changed = true;
+                } else {
+                    self.stripped = true;
+                }
+            }
+
+            // A focused block the room does not hold, or one the strip took away, hands the
+            // keyboard to the first block that is left.
+            let present =
+                |blocks: &[LiveBlock], id: &str| blocks.iter().any(|block| block.id == id);
+
+            if let Some(id) = self.focused_block.clone()
+                && !present(&self.blocks, &id)
+            {
+                let next = self.blocks.first().map(|block| block.id.clone());
+
+                self.focused_block = next;
+                self.pending_focus = self.focused_block.clone();
+            } else if let Some(id) = self.pending_focus.clone()
+                && !present(&self.blocks, &id)
+            {
+                self.pending_focus = self.focused_block.clone();
+            }
         }
 
         let chat = replica.chat();
@@ -1627,23 +2015,1463 @@ impl Screen {
             changed = true;
         }
 
+        let peers = replica.peers();
+
+        if peers != self.peers {
+            self.peers = peers;
+            changed = true;
+        }
+
         changed
     }
 
-    /// Tells the room what the pane holds, as one small change.
+    /// Tells the room what the pane holds, as one small change. A block with no words is not told:
+    /// it exists only while the caret is in it.
     pub fn pushed(&mut self) -> bool {
         let Some(replica) = self.replica.clone() else {
             return false;
         };
 
-        if self.body.text == self.synced {
+        let next = self.committed();
+
+        if next == self.synced {
             return false;
         }
 
-        replica.set_text(&self.body.text);
-        self.synced = self.body.text.clone();
+        replica.set_blocks(&next);
+        self.synced = next;
 
         true
+    }
+
+    /// The blocks as the room holds them: every block that holds words.
+    pub fn committed(&self) -> Vec<StoredBlock> {
+        self.blocks
+            .iter()
+            .filter(|block| !block.edit.text.trim().is_empty())
+            .map(LiveBlock::stored)
+            .collect()
+    }
+
+    /// Keeps the block kinds honest: a mark typed at the head of a block's text turns it into that
+    /// block, and an empty block the caret does not stand in leaves the pane, so an empty block
+    /// exists only while the caret is in it.
+    pub fn settle_blocks(&mut self) -> bool {
+        let mut changed = false;
+
+        // A heading with no words holds one space, concealed, so its line measures at the
+        // heading's size. The space comes off when a word lands after it.
+        if let Some(focused) = self.focused_block.clone()
+            && let Some(index) = self.blocks.iter().position(|block| block.id == focused)
+        {
+            let block = &mut self.blocks[index];
+            let text = block.edit.text.clone();
+
+            if block.kind.name().starts_with("heading") && text.is_empty() {
+                let caret = block.edit.focus;
+
+                block.edit.amend_text(" ");
+                block.edit.set_caret(caret.max(1));
+                changed = true;
+            } else if block.kind.name().starts_with("heading")
+                && text.starts_with(' ')
+                && text.len() > 1
+                && !text[1..].trim().is_empty()
+            {
+                let caret = block.edit.focus.saturating_sub(1);
+
+                block.edit.amend_text(text[1..].to_string());
+                block.edit.set_caret(caret);
+                changed = true;
+            }
+        }
+
+        if let Some(focused) = self.focused_block.clone()
+            && let Some(index) = self.blocks.iter().position(|block| block.id == focused)
+        {
+            let (kind, text, caret, selection) = {
+                let block = &self.blocks[index];
+
+                (
+                    block.kind,
+                    block.edit.text.clone(),
+                    block.edit.focus,
+                    block.edit.anchor == block.edit.focus,
+                )
+            };
+
+            if selection
+                && let Some((next_kind, rest, stripped)) = markdown::remark_block(kind, &text)
+            {
+                let block = &mut self.blocks[index];
+
+                block.kind = next_kind;
+                block.raw_kind = None;
+                block.edit.amend_text(rest);
+                block.edit.set_caret(caret.saturating_sub(stripped));
+                changed = true;
+            }
+        }
+
+        let focused = self.focused_block.clone();
+        let before = self.blocks.len();
+
+        // An empty block exists only while the caret stands in it; a document keeps one empty
+        // block to stand on when it has nothing else.
+        self.blocks.retain(|block| {
+            focused.as_deref() == Some(block.id.as_str()) || !block.edit.text.trim().is_empty()
+        });
+
+        if self.blocks.len() != before {
+            changed = true;
+        }
+
+        if self.blocks.is_empty() {
+            let fresh = self.fresh_block();
+
+            self.blocks.push(fresh);
+            changed = true;
+        }
+
+        changed
+    }
+
+    fn fresh_block(&mut self) -> LiveBlock {
+        LiveBlock {
+            id: self.new_block_id(),
+            kind: Block::Text,
+            raw_kind: None,
+            edit: TextEdit::default(),
+            region: None,
+            owner: None,
+            alt: None,
+        }
+    }
+
+    fn new_block_id(&mut self) -> String {
+        self.next_block += 1;
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |span| span.as_nanos());
+
+        format!("b{nanos:x}-{}", self.next_block)
+    }
+
+    /// The block the caret stands in.
+    pub fn focused(&self) -> Option<&LiveBlock> {
+        let id = self.focused_block.as_ref()?;
+
+        self.blocks
+            .iter()
+            .find(|block| &block.id == id)
+            .or_else(|| self.blocks.first())
+    }
+
+    fn focused_mut(&mut self) -> Option<&mut LiveBlock> {
+        let id = self.focused_block.clone()?;
+        let at = self
+            .blocks
+            .iter()
+            .position(|block| block.id == id)
+            .unwrap_or(0);
+
+        self.blocks.get_mut(at)
+    }
+
+    /// The field a block's editor binds to.
+    pub fn edit_mut(&mut self, id: &str) -> &mut TextEdit {
+        if self.blocks.is_empty() {
+            let fresh = self.fresh_block();
+
+            self.blocks.push(fresh);
+        }
+
+        let at = self
+            .blocks
+            .iter()
+            .position(|block| block.id == id)
+            .unwrap_or(0);
+
+        &mut self.blocks[at].edit
+    }
+
+    /// The element key the block's field carries.
+    pub fn block_key(id: &str) -> String {
+        format!("block-{id}")
+    }
+
+    pub fn focused_key(&self) -> Option<String> {
+        self.focused().map(|block| Self::block_key(&block.id))
+    }
+
+    pub fn first_block_key(&self) -> String {
+        match self.blocks.first() {
+            Some(block) => Self::block_key(&block.id),
+            None => "editor".to_string(),
+        }
+    }
+
+    /// Lets only this block keep the focus flag its field mirrors, so a block the keyboard left
+    /// draws as read text and no earlier field takes the keyboard back.
+    pub fn only_block_focus(&mut self, id: &str) {
+        for block in &mut self.blocks {
+            if block.id != id {
+                block.edit.focused = false;
+            }
+        }
+    }
+
+    /// Puts the keyboard in one block at a byte offset, which is where a press landed on its
+    /// read text.
+    pub fn edit_block_at(&mut self, id: &str, at: usize) {
+        self.focus_block(id, at);
+    }
+
+    /// Puts the keyboard in one block, at one caret place in it.
+    pub fn focus_block(&mut self, id: &str, caret: usize) {
+        if let Some(block) = self.blocks.iter_mut().find(|block| block.id == id) {
+            block.edit.set_caret(caret.min(block.edit.text.len()));
+        }
+
+        self.focused_block = Some(id.to_string());
+        self.pending_focus = Some(id.to_string());
+    }
+
+    /// Whether the caret's block sits inside a code block.
+    pub fn in_code_block(&self) -> bool {
+        self.focused()
+            .is_some_and(|block| block.kind == Block::Code)
+    }
+
+    // The blocks a selection covers: every block a selection in the read text touches, else the
+    // block the keyboard stands in.
+    fn selected_blocks(&self) -> Vec<String> {
+        if !self.chosen.is_empty() {
+            let mut ids = Vec::new();
+
+            for piece in &self.chosen {
+                if !ids.contains(&piece.block) {
+                    ids.push(piece.block.clone());
+                }
+            }
+
+            return ids;
+        }
+
+        self.focused_block.iter().cloned().collect()
+    }
+
+    /// The kind every selected block has, or none when the selection takes in more than one kind.
+    pub fn selection_kind(&self) -> Option<Block> {
+        let mut kinds = self.selected_blocks().into_iter().filter_map(|id| {
+            self.blocks
+                .iter()
+                .find(|block| block.id == id)
+                .map(|block| block.kind)
+        });
+        let first = kinds.next()?;
+
+        kinds.all(|kind| kind == first).then_some(first)
+    }
+
+    /// The kind of the first block the selection touches, so a menu draws its icon beside
+    /// Multiple types.
+    pub fn selection_lead(&self) -> Block {
+        self.selected_blocks()
+            .first()
+            .and_then(|id| self.blocks.iter().find(|block| &block.id == id))
+            .map_or(Block::Text, |block| block.kind)
+    }
+
+    /// Gives every block the selection touches the kind a menu chose.
+    pub fn set_block(&mut self, block: Block) {
+        for id in self.selected_blocks() {
+            if let Some(current) = self.blocks.iter_mut().find(|block| block.id == id) {
+                current.kind = block;
+                current.raw_kind = None;
+            }
+        }
+    }
+
+    /// Wraps the selection in a mark, or takes the mark off when it already closes around it.
+    pub fn toggle_mark(&mut self, mark: Mark) {
+        let Some((open, close)) = mark.wrap() else {
+            return;
+        };
+
+        if !self.chosen.is_empty() {
+            self.toggle_chosen_mark(open, close);
+
+            return;
+        }
+
+        let Some(block) = self.focused_mut() else {
+            return;
+        };
+        let (a, b) = (
+            block.edit.anchor.min(block.edit.focus),
+            block.edit.anchor.max(block.edit.focus),
+        );
+        let (next, from, to) = markdown::toggle_mark(&block.edit.text, a, b, open, close);
+
+        if next == block.edit.text {
+            return;
+        }
+
+        block.edit.amend_text(next);
+        block.edit.set_selection(from, to);
+        // A mark the menu put on is not a new selection: keep the menu standing where it is.
+        self.menu_seen = self.selection_signature();
+    }
+
+    // A mark on a selection across blocks adds to every block that lacks it when some lack it,
+    // and comes off every block when all carry it. Each block's stretch shifts with the mark it
+    // gains or loses, so the next press reads its place right.
+    fn toggle_chosen_mark(&mut self, open: &str, close: &str) {
+        let all = self.chosen.iter().all(|piece| {
+            self.blocks
+                .iter()
+                .find(|block| block.id == piece.block)
+                .is_some_and(|block| {
+                    markdown::carries_mark(&block.edit.text, piece.from, piece.to, open, close)
+                })
+        });
+
+        for index in 0..self.chosen.len() {
+            let piece = self.chosen[index].clone();
+            let Some(at) = self.blocks.iter().position(|block| block.id == piece.block) else {
+                continue;
+            };
+            let block = &mut self.blocks[at];
+            let is = markdown::carries_mark(&block.edit.text, piece.from, piece.to, open, close);
+
+            if is != all {
+                continue;
+            }
+
+            let (next, _, _) =
+                markdown::toggle_mark(&block.edit.text, piece.from, piece.to, open, close);
+
+            if next == block.edit.text {
+                continue;
+            }
+
+            let shift = open.chars().count();
+            let piece = &mut self.chosen[index];
+
+            block.edit.amend_text(next);
+
+            if is {
+                piece.from = piece.from.saturating_sub(shift);
+                piece.to = piece.to.saturating_sub(shift);
+            } else {
+                piece.from += shift;
+                piece.to += shift;
+            }
+        }
+
+        // A mark the menu put on is not a new selection: keep the menu standing where it is.
+        self.menu_seen = self.selection_signature();
+    }
+
+    // Whether the words at `a..b` are the label of a markdown link, with the link's own range and
+    // its address.
+    fn link_at(text: &str, a: usize, b: usize) -> Option<(usize, usize, String)> {
+        if a == 0 || b > text.len() || !text[..a].ends_with('[') || !text[b..].starts_with("](") {
+            return None;
+        }
+
+        let close = text[b + 2..].find(')')?;
+        let url = text[b + 2..b + 2 + close].to_string();
+
+        Some((a - 1, b + 2 + close + 1, url))
+    }
+
+    // Whether the bytes `a..b` lie in a markdown link: its whole label, part of that label, or
+    // the whole link.
+    fn in_link(text: &str, a: usize, b: usize) -> bool {
+        if b > text.len() || a >= b || Self::link_at(text, a, b).is_some() {
+            return true;
+        }
+
+        if text[a..b].starts_with('[') && text[a..b].contains("](") && text[a..b].ends_with(')') {
+            return true;
+        }
+
+        if let Some(open) = text[..a].rfind('[') {
+            return !text[open..a].contains(']') && text[b..].contains("](");
+        }
+
+        false
+    }
+
+    /// Whether the selection already carries this mark, which the menu draws as pressed. A link
+    /// selection carries Link when the words sit in a markdown link.
+    pub fn marked(&self, mark: Mark) -> bool {
+        if mark == Mark::Link {
+            let inside = |text: &str, a: usize, b: usize| Self::in_link(text, a, b);
+
+            if !self.chosen.is_empty() {
+                return self.chosen.iter().all(|piece| {
+                    self.blocks
+                        .iter()
+                        .find(|block| block.id == piece.block)
+                        .is_some_and(|block| inside(&block.edit.text, piece.from, piece.to))
+                });
+            }
+
+            let Some(block) = self.focused() else {
+                return false;
+            };
+            let (a, b) = (
+                block.edit.anchor.min(block.edit.focus),
+                block.edit.anchor.max(block.edit.focus),
+            );
+
+            return inside(&block.edit.text, a, b);
+        }
+
+        let Some((open, close)) = mark.wrap() else {
+            return false;
+        };
+
+        if !self.chosen.is_empty() {
+            return self.chosen.iter().all(|piece| {
+                self.blocks
+                    .iter()
+                    .find(|block| block.id == piece.block)
+                    .is_some_and(|block| {
+                        markdown::carries_mark(&block.edit.text, piece.from, piece.to, open, close)
+                    })
+            });
+        }
+
+        let Some(block) = self.focused() else {
+            return false;
+        };
+        let (a, b) = (
+            block.edit.anchor.min(block.edit.focus),
+            block.edit.anchor.max(block.edit.focus),
+        );
+
+        markdown::carries_mark(&block.edit.text, a, b, open, close)
+    }
+
+    /// Takes every mark off the selection, in the field or across the blocks it covers.
+    pub fn clear_formatting(&mut self) {
+        if self.chosen.is_empty() {
+            let Some(block) = self.focused_mut() else {
+                return;
+            };
+            let (a, b) = (
+                block.edit.anchor.min(block.edit.focus),
+                block.edit.anchor.max(block.edit.focus),
+            );
+            let (next, from, to) = markdown::clear_marks(&block.edit.text, a, b);
+
+            if next == block.edit.text {
+                return;
+            }
+
+            block.edit.amend_text(next);
+            block.edit.set_selection(from, to);
+            self.menu_seen = self.selection_signature();
+
+            return;
+        }
+
+        for index in 0..self.chosen.len() {
+            let piece = self.chosen[index].clone();
+            let Some(block) = self.blocks.iter_mut().find(|block| block.id == piece.block) else {
+                continue;
+            };
+            let (next, from, to) = markdown::clear_marks(&block.edit.text, piece.from, piece.to);
+
+            if next == block.edit.text {
+                continue;
+            }
+
+            block.edit.amend_text(next);
+            self.chosen[index].from = from;
+            self.chosen[index].to = to;
+        }
+
+        self.menu_seen = self.selection_signature();
+    }
+
+    /// Opens the link prompt for the words the selection covers, under `anchor` when given.
+    /// Answers whether it opened.
+    pub fn start_link(&mut self, anchor: Option<(f32, f32)>) -> bool {
+        let pieces = match self.chosen.is_empty() {
+            true => {
+                let Some(id) = self.focused_block.clone() else {
+                    return false;
+                };
+                let Some(block) = self.focused() else {
+                    return false;
+                };
+                let (a, b) = (
+                    block.edit.anchor.min(block.edit.focus),
+                    block.edit.anchor.max(block.edit.focus),
+                );
+
+                if a == b {
+                    return false;
+                }
+
+                vec![Chosen {
+                    block: id,
+                    from: a,
+                    to: b,
+                }]
+            }
+            false => self.chosen.clone(),
+        };
+
+        let back = match self.chosen.is_empty() {
+            true => pieces
+                .first()
+                .map(|piece| (piece.block.clone(), piece.from, piece.to)),
+            false => None,
+        };
+        let mut url = TextEdit::default();
+
+        // The menu keeps drawing the selection it opened from while the prompt holds the
+        // keyboard and the runtime selection has gone.
+        self.chosen = pieces.clone();
+
+        // Words that already are a link's label give the prompt that link to edit.
+        let pieces: Vec<Chosen> = pieces
+            .into_iter()
+            .map(|mut piece| {
+                if let Some(block) = self.blocks.iter().find(|block| block.id == piece.block)
+                    && let Some((from, to, at)) =
+                        Self::link_at(&block.edit.text, piece.from, piece.to)
+                {
+                    piece.from = from;
+                    piece.to = to;
+
+                    if url.text.is_empty() {
+                        url = TextEdit::new(at);
+                    }
+                }
+
+                piece
+            })
+            .collect();
+
+        self.linking = Some(Linking {
+            url,
+            pieces,
+            anchor,
+            from_hover: None,
+            back,
+        });
+        self.pending_focus = None;
+        self.focused_block = None;
+
+        true
+    }
+
+    /// Gives the linked words their address and closes the prompt. A line with no address leaves
+    /// the words as they were.
+    pub fn apply_link(&mut self) {
+        let Some(linking) = self.linking.take() else {
+            return;
+        };
+        let url = linking.url.text.trim().to_string();
+
+        if url.is_empty() {
+            self.drop_link_prompt(linking);
+
+            return;
+        }
+
+        let mut back = None;
+
+        for piece in linking.pieces.iter().rev() {
+            let Some(block) = self.blocks.iter_mut().find(|block| block.id == piece.block) else {
+                continue;
+            };
+            let len = block.edit.text.len();
+            let (a, b) = (piece.from.min(len), piece.to.min(len));
+
+            if a >= b {
+                continue;
+            }
+
+            let text = block.edit.text.clone();
+            let mut next = String::with_capacity(text.len() + url.len() + 4);
+            // A piece that is already a whole link keeps its label and takes the new address.
+            let label = match text[a..b].strip_prefix('[').and_then(|one| {
+                let close = one.find("](")?;
+
+                Some(one[..close].to_string())
+            }) {
+                Some(label) => label,
+                None => text[a..b].to_string(),
+            };
+
+            next.push_str(&text[..a]);
+            next.push('[');
+            next.push_str(&label);
+            next.push_str("](");
+            next.push_str(&url);
+            next.push(')');
+            next.push_str(&text[b..]);
+            block.edit.amend_text(next);
+            block.edit.set_selection(a + 1, a + 1 + label.len());
+
+            if linking
+                .back
+                .as_ref()
+                .is_some_and(|(id, ..)| id == &piece.block)
+            {
+                back = Some(piece.block.clone());
+            }
+        }
+
+        self.chosen.clear();
+
+        if let Some(id) = back {
+            self.focused_block = Some(id.clone());
+            self.pending_focus = Some(id);
+        }
+
+        self.menu_closed = true;
+        self.menu_seen = self.selection_signature();
+    }
+
+    /// Closes the link prompt without touching the words and leaves the formatting menu open.
+    pub fn cancel_link(&mut self) {
+        let Some(linking) = self.linking.take() else {
+            return;
+        };
+
+        self.drop_link_prompt(linking);
+    }
+
+    // The prompt goes and the formatting menu stays. A selection in a field returns to the
+    // field's own selection; a selection across blocks is kept as the menu's snapshot.
+    fn drop_link_prompt(&mut self, linking: Linking) {
+        if let Some((id, a, b)) = linking.back {
+            if let Some(block) = self.blocks.iter_mut().find(|block| block.id == id) {
+                let len = block.edit.text.len();
+
+                block.edit.set_selection(a.min(len), b.min(len));
+            }
+
+            self.chosen.clear();
+            self.focused_block = Some(id.clone());
+            self.pending_focus = Some(id);
+        } else {
+            self.link_hold = true;
+        }
+
+        self.menu_seen = self.selection_signature();
+    }
+
+    /// The focused block when it holds a block and no words yet: the block a placeholder names.
+    pub fn empty_block(&self) -> Option<Block> {
+        let block = self.focused()?;
+
+        if block.edit.anchor != block.edit.focus {
+            return None;
+        }
+
+        match block.kind {
+            Block::Text | Block::Image | Block::Video => None,
+            _ => block.edit.text.trim().is_empty().then_some(block.kind),
+        }
+    }
+
+    /// Backspace in an empty block takes the block off and leaves a text block behind. Answers
+    /// whether the key was consumed.
+    pub fn drop_empty_block(&mut self) -> bool {
+        if self.empty_block().is_none() {
+            return false;
+        }
+
+        if let Some(block) = self.focused_mut() {
+            block.kind = Block::Text;
+            block.raw_kind = None;
+            block.edit.amend_text("");
+            block.edit.set_caret(0);
+        }
+
+        true
+    }
+
+    /// Enter splits the focused block at the caret: what follows starts a new block under it, a
+    /// list item continuing its list and everything else starting as text.
+    pub fn split_block(&mut self, id: &str) {
+        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
+            return;
+        };
+        let (a, b, right_kind) = {
+            let block = &self.blocks[index];
+            let a = block.edit.anchor.min(block.edit.focus);
+            let b = block.edit.anchor.max(block.edit.focus);
+            let kind = match block.kind {
+                Block::Bullet => Block::Bullet,
+                Block::Numbered => Block::Numbered,
+                _ => Block::Text,
+            };
+
+            (a, b, kind)
+        };
+        let text = self.blocks[index].edit.text.clone();
+        let left = text[..a].to_string();
+        let right = text[b..].to_string();
+
+        self.blocks[index].edit.amend_text(left.clone());
+        self.blocks[index].edit.set_caret(left.len());
+
+        let new_id = self.new_block_id();
+        let mut edit = TextEdit::new(&right);
+
+        edit.set_caret(0);
+        self.blocks.insert(
+            index + 1,
+            LiveBlock {
+                id: new_id.clone(),
+                kind: right_kind,
+                raw_kind: None,
+                edit,
+                region: None,
+                owner: None,
+                alt: None,
+            },
+        );
+        self.focused_block = Some(new_id.clone());
+        self.pending_focus = Some(new_id);
+    }
+
+    /// Backspace at the head of a block joins it to the one above and puts the caret at the join.
+    /// After a kind that cannot join, it only steps up into that block's end.
+    pub fn backspace_at_start(&mut self, id: &str) -> bool {
+        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
+            return false;
+        };
+
+        if index == 0 {
+            return false;
+        }
+
+        let block = &self.blocks[index];
+
+        if block.edit.anchor != block.edit.focus || block.edit.focus != 0 {
+            return false;
+        }
+
+        let previous = &self.blocks[index - 1];
+
+        match previous.kind {
+            Block::Code | Block::Table | Block::Image | Block::Video => {
+                let end = previous.edit.text.len();
+                let previous_id = previous.id.clone();
+
+                self.focus_block(&previous_id, end);
+
+                true
+            }
+            _ => {
+                let joined_at = self.blocks[index - 1].edit.text.len();
+                let tail = self.blocks[index].edit.text.clone();
+                let mut head = self.blocks[index - 1].edit.text.clone();
+
+                head.push_str(&tail);
+                self.blocks[index - 1].edit.amend_text(head);
+                self.blocks.remove(index);
+
+                let previous_id = self.blocks[index - 1].id.clone();
+
+                self.focus_block(&previous_id, joined_at);
+
+                true
+            }
+        }
+    }
+
+    /// Whether the caret stands on the first line of its block.
+    pub fn caret_first_line(&self, id: &str) -> bool {
+        self.blocks
+            .iter()
+            .find(|block| block.id == id)
+            .is_some_and(|block| {
+                !block.edit.text[..block.edit.focus.min(block.edit.text.len())].contains('\n')
+            })
+    }
+
+    /// Whether the caret stands on the last line of its block.
+    pub fn caret_last_line(&self, id: &str) -> bool {
+        self.blocks
+            .iter()
+            .find(|block| block.id == id)
+            .is_some_and(|block| {
+                !block.edit.text[block.edit.focus.min(block.edit.text.len())..].contains('\n')
+            })
+    }
+
+    /// Moves the caret to the block above or below, keeping the column it stood in.
+    pub fn move_focus(&mut self, id: &str, by: isize) -> bool {
+        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
+            return false;
+        };
+        let target = index as isize + by;
+
+        if target < 0 || target as usize >= self.blocks.len() {
+            return false;
+        }
+
+        let target = target as usize;
+        let column = {
+            let text = &self.blocks[index].edit.text;
+            let at = self.blocks[index].edit.focus.min(text.len());
+            let start = text[..at].rfind('\n').map_or(0, |found| found + 1);
+
+            at - start
+        };
+        let (line_start, line_end) = {
+            let text = &self.blocks[target].edit.text;
+
+            match by {
+                -1 => {
+                    let start = text.rfind('\n').map_or(0, |found| found + 1);
+
+                    (start, text.len())
+                }
+                _ => {
+                    let end = text.find('\n').unwrap_or(text.len());
+
+                    (0, end)
+                }
+            }
+        };
+        let caret = (line_start + column).min(line_end);
+        let target_id = self.blocks[target].id.clone();
+
+        self.focus_block(&target_id, caret);
+
+        true
+    }
+
+    /// Whether the slash menu opens in this block: no selection, a block that takes words, and a
+    /// caret at the head of its text or after a space.
+    pub fn slash_opens(&self, id: &str) -> bool {
+        let Some(block) = self.blocks.iter().find(|block| block.id == id) else {
+            return false;
+        };
+
+        if block.edit.anchor != block.edit.focus {
+            return false;
+        }
+
+        match block.kind {
+            Block::Code | Block::Table | Block::Image | Block::Video => return false,
+            _ => {}
+        }
+
+        let head = &block.edit.text[..block.edit.focus.min(block.edit.text.len())];
+
+        head.trim().is_empty() || head.ends_with(' ')
+    }
+
+    /// Opens the slash menu in one block at its caret.
+    pub fn open_slash(&mut self, id: &str) {
+        let at = self
+            .blocks
+            .iter()
+            .find(|block| block.id == id)
+            .map_or(0, |block| block.edit.focus);
+
+        self.slash = Some(Slash {
+            block: id.to_string(),
+            at,
+            pick: 0,
+            query: String::new(),
+        });
+    }
+
+    /// What was typed after the slash, while the menu stands.
+    pub fn slash_query(&self) -> &str {
+        let Some(slash) = &self.slash else {
+            return "";
+        };
+        let Some(block) = self.blocks.iter().find(|block| block.id == slash.block) else {
+            return "";
+        };
+        let text = block.edit.text.as_str();
+        let at = block.edit.focus.min(text.len());
+
+        if at <= slash.at || slash.at >= text.len() {
+            return "";
+        }
+
+        &text[slash.at + 1..at]
+    }
+
+    /// Moves the menu's pick by one row, wrapping at both ends.
+    pub fn slash_step(&mut self, by: isize) {
+        let Some(slash) = &self.slash else {
+            return;
+        };
+        let count = crate::ui::blocks::hits(self.slash_query()).len();
+        let block = slash.block.clone();
+        let pick = slash.pick;
+
+        if count == 0 {
+            return;
+        }
+
+        let next = (pick as isize + by).rem_euclid(count as isize) as usize;
+
+        self.slash = Some(Slash {
+            block,
+            at: slash.at,
+            pick: next,
+            query: slash.query.clone(),
+        });
+    }
+
+    /// Applies the block the menu has under the pointer, and takes the typed slash with it.
+    pub fn slash_pick(&mut self) {
+        let Some(slash) = &self.slash else {
+            return;
+        };
+        let found = crate::ui::blocks::hits(self.slash_query());
+        let pick = slash.pick.min(found.len().saturating_sub(1));
+
+        if let Some(block) = found.get(pick).copied() {
+            self.slash_take(block);
+        }
+    }
+
+    /// Replaces the typed slash and its query with the block a person chose.
+    pub fn slash_take(&mut self, block: Block) {
+        let Some(slash) = self.slash.take() else {
+            return;
+        };
+        let Some(index) = self.blocks.iter().position(|found| found.id == slash.block) else {
+            return;
+        };
+        let block_now = &mut self.blocks[index];
+        let caret = block_now.edit.focus.min(block_now.edit.text.len());
+
+        if slash.at > caret || !block_now.edit.text[slash.at..].starts_with('/') {
+            return;
+        }
+
+        let mut without = String::with_capacity(block_now.edit.text.len());
+
+        without.push_str(&block_now.edit.text[..slash.at]);
+        without.push_str(&block_now.edit.text[caret..]);
+        block_now.edit.amend_text(without);
+        block_now.kind = block;
+        block_now.raw_kind = None;
+        block_now.edit.set_caret(slash.at);
+    }
+
+    // What the selection menu keys on to tell one selection from the next.
+    fn selection_signature(&self) -> (String, usize, usize, String) {
+        let focused = self.focused();
+        let chosen = self
+            .chosen
+            .iter()
+            .map(|piece| format!("{}:{}:{}", piece.block, piece.from, piece.to))
+            .collect::<Vec<_>>()
+            .join("|");
+
+        (
+            focused.map_or(String::new(), |block| block.id.clone()),
+            focused.map_or(0, |block| block.edit.anchor),
+            focused.map_or(0, |block| block.edit.focus),
+            chosen,
+        )
+    }
+
+    // Whether any text is taken, in a field or across the read text.
+    fn has_selection(&self) -> bool {
+        !self.chosen.is_empty()
+            || self.focused_block.as_ref().is_some_and(|id| {
+                self.blocks
+                    .iter()
+                    .any(|block| &block.id == id && block.edit.anchor != block.edit.focus)
+            })
+    }
+
+    /// Notes the pointer over the block row (`trigger`) or the block list card (`list`). The list
+    /// stands while either is hovered.
+    pub fn set_menu_hover(&mut self, trigger: Option<bool>, list: Option<bool>) {
+        if let Some(inside) = trigger {
+            self.trigger_hover = inside;
+        }
+
+        if let Some(inside) = list {
+            self.list_hover = inside;
+        }
+
+        if self.trigger_hover || self.list_hover {
+            self.menu_blocks = true;
+            self.block_list_close = None;
+        }
+    }
+
+    /// Hides the block list once neither it nor its row is hovered. Answers whether the view must
+    /// redraw.
+    pub fn settle_block_list(&mut self, seconds: f64, tx: &mut rune::Tx) -> bool {
+        if !self.menu_blocks {
+            self.block_list_close = None;
+
+            return false;
+        }
+
+        if self.trigger_hover || self.list_hover {
+            self.block_list_close = None;
+
+            return false;
+        }
+
+        match self.block_list_close {
+            Some(at) if seconds >= at => {
+                self.menu_blocks = false;
+                self.block_list_close = None;
+
+                true
+            }
+            Some(at) => {
+                tx.wake_after(Duration::from_secs_f64((at - seconds).max(0.0)));
+
+                false
+            }
+            None => {
+                self.block_list_close = Some(seconds + BLOCK_LIST_HOLD.as_secs_f64());
+                tx.wake_after(BLOCK_LIST_HOLD);
+
+                false
+            }
+        }
+    }
+
+    /// Notes the pointer resting on a link, which opens its address popover.
+    pub fn hover_link(&mut self, link: HoveredLink) {
+        if self.linking.is_some() {
+            return;
+        }
+
+        self.link_hover = Some(link);
+        self.link_over = true;
+        self.link_pop_close = None;
+    }
+
+    /// Notes the pointer leaving the link whose words belong to `block`.
+    pub fn leave_link(&mut self, block: &str) {
+        if self
+            .link_hover
+            .as_ref()
+            .is_some_and(|hover| hover.block == block)
+        {
+            self.link_over = false;
+        }
+    }
+
+    /// Notes the pointer over the link address popover.
+    pub fn set_link_pop_hover(&mut self, inside: bool) {
+        self.link_pop_over = inside;
+
+        if inside {
+            self.link_pop_close = None;
+        }
+    }
+
+    /// Hides the link address popover once neither the link nor the popover is hovered. Answers
+    /// whether the view must redraw.
+    pub fn settle_link_popover(&mut self, seconds: f64, tx: &mut rune::Tx) -> bool {
+        if self.link_hover.is_none() {
+            self.link_pop_close = None;
+            self.link_pop_over = false;
+
+            return false;
+        }
+
+        if self.linking.is_some() {
+            self.link_hover = None;
+            self.link_over = false;
+            self.link_pop_over = false;
+            self.link_pop_close = None;
+
+            return true;
+        }
+
+        if self.link_over || self.link_pop_over {
+            self.link_pop_close = None;
+
+            return false;
+        }
+
+        match self.link_pop_close {
+            Some(at) if seconds >= at => {
+                self.link_hover = None;
+                self.link_pop_over = false;
+                self.link_pop_close = None;
+
+                true
+            }
+            Some(at) => {
+                tx.wake_after(Duration::from_secs_f64((at - seconds).max(0.0)));
+
+                false
+            }
+            None => {
+                self.link_pop_close = Some(seconds + LINK_HOVER_HOLD.as_secs_f64());
+                tx.wake_after(LINK_HOVER_HOLD);
+
+                false
+            }
+        }
+    }
+
+    /// Takes the link off the words the pointer rests on, keeping its label.
+    pub fn delete_hovered_link(&mut self) -> bool {
+        let Some(hover) = self.link_hover.take() else {
+            return false;
+        };
+
+        self.link_over = false;
+        self.link_pop_over = false;
+        self.link_pop_close = None;
+
+        let Some(block) = self.blocks.iter_mut().find(|block| block.id == hover.block) else {
+            return false;
+        };
+        let text = block.edit.text.clone();
+        let len = text.len();
+        let (a, b) = (hover.raw.start.min(len), hover.raw.end.min(len));
+
+        if a >= b {
+            return false;
+        }
+
+        let Some(label) = text[a..b].strip_prefix('[').and_then(|one| {
+            let close = one.find("](")?;
+
+            Some(one[..close].to_string())
+        }) else {
+            return false;
+        };
+
+        let mut next = String::with_capacity(len - (b - a) + label.len());
+
+        next.push_str(&text[..a]);
+        next.push_str(&label);
+        next.push_str(&text[b..]);
+        block.edit.amend_text(next);
+
+        let len = block.edit.text.len();
+        let (anchor, focus) = (block.edit.anchor.min(len), block.edit.focus.min(len));
+
+        block.edit.set_selection(anchor, focus);
+        self.chosen.clear();
+        self.menu_closed = true;
+        self.menu_seen = self.selection_signature();
+
+        true
+    }
+
+    /// Opens the link prompt for the link the pointer rests on, at `anchor`.
+    pub fn edit_hovered_link(&mut self, anchor: Option<(f32, f32)>) -> bool {
+        let Some(hover) = self.link_hover.take() else {
+            return false;
+        };
+
+        self.link_over = false;
+        self.link_pop_over = false;
+        self.link_pop_close = None;
+        self.chosen.clear();
+        self.pending_focus = None;
+        self.focused_block = None;
+        self.menu_closed = true;
+        let from_hover = Some(hover.rect);
+        let _ = anchor;
+
+        self.linking = Some(Linking {
+            url: TextEdit::new(&hover.url),
+            pieces: vec![Chosen {
+                block: hover.block,
+                from: hover.raw.start,
+                to: hover.raw.end,
+            }],
+            anchor,
+            from_hover,
+            back: None,
+        });
+
+        true
+    }
+
+    /// Whether the next selection clear is the one left over from closing the link prompt.
+    pub fn take_link_hold(&mut self) -> bool {
+        std::mem::take(&mut self.link_hold)
+    }
+
+    /// Where the selection menu stands for the current selection, once it has been placed.
+    pub fn menu_spot(&self) -> Option<(f32, f32)> {
+        self.menu_spot.get()
+    }
+
+    /// Pins the selection menu at `(x, y)` for the current selection, so a mark that widens the
+    /// words does not push the menu along.
+    pub fn pin_menu(&self, x: f32, y: f32) {
+        self.menu_spot.set(Some((x, y)));
+    }
+
+    /// Notes whether a press is still dragging the selection, so the menu waits for the release
+    /// and then for its short delay.
+    pub fn selection_dragged(&mut self, dragging: bool) {
+        if dragging {
+            self.menu_dragging = true;
+        } else if self.menu_dragging {
+            self.menu_dragging = false;
+            self.menu_restart = true;
+        }
+    }
+
+    /// Closes the slash when what was typed stops being a query, reopens the selection menu
+    /// when a selection is new, and lets it stand once the selection has settled.
+    pub fn settle_menus(&mut self, seconds: f64, tx: &mut rune::Tx) -> bool {
+        let query = self.slash_query().to_string();
+
+        if let Some(slash) = self.slash.as_mut()
+            && slash.query != query
+        {
+            slash.query = query;
+            slash.pick = 0;
+        }
+
+        if let Some(slash) = &self.slash {
+            let gone = match self.blocks.iter().find(|block| block.id == slash.block) {
+                Some(block) => {
+                    let at = block.edit.focus.min(block.edit.text.len());
+
+                    at <= slash.at
+                        || slash.at >= block.edit.text.len()
+                        || !block.edit.text[slash.at..].starts_with('/')
+                        || self.slash_query().contains('\n')
+                }
+                None => true,
+            };
+
+            if gone {
+                self.slash = None;
+            }
+        }
+
+        let mut changed = false;
+
+        // The link prompt keeps the formatting menu standing where it opened it.
+        if self.linking.is_some() {
+            return changed;
+        }
+
+        let now = self.selection_signature();
+
+        if now != self.menu_seen {
+            self.menu_seen = now;
+            self.menu_closed = false;
+            self.menu_blocks = false;
+            self.trigger_hover = false;
+            self.list_hover = false;
+            self.block_list_close = None;
+            self.menu_spot.set(None);
+            self.menu_after = seconds + MENU_DELAY.as_secs_f64();
+
+            if self.menu_ready {
+                self.menu_ready = false;
+                changed = true;
+            }
+        }
+
+        if self.menu_dragging {
+            self.menu_restart = false;
+            self.menu_after = seconds + MENU_DELAY.as_secs_f64();
+
+            if self.menu_ready {
+                self.menu_ready = false;
+                changed = true;
+            }
+
+            tx.wake_after(MENU_DELAY);
+
+            return changed;
+        }
+
+        if self.menu_restart {
+            self.menu_restart = false;
+            self.menu_after = seconds + MENU_DELAY.as_secs_f64();
+
+            if self.menu_ready {
+                self.menu_ready = false;
+                changed = true;
+            }
+        }
+
+        if !self.has_selection() {
+            return changed;
+        }
+
+        let ready = seconds >= self.menu_after;
+
+        if ready != self.menu_ready {
+            self.menu_ready = ready;
+            changed = true;
+        }
+
+        if !ready {
+            let left = (self.menu_after - seconds).max(0.0);
+            tx.wake_after(Duration::from_secs_f64(left));
+        }
+
+        changed
+    }
+
+    /// Tells the room which block the caret stands in, so the other windows can draw it.
+    pub fn announce(&mut self) {
+        let Some(replica) = self.replica.clone() else {
+            return;
+        };
+        let Some(index) = self
+            .focused_block
+            .as_ref()
+            .and_then(|id| self.blocks.iter().position(|block| &block.id == id))
+        else {
+            return;
+        };
+
+        if self.announced == Some(index) {
+            return;
+        }
+
+        let name = self
+            .user
+            .as_ref()
+            .and_then(|user| self.person_name(user))
+            .unwrap_or_default();
+
+        self.announced = Some(index);
+        replica.announce(&name, index);
+    }
+
+    // The title takes a name the row came back with, unless the person is typing in it.
+    fn follow_title(&mut self) {
+        let held = self
+            .open
+            .clone()
+            .and_then(|id| self.name_of(&Row::Document(id)));
+
+        if let Some(name) = held
+            && self.title.text == self.title_name
+            && name != self.title_name
+        {
+            // A name that lands while the field holds the keyboard keeps it, and the whole name
+            // stays taken, so the next keystroke replaces it.
+            let typing = self.title.focused;
+
+            self.title = TextEdit::new(&name);
+            self.title.focused = typing;
+            self.title_name = name;
+            self.title_sent = None;
+
+            if typing {
+                let len = self.title.text.len();
+
+                self.title.set_selection(0, len);
+            }
+        }
+    }
+
+    /// Saves the title's name, which is the name the tree, the tab and the search read. Called
+    /// when the keyboard leaves the title field, and on Enter.
+    pub fn commit_title(&mut self) {
+        let Some(id) = self.open.clone() else {
+            return;
+        };
+
+        if self.title.text.trim().is_empty() {
+            // A document always has a name, so an emptied title goes back to the one it had.
+            self.title = TextEdit::new(&self.title_name);
+
+            return;
+        }
+
+        let name = self.title.text.trim().to_string();
+
+        if name == self.title_name || self.title_sent.as_deref() == Some(name.as_str()) {
+            return;
+        }
+
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let screen = self.handle();
+        let typed = name.clone();
+
+        self.title_sent = Some(name.clone());
+
+        sync::runtime().spawn(async move {
+            let result =
+                sync::ask(async move { http::documents::rename(&base, &id, &typed).await }).await;
+
+            screen.update_if(move |s, _| {
+                // A slower answer for a name the person already changed again is dropped.
+                if s.title_sent.as_deref() != Some(name.as_str()) {
+                    return false;
+                }
+
+                match result {
+                    Ok(_) => {
+                        s.title_name = name;
+                        s.title_sent = None;
+                        s.fresh = None;
+                        s.refresh();
+                    }
+                    Err(error) => {
+                        s.fail(error);
+                    }
+                }
+
+                true
+            });
+        });
+    }
+
+    /// Escape in the title takes back a document that was never named. The title holding the name
+    /// the row came with is what "never named" means now.
+    pub fn cancel_title(&mut self) {
+        let Some(id) = self.open.clone() else {
+            return;
+        };
+        let row = Row::Document(id.clone());
+
+        if self.title.text.trim() != self.title_name
+            || self.fresh.take().filter(|fresh| *fresh == row).is_none()
+        {
+            return;
+        }
+
+        self.open = None;
+        self.delete_document(id);
+    }
+
+    /// Keeps the caret inside the text its block holds.
+    pub fn settle_caret(&mut self) {
+        if let Some(block) = self.focused_mut() {
+            let len = block.edit.text.len();
+
+            if block.edit.focus > len {
+                block.edit.set_caret(len);
+            }
+        }
     }
 }
 

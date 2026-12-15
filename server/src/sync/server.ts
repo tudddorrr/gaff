@@ -10,6 +10,7 @@ import type { AgentRunId, DocumentId, UserId } from '../db/ids.ts'
 import type { ActorKind } from './token.ts'
 import { Document } from '../db/entities/Document.ts'
 import { asId } from '../db/ids.ts'
+import { migrate } from './blocks.ts'
 import { UpdateLog } from './log.ts'
 import { actorFrom } from './token.ts'
 
@@ -19,13 +20,15 @@ export type Context = {
   runId: AgentRunId | null
 }
 
-// The Y.Text a document's pane holds, named the same in crates/gaff/src/sync.rs.
-export const TEXT = 'content'
+// The blocks a document's pane holds, named the same in crates/gaff/src/sync.rs.
+export { BLOCKS } from './blocks.ts'
 
 // A room that a server-side writer holds open, so an agent writes into the same copy as every client.
 export type Room = {
   read: <T>(view: (doc: Y.Doc) => T) => Promise<T>
   transact: (write: (doc: Y.Doc) => void) => Promise<void>
+  // Where the run stands in the document, so every window draws it. Null clears it.
+  aware: (state: { name: string; line: number } | null) => Promise<void>
   close: () => Promise<void>
 }
 
@@ -78,6 +81,11 @@ export function createSync(em: EntityManager) {
         applyUpdate(document, update)
       }
     },
+    // Hocuspocus wires document.onUpdate after onLoadDocument resolves, so the migration's
+    // transaction is written down only when it runs here, after the load hooks.
+    async afterLoadDocument({ document, context }) {
+      migrate(document, { source: 'local', context })
+    },
     async onChange({ documentName, update, context }) {
       log.buffer(
         documentId(documentName),
@@ -110,6 +118,17 @@ export function createSync(em: EntityManager) {
           return seen!
         },
         transact: (write) => connection.transact((doc) => write(doc)),
+        async aware(state) {
+          const awareness = connection.document?.awareness
+
+          if (awareness === undefined) return
+
+          if (state === null) {
+            awareness.setLocalState(null)
+          } else {
+            awareness.setLocalStateField('gaff', { ...state, agent: true })
+          }
+        },
         close: () => connection.disconnect(),
       }
     },
