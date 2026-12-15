@@ -83,7 +83,6 @@ process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-connectors-'))
 process.env.GAFF_PORT = '0'
 
 const { start } = await import('../src/boot.ts')
-const { CLOSE } = await import('../src/agent/regions.ts')
 const { listCards, readCard } = await import('../src/connectors/trello.ts')
 const { ExternalResource } = await import('../src/db/entities/ExternalResource.ts')
 
@@ -226,7 +225,7 @@ test('a marker inside a card cannot close or forge the block it lands in', async
   // or name another block from inside this one.
   assert.ok(card.markdown.includes('agent owner:someone'), card.markdown)
   assert.ok(!card.markdown.includes('<!-- agent owner:'), card.markdown)
-  assert.ok(!card.markdown.includes(CLOSE), card.markdown)
+  assert.ok(!card.markdown.includes('<!-- /agent -->'), card.markdown)
 })
 
 test('a read inside the hour comes from the row, not from Trello', async () => {

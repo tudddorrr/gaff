@@ -97,6 +97,7 @@ async function answer(run: Run): Promise<void> {
         em: run.em,
         document: run.document,
         owner: run.author,
+        name: run.profile.name,
         last: null,
         from: null,
       }),
@@ -112,6 +113,7 @@ async function answer(run: Run): Promise<void> {
     await say(run.room, reply(run, failed(error)))
   } finally {
     // A release that fails holds the document only until the claim's expiry.
+    await run.room.aware(null).catch(() => {})
     await run.room.transact((doc) => release(doc, run.runId)).catch(() => {})
     await run.room.close()
   }

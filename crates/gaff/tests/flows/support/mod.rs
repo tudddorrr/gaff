@@ -130,6 +130,91 @@ pub fn begin(server: Option<&str>, user: Option<&str>, data_dir: &Path) -> Start
     }
 }
 
+// The committed blocks as markdown, mirroring the server's toMarkdown for flow assertions.
+pub fn markdown(screen: &Screen) -> String {
+    let blocks = screen.committed();
+    let mut out = String::new();
+    let mut numbered = 0usize;
+
+    for (index, block) in blocks.iter().enumerate() {
+        numbered = match block.kind == "numbered" {
+            true => numbered + 1,
+            false => 0,
+        };
+
+        if index > 0 {
+            let list = |kind: &str| kind == "bullet" || kind == "numbered";
+
+            out.push_str(match list(&block.kind) && list(&blocks[index - 1].kind) {
+                true => "\n",
+                false => "\n\n",
+            });
+        }
+
+        let lines: Vec<&str> = block.text.split('\n').collect();
+
+        match block.kind.as_str() {
+            "heading1" => out.push_str(&format!("# {}", block.text)),
+            "heading2" => out.push_str(&format!("## {}", block.text)),
+            "heading3" => out.push_str(&format!("### {}", block.text)),
+            "heading4" => out.push_str(&format!("#### {}", block.text)),
+            "heading5" => out.push_str(&format!("##### {}", block.text)),
+            "heading6" => out.push_str(&format!("###### {}", block.text)),
+            "bullet" => {
+                for (i, line) in lines.iter().enumerate() {
+                    if i > 0 {
+                        out.push('\n');
+                    }
+
+                    match i {
+                        0 => out.push_str(&format!("- {line}")),
+                        _ => out.push_str(line),
+                    }
+                }
+            }
+            "numbered" => {
+                for (i, line) in lines.iter().enumerate() {
+                    if i > 0 {
+                        out.push('\n');
+                    }
+
+                    match i {
+                        0 => out.push_str(&format!("{numbered}. {line}")),
+                        _ => out.push_str(line),
+                    }
+                }
+            }
+            "quote" => {
+                for (i, line) in lines.iter().enumerate() {
+                    if i > 0 {
+                        out.push('\n');
+                    }
+
+                    match line.is_empty() {
+                        true => out.push('>'),
+                        false => out.push_str(&format!("> {line}")),
+                    }
+                }
+            }
+            "code" => {
+                if block.text.is_empty() {
+                    out.push_str("```\n```");
+                } else {
+                    out.push_str(&format!("```\n{}\n```", block.text));
+                }
+            }
+            "image" => out.push_str(&format!(
+                "![{}]({})",
+                block.alt.as_deref().unwrap_or(""),
+                block.text
+            )),
+            _ => out.push_str(&block.text),
+        }
+    }
+
+    out
+}
+
 // A window that keeps every screen it shows, so a flow becomes a video.
 pub struct Window {
     pub inner: Runtime<Screen>,
@@ -282,6 +367,18 @@ impl Window {
         self.inner.frame(0.);
         self.capture(false);
     }
+
+    // A key with shift held, so a flow can grow a selection from the caret.
+    pub fn press_shift(&mut self, key: Key) {
+        let mods = Mods {
+            shift: true,
+            ..Default::default()
+        };
+
+        self.inner.key(KeyEvent { key, mods });
+        self.inner.frame(0.);
+        self.capture(false);
+    }
 }
 
 pub fn runner(start: Start) -> Window {
@@ -398,7 +495,11 @@ pub fn paragraphs(test: &mut Window) -> Vec<String> {
     test.inner
         .elements()
         .into_iter()
-        .filter(|info| info.role == "textbox")
+        .filter(|info| info.path.contains("/blocks/"))
+        .filter(|info| {
+            info.role == "textbox"
+                || (info.role == "text" && info.text_color.is_none_or(|color| color.a >= 0.5))
+        })
         .filter_map(|info| info.text)
         .flat_map(|text| text.split('\n').map(str::to_string).collect::<Vec<_>>())
         .collect()
@@ -577,6 +678,33 @@ pub fn row_of(test: &mut Window, name: &str) -> Option<(f64, f64, f64, f64)> {
                 info.rect[3] as f64,
             )
         })
+}
+
+// The box a named element draws in, so a flow can tell where a label stands against the text.
+pub fn label_box(test: &mut Window, name: &str) -> Option<[f32; 4]> {
+    test.sync_and_update();
+
+    test.inner
+        .elements()
+        .into_iter()
+        .filter(|info| !info.exiting)
+        .find(|info| {
+            info.accessible_name
+                .as_deref()
+                .is_some_and(|found| reads_as(found, name))
+        })
+        .map(|info| info.rect)
+}
+
+// The line the caret stands on, as the field reports it: left, top, width and height in points.
+pub fn caret_box(test: &mut Window) -> Option<[f32; 4]> {
+    test.sync_and_update();
+
+    test.inner
+        .elements()
+        .into_iter()
+        .filter(|info| !info.exiting)
+        .find_map(|info| info.caret)
 }
 
 // The box a field draws in: left edge, top and width, wherever its pane has scrolled to.

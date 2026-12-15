@@ -173,12 +173,25 @@ fn asking_the_agent_writes_a_block_into_the_document() {
         screen.contains("Ticket ABC-1")
     });
 
-    // The mark the block carries is a comment, so the source is where it shows.
+    // The block's marker lines stay out of the way, and the room keeps them for the run that
+    // finds its block again.
     settle(&mut test);
 
-    eventually(&mut test, "the marker in the source", |screen| {
-        screen.contains("<!-- agent owner:")
+    let shown = eventually(&mut test, "the block in the pane", |screen| {
+        screen.contains("Ticket ABC-1")
     });
+    assert!(
+        !shown.contains("<!-- agent"),
+        "a marker line still shows: {shown}"
+    );
+    assert!(
+        test.inner
+            .state
+            .blocks
+            .iter()
+            .any(|block| block.region.is_some()),
+        "the block lost its region"
+    );
 
     drop(stub);
     drop(server);

@@ -14,7 +14,7 @@ const { start } = await import('../src/boot.ts')
 const { Document } = await import('../src/db/entities/Document.ts')
 const { starterDocument, STARTER_TITLE } = await import('../src/db/starter-document.ts')
 const { token } = await import('../src/sync/token.ts')
-const { TEXT } = await import('../src/sync/server.ts')
+const { readBlocks, toMarkdown } = await import('../src/sync/blocks.ts')
 
 const WAIT_MS = 5000
 const PATIENCE_MS = 20
@@ -45,7 +45,7 @@ async function text(document: DocumentId): Promise<string> {
     await new Promise((resolve) => setTimeout(resolve, PATIENCE_MS))
   }
 
-  const seen = doc.getText(TEXT).toJSON()
+  const seen = toMarkdown(readBlocks(doc))
 
   provider.destroy()
   doc.destroy()
@@ -63,7 +63,8 @@ test('a device with no documents comes up with the tour', async () => {
 
   const body = await text(starter.id)
 
-  assert.match(body, /^# Welcome to Gaff/)
+  assert.match(body, /^Gaff keeps your writing/)
+  assert.doesNotMatch(body, /^# /)
   assert.match(body, /Where your writing lives/)
 })
 
