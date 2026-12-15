@@ -41,7 +41,29 @@ pub const ROW_GAP: f32 = 4.;
 pub const TOPBAR: f32 = 44.;
 
 // A readable column of text. The document and the settings form each take one.
-pub const DOC: f32 = 680.;
+pub const DOC: f32 = 720.;
+
+// The document's title, drawn at the largest heading's size with air above and below it.
+pub const TITLE: f32 = 56.;
+
+// The air each block kind carries above and below itself, so blocks stand apart the way a page's
+// blocks do instead of running line to line.
+pub mod block {
+    pub const TEXT_BEFORE: f32 = 4.;
+    pub const TEXT_AFTER: f32 = 4.;
+    pub const HEADING_BEFORE: f32 = 24.;
+    pub const HEADING_AFTER: f32 = 8.;
+    pub const LIST_BEFORE: f32 = 2.;
+    pub const LIST_AFTER: f32 = 2.;
+    pub const EMBED_BEFORE: f32 = 12.;
+    pub const EMBED_AFTER: f32 = 12.;
+    // The box an image or a video takes until it has a size of its own.
+    pub const EMBED_HEIGHT: f32 = 160.;
+}
+
+// The line a document's text takes as a share of its size. A field has one line height for every
+// line, so this sets the air inside a heading as well as between two lines of body text.
+pub const LINE: f32 = 1.75;
 
 // A tab's name stops here, so three open documents never squeeze the bar; the rest elides.
 pub const TAB: f32 = 160.;
@@ -102,6 +124,24 @@ pub fn kit(dark: bool) -> Kit {
     // The kit's prominent button is its contrast one, white on the neutral palette. The window has
     // one accent, and it is the colour of the button that submits, so the kit is told so.
     kit.c.bg_icon_button_contrast = kit.c.bg_accent;
+
+    kit
+}
+
+// The kit the document's own fields read: body text at 14 on a 24.5 line with no field padding,
+// since the document's column sets its own air. The rest of the app's text areas keep the kit's
+// control size and padding.
+pub fn doc_kit() -> Kit {
+    let mut kit = kit(true);
+
+    kit.metrics.text_area = Some(rune_kit::TextAreaMetrics {
+        style: rune::TextStyle {
+            size: font::SM,
+            line_height: font::SM * LINE,
+            ..kit.ty.ui
+        },
+        padding: 0.0,
+    });
 
     kit
 }

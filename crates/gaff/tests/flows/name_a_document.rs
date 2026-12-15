@@ -53,10 +53,13 @@ fn a_new_document_opens_its_name_for_typing() {
         labels.contains("Notes")
     });
 
-    // The body opens with the name it was just given, on the one surface the pane holds.
-    eventually(&mut test, "the heading in the pane", |screen| {
-        screen.contains("# Notes")
+    // The name stands in the title above the body, and the body opens empty.
+    eventually(&mut test, "the name in the title", |screen| {
+        screen.contains("Notes")
     });
+    settle(&mut test);
+    assert_eq!(test.inner.state.title.text, "Notes");
+    assert_eq!(support::markdown(&test.inner.state), "");
 
     let listed = sync::runtime()
         .block_on(async { http::documents::list(&base).await })
@@ -309,8 +312,8 @@ fn a_chord_stays_quiet_while_the_name_field_holds_the_keyboard() {
     click(&mut test, text(Message::NewDocument).as_ref());
     settle(&mut test);
 
-    // The chord stays quiet only while the name field holds the keyboard, so the flow waits for it.
-    support::keyboard(&mut test, "the name field");
+    // The chord stays quiet only while the title field holds the keyboard, so the flow waits for it.
+    support::keyboard(&mut test, "the title field");
 
     press_chord(&mut test, Action::NewDocument);
     settle(&mut test);
@@ -319,6 +322,136 @@ fn a_chord_stays_quiet_while_the_name_field_holds_the_keyboard() {
         .block_on(async { http::documents::list(&base).await })
         .expect("the document list");
     assert_eq!(stored.len(), 1, "the chord made a second document");
+
+    drop(server);
+}
+
+#[test]
+fn a_body_that_repeats_the_name_gives_its_heading_up() {
+    shows("A document whose body opens with its own name keeps the name in the title alone.");
+
+    let dir = temp_dir("naming-title");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+
+    click(&mut test, text(Message::NewDocument).as_ref());
+    settle(&mut test);
+    support::keyboard(&mut test, "the title field");
+    test.write_text("Plan");
+    test.press_key(Key::Enter);
+
+    eventually_labels(&mut test, "the name in the tree", |labels| {
+        labels.contains("Plan")
+    });
+
+    // The shape every document had before the title section: the name as a heading over the body.
+    settle(&mut test);
+    test.write_text("# Plan");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("First line.");
+
+    eventually(&mut test, "the body the person typed", |screen| {
+        screen.contains("First line.")
+    });
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "# Plan\n\nFirst line."
+    );
+
+    // Another document, then back: the text comes back with the heading taken off the top, and
+    // the title is where the name stands.
+    click(&mut test, text(Message::NewDocument).as_ref());
+    settle(&mut test);
+    click(&mut test, "Plan");
+
+    eventually(&mut test, "the body under the title", |screen| {
+        screen.contains("First line.")
+    });
+    settle(&mut test);
+
+    assert_eq!(test.inner.state.title.text, "Plan");
+    assert_eq!(support::markdown(&test.inner.state), "First line.");
+
+    // The surviving block holds the keyboard, so typing goes on without a press.
+    let first = test
+        .inner
+        .state
+        .blocks
+        .first()
+        .expect("the first block")
+        .id
+        .clone();
+    assert_eq!(test.inner.state.focused_block, Some(first));
+    test.press_key(Key::End);
+    test.write_text(" More");
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "First line. More");
+
+    drop(server);
+}
+
+#[test]
+fn a_body_of_only_the_name_becomes_one_empty_block_that_takes_type() {
+    shows(
+        "A document whose whole body is its own name opens as one empty block that takes typing.",
+    );
+
+    let dir = temp_dir("naming-only-heading");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = published(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the empty workspace", |screen| {
+        screen.contains(text(Message::EmptyList).as_ref())
+    });
+
+    click(&mut test, text(Message::NewDocument).as_ref());
+    settle(&mut test);
+    support::keyboard(&mut test, "the title field");
+    test.write_text("Plan");
+    test.press_key(Key::Enter);
+
+    eventually_labels(&mut test, "the name in the tree", |labels| {
+        labels.contains("Plan")
+    });
+
+    settle(&mut test);
+    test.write_text("# Plan");
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "# Plan");
+
+    // Another document, then back: the only heading goes and one empty block stands in its place.
+    click(&mut test, text(Message::NewDocument).as_ref());
+    settle(&mut test);
+    click(&mut test, "Plan");
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "");
+    let only = test
+        .inner
+        .state
+        .blocks
+        .first()
+        .expect("the empty block")
+        .id
+        .clone();
+    assert_eq!(test.inner.state.focused_block, Some(only));
+
+    test.write_text("Fresh");
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "Fresh");
 
     drop(server);
 }

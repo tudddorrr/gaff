@@ -5,11 +5,16 @@ import type { Ref } from '../connectors/trello.ts'
 import type { DocumentId, UserId } from '../db/ids.ts'
 import type { Room } from '../sync/server.ts'
 import { linkFor, listCards, readCard } from '../connectors/trello.ts'
-import * as regions from './regions.ts'
+import {
+  BLOCKS,
+  blockMap,
+  newBlockId,
+  parseMarkdown,
+  readBlocks,
+  regionRange,
+  toMarkdown,
+} from '../sync/blocks.ts'
 import { recordSource, sourcesOf } from './sources.ts'
-
-// The key the client reads its text from, on both sides of the wire.
-export const TEXT = 'content'
 
 // A document long enough to fill a model's window is cut, and the model is told.
 const READ_CHARS = 20_000
@@ -69,37 +74,29 @@ export type RunContext = {
   em: EntityManager
   document: DocumentId
   owner: UserId
+  // The agent's name, so the room can say who is writing.
+  name: string
   // The region this run wrote last, so an ask for sources names one block.
   last: string | null
   // The card the run read last, which the next block it writes came from, and no block after.
   from: Ref | null
 }
 
-// A block joins the text with one blank line, so it never runs into the word above it.
-function gap(current: string): string {
-  if (current === '' || current.endsWith('\n\n')) {
-    return ''
-  }
-
-  return current.endsWith('\n') ? '\n' : '\n\n'
+async function blocksOf(run: RunContext) {
+  return run.room.read((doc) => readBlocks(doc))
 }
 
+// The document as markdown, which is what a model reads and writes.
 async function text(run: RunContext): Promise<string> {
-  return run.room.read((doc) => doc.getText(TEXT).toJSON())
+  return toMarkdown(await blocksOf(run))
 }
 
-async function splice(run: RunContext, start: number, end: number, insert: string): Promise<void> {
-  await run.room.transact((doc) => {
-    const body = doc.getText(TEXT)
+function regionBlocks(markdown: string, region: string, owner: UserId) {
+  const parsed = parseMarkdown(markdown, undefined, { region, owner })
 
-    if (end > start) {
-      body.delete(start, end - start)
-    }
-
-    if (insert !== '') {
-      body.insert(start, insert)
-    }
-  })
+  return parsed.length > 0
+    ? parsed
+    : [{ id: newBlockId(), kind: 'text' as const, text: '', region, owner }]
 }
 
 export function tools(run: RunContext) {
@@ -119,16 +116,15 @@ export function tools(run: RunContext) {
       inputSchema: MARKDOWN,
       execute: async ({ markdown }) => {
         const id = `r_${randomUUID()}`
-        const current = await text(run)
-        const body = gap(current)
+        const current = await blocksOf(run)
+        const parsed = regionBlocks(markdown, id, run.owner)
 
         await run.room.transact((doc) => {
-          doc
-            .getText(TEXT)
-            .insert(current.length, `${body}${regions.block({ owner: run.owner, id }, markdown)}`)
+          doc.getArray(BLOCKS).push(parsed.map(blockMap))
         })
 
         run.last = id
+        await run.room.aware({ name: run.name, line: current.length })
         await recordSource(run.em, {
           document: run.document,
           owner: run.owner,
@@ -145,18 +141,24 @@ export function tools(run: RunContext) {
       description: 'Replace the markdown inside a region this agent wrote, keeping its markers.',
       inputSchema: REGION,
       execute: async ({ region, markdown }) => {
-        const current = await text(run)
-        const found = regions.find(current, region)
+        const current = await blocksOf(run)
+        const range = regionRange(current, region)
 
-        if (found === null) {
+        if (range === null) {
           return `no region ${region} in the document`
         }
 
-        const next = regions.block({ owner: run.owner, id: region }, markdown)
+        const parsed = regionBlocks(markdown, region, run.owner)
 
-        await splice(run, found.start, found.end, next)
+        await run.room.transact((doc) => {
+          const array = doc.getArray(BLOCKS)
+
+          array.delete(range[0], range[1])
+          array.insert(range[0], parsed.map(blockMap))
+        })
 
         run.last = region
+        await run.room.aware({ name: run.name, line: range[0] })
         await recordSource(run.em, {
           document: run.document,
           owner: run.owner,
@@ -173,14 +175,16 @@ export function tools(run: RunContext) {
       description: 'Remove a region this agent wrote, with its markers.',
       inputSchema: ONLY_REGION,
       execute: async ({ region }) => {
-        const current = await text(run)
-        const found = regions.find(current, region)
+        const current = await blocksOf(run)
+        const range = regionRange(current, region)
 
-        if (found === null) {
+        if (range === null) {
           return `no region ${region} in the document`
         }
 
-        await splice(run, found.start, found.end, '')
+        await run.room.transact((doc) => {
+          doc.getArray(BLOCKS).delete(range[0], range[1])
+        })
 
         return `removed region ${region}`
       },

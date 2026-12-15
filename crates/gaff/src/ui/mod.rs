@@ -3,13 +3,14 @@ use rune_kit::Kit;
 
 use crate::drag::{DWELL, Dwell};
 use crate::keys::{self, Action};
-use crate::screen::Screen;
+use crate::screen::{Mark, Screen};
 use crate::theme::{self, GRIP};
-use crate::tree::Drop;
+use crate::tree::{Drop, Row};
 
+pub(crate) mod blocks;
 pub(crate) mod chat;
 mod editor;
-mod markdown;
+pub(crate) mod markdown;
 pub(crate) mod offline;
 mod search;
 mod settings;
@@ -24,6 +25,10 @@ pub fn view(s: &Screen, cx: &mut Cx<Screen>) -> El {
     // A person writes here for an hour at a time, and the window keeps its own dark ground
     // whatever the system says.
     let k = theme::kit(true);
+    // Rune draws an element's `help` tooltip in the kit's own tooltip look.
+    cx.help_look(
+        rune_kit::TooltipStyle::from_kit(&k, rune_kit::TooltipAppearance::Compact).help_look(),
+    );
     let mut layer = Vec::new();
 
     let body = if s.base.is_some() {
@@ -54,6 +59,9 @@ pub fn view(s: &Screen, cx: &mut Cx<Screen>) -> El {
         layer.push(notice);
     }
 
+    // The menus and the placeholder stand over the document at the caret or the selection.
+    layer.extend(blocks::overlays(s, &k, cx));
+
     // The window names its root, so a flow can capture exactly what a person sees.
     rune_kit::root(body.fill(k.c.page), layer).key("window")
 }
@@ -76,7 +84,7 @@ fn workspace(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {
         .min_h(0.0)
         .child(sidebar::sidebar(s, k))
         .child(grip(s, Edge::Sidebar))
-        .child(editor::pane(s, k));
+        .child(editor::pane(s, &theme::doc_kit()));
 
     if let Some(room) = room {
         panels = panels.child(grip(s, Edge::Chat)).child(room);
@@ -180,6 +188,21 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
 
+        if s.linking.is_some() {
+            s.cancel_link();
+            tx.instant();
+
+            return true;
+        }
+
+        // Escape in the title of a document that was just made takes the document back.
+        if in_title(tx) && s.fresh.is_some() {
+            s.cancel_title();
+            tx.instant();
+
+            return true;
+        }
+
         if s.settings {
             s.close_settings();
             tx.instant();
@@ -188,14 +211,37 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
 
-    // A name field and the confirm own the keys they need.
-    if s.renaming.is_some() || s.confirm.is_some() {
+    // A name field and the confirm own the keys they need. The document's title is a name field
+    // for the document, so a chord waits while a person types in it.
+    if s.renaming.is_some() || s.confirm.is_some() || in_title(tx) {
         return false;
     }
 
     // The chord beside the search mark opens the palette, wherever the keyboard was.
     if event.is_command('k') {
         search::start(s, tx);
+
+        return true;
+    }
+
+    // With no field holding the keyboard, the document's own chord takes every block, so a
+    // person can copy the whole page. A field that has the keyboard answers its own select all.
+    if event.is_command('a') && s.open.is_some() && tx.focused().is_none() {
+        tx.select_all_text("blocks");
+
+        return true;
+    }
+
+    // The formatting chords put their mark on the selection, as the menu's buttons do.
+    if s.open.is_some()
+        && !s.searching
+        && s.linking.is_none()
+        && let Some(mark) = Mark::ALL
+            .into_iter()
+            .find(|mark| mark.chord().is_some_and(|chord| chord.matches(event)))
+    {
+        s.toggle_mark(mark);
+        tx.instant();
 
         return true;
     }
@@ -243,6 +289,23 @@ fn run(s: &mut Screen, action: Action) {
     }
 }
 
+// The block a focus path names, when it names a block's field: the path runs
+// `…/blocks/wrap-<id>/block-<id>/…`.
+fn block_in(path: &str) -> Option<String> {
+    let at = path.find("/block-")?;
+    let rest = &path[at + "/block-".len()..];
+    let end = rest.find('/')?;
+
+    Some(rest[..end].to_string())
+}
+
+// Whether the document's title holds the keyboard. Its inner editor carries a key of its own, so
+// the path is what names the field.
+fn in_title(tx: &Tx) -> bool {
+    tx.focused_path()
+        .is_some_and(|path| path.contains("doc-title"))
+}
+
 /// Everything a background task cannot reach the window to do: the newest tree answer, and a
 /// closed folder a carried row has rested on long enough to open.
 pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
@@ -251,30 +314,109 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     // The field a person just asked for takes the keyboard: the bar's search while it shows, the
     // document's own when a document opens. The ask repeats until the field takes it, because the
     // pointer that asked is still releasing in the frame the field comes in.
+    // A document just made is named in its title, which takes the keyboard once the row that
+    // holds its name is on screen.
+    if s.focus_title {
+        let named = s
+            .open
+            .clone()
+            .and_then(|id| s.name_of(&Row::Document(id)))
+            .is_some_and(|name| name == s.title.text);
+
+        if in_title(tx) {
+            s.focus_title = false;
+            s.pending_focus = None;
+        } else if named {
+            tx.focus("doc-title", false);
+        }
+    }
+
+    // A block a split, a join, an arrow or a press asked for takes the keyboard even from the block
+    // it came from. The ask repeats until the field that carries the key holds it, so a block the
+    // view has not drawn yet still gets the keyboard on the frame it shows.
+    let pending = s
+        .pending_focus
+        .as_ref()
+        .map(|id| crate::screen::Screen::block_key(id));
     let wanted = match s.searching {
-        true => Some("search"),
+        true => Some("search".to_string()),
+        false if s.linking.is_some() => Some("link-url".to_string()),
+        false if pending.is_some() && !s.focus_title && s.renaming.is_none() => pending.clone(),
         false if s.open.is_some() && s.focused_on != s.open && s.renaming.is_none() => {
-            Some("editor")
+            Some(s.first_block_key())
         }
         false => None,
     };
 
     if let Some(key) = wanted {
         // The palette owns the keyboard while it shows, even if the mark that opened it holds
-        // focus. The document's field only takes it when nothing else has, so it never steals.
-        let free = key == "palette-search" || tx.focused().is_none();
+        // focus. The document's fields only take it when nothing else has, so they never steal.
+        // A block field's inner editor carries its own key, so the path is what names it.
+        let held = tx
+            .focused_path()
+            .is_some_and(|path| path.contains(key.as_str()));
+        let free = key == "palette-search"
+            || key == "link-url"
+            || tx.focused().is_none()
+            || s.pending_focus.is_some();
 
-        if tx.focused() == Some(key) {
-            if key == "editor" {
+        if held {
+            if let Some(id) = key.strip_prefix("block-") {
+                let id = id.to_string();
+
                 s.focused_on = s.open.clone();
+                s.pending_focus = None;
+                s.focused_block = Some(id.clone());
+                s.only_block_focus(&id);
             }
         } else if free {
             tx.focus(key, false);
         }
     }
 
+    // A title saves when the keyboard leaves it, as a row's name does.
+    if !in_title(tx) {
+        s.commit_title();
+    }
+
+    // The block the keyboard stands in is the block drawn as a field; every other block draws as
+    // text, so a drag selects across them. A keyboard that left the blocks, for the title or for
+    // nothing at all, takes the field with it, and the block lets go of its focus flag so the text
+    // stays read-only while the keyboard is away.
+    if s.pending_focus.is_none() {
+        match tx.focused_path().and_then(block_in) {
+            Some(id) => {
+                if s.focused_block.as_deref() != Some(id.as_str()) {
+                    s.only_block_focus(&id);
+                    tx.instant();
+                }
+
+                s.focused_block = Some(id);
+                s.focused_on = s.open.clone();
+            }
+            None if s.focused_block.take().is_some() => {
+                for block in &mut s.blocks {
+                    block.edit.focused = false;
+                }
+
+                tx.instant();
+            }
+            None => {}
+        }
+    }
+
+    // The caret steps out of a mark it cannot see before a keystroke can land in front of one.
+    s.settle_caret();
+    // An empty block the caret left is no block, so it leaves the pane.
+    changed |= s.settle_blocks();
+    changed |= s.settle_menus(seconds, tx);
+    changed |= s.settle_block_list(seconds, tx);
+    changed |= s.settle_link_popover(seconds, tx);
+
     // What the person typed goes to the room, and what the room holds comes back.
     changed |= s.pushed();
+    // Where the caret stands goes to the other windows on the same room.
+    s.announce();
 
     if let Some(replica) = s.replica.clone() {
         changed |= s.take_room(&replica);

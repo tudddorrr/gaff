@@ -9,6 +9,7 @@ import { apiOf } from './provider.ts'
 
 // What a run needs to call a model. It never leaves this process.
 export type Credentials = {
+  name: string
   provider: string
   model: string
   effort: string | null
@@ -75,6 +76,7 @@ export async function firstAgent(em: EntityManager, owner: UserId): Promise<Cred
   }
 
   return {
+    name: agent.name,
     provider: agent.provider,
     model,
     effort: agent.effort ?? null,

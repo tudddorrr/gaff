@@ -1,16 +1,15 @@
 import type { EntityManager } from '@mikro-orm/sql'
 import * as Y from 'yjs'
 import type { UserId } from './ids.ts'
-import { TEXT } from '../sync/server.ts'
+import { parseMarkdown, writeBlocks } from '../sync/blocks.ts'
 import { Document } from './entities/Document.ts'
 import { DocumentUpdate } from './entities/DocumentUpdate.ts'
 import { newId } from './ids.ts'
 
 export const STARTER_TITLE = 'Welcome to Gaff'
 
-const TOUR = `# Welcome to Gaff
-
-Gaff keeps your writing in documents, on this device, in one window.
+// The document's name lives in its row, so the tour does not open with a heading that repeats it.
+const TOUR = `Gaff keeps your writing in documents, on this device, in one window.
 
 ## The window
 
@@ -40,7 +39,7 @@ export async function starterDocument(root: EntityManager, owner: UserId): Promi
   const now = new Date()
   const body = new Y.Doc()
 
-  body.getText(TEXT).insert(0, TOUR)
+  writeBlocks(body, parseMarkdown(TOUR))
 
   em.persist(
     em.create(Document, {
