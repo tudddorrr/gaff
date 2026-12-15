@@ -117,6 +117,20 @@ Little moves, and what moves is a row finding its place. A row that lands spring
 
 A dropped room retries at 500 ms, doubling each attempt to a ceiling of 5 s. A refusal ends the retries. A menu, a hover and a pane that opens arrive as the kit draws them.
 
+## Interaction
+
+A screen carries every affordance the product has. An action a person can take appears on screen, not only behind a right-click, a hover or a keyboard shortcut. A control never offers an action the product cannot do.
+
+A menu or popover hangs from the control that opens it. One edge lines up with that control's edge, and the card keeps its place when its content changes.
+
+A control keeps its shape when its state changes. A caret that swaps for a spinner, a row that gains a name, a field that opens: the box stays, and a mark beside text keeps its width.
+
+Each task carries a budget. Creating is one gesture and a name, moving a row is one gesture, opening a document is one click. Two menus for one action, or a modal where inline works, is a defect.
+
+A destructive action shows the way back, or asks before the act when there is no way back. A delete with no way back and no confirm is a dead end.
+
+A request in flight shows its state. A failure shows a way forward, and offers no retry when retrying cannot fix it.
+
 ## Voice & Content Strategy
 
 Every sentence the window shows comes from `crates/gaff/src/text.rs`, one `Message` per sentence, so a message never reads two ways. A refusal crosses the wire as a code, never as a sentence, and the client words it.

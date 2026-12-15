@@ -4,8 +4,6 @@ Gaff is a local-first desktop app: markdown documents, live collaboration, and a
 
 [PLAN.md](PLAN.md) holds what is left to build for v1. This file holds what stays true after v1.
 
-Before you draw or change what a person sees or reads, run `.agents/skills/ux/SKILL.md`. It holds the rules the owner enforces on a screen, a control and a word.
-
 Explain concepts as if the reader has not written Rust or Rune - use plain language and don't assume prior knowledge.
 
 ## Stack, settled
@@ -76,6 +74,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 ## Widgets
 
 - A shared widget earns its place when it removes a decision from the call site, not when it shortens a name.
+- Every control and mark comes from Rune: the kit's own `Button`, fields, menus, dialogs and toasts, and `icons.rs` for every mark. A view draws none of its own.
 - Only a `Screen` method speaks to `http`.
 
 ## Commands
