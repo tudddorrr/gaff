@@ -51,6 +51,17 @@ pub fn settings_chord() -> Chord {
     "mod+,".parse().expect("a chord this app writes parses")
 }
 
+/// Whether the key asks the window to undo the document's last block change.
+pub fn undo(event: &KeyEvent) -> bool {
+    event.edit_command() == Some('z') && !event.mods.shift
+}
+
+/// Whether the key asks the window to redo the document's last undone change.
+pub fn redo(event: &KeyEvent) -> bool {
+    (event.edit_command() == Some('z') && event.mods.shift)
+        || (event.edit_command() == Some('y') && !cfg!(target_os = "macos"))
+}
+
 /// The action a key press takes, if any.
 pub fn taken(event: &KeyEvent) -> Option<Action> {
     Action::ALL

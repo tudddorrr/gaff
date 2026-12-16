@@ -6,6 +6,7 @@ use rune_kit::shell::SidebarRow;
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 
 use crate::icons as marks;
+use crate::keys;
 use crate::screen::{Mark, Screen};
 use crate::text::{self as words, Message};
 use crate::theme::{self, space, stroke};
@@ -211,11 +212,23 @@ fn selection_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<Vec<El>> {
     }
 
     // A selection across blocks belongs to the read texts, and its boxes come from the group.
-    // The field's boxes answer while the keyboard holds a selection inside one block.
-    let boxes = match s.focused_key() {
+    // The field's boxes answer while the keyboard holds a selection inside one block. An undone
+    // selection the runtime cannot hold paints from its marks, so its boxes come from the read
+    // texts the selection covers.
+    let mut boxes = match s.focused_key() {
         Some(key) if s.chosen.is_empty() => cx.field_selection_rects(&key),
         _ => cx.selection_rects(),
     };
+
+    if boxes.is_empty() && !s.restored_marks().is_empty() {
+        for piece in &s.chosen {
+            if let Some(rect) = cx.window_layout(&format!("read-{}", piece.block)) {
+                boxes.push(rect);
+            }
+        }
+
+        boxes.sort_by(|one, other| one[1].total_cmp(&other[1]));
+    }
     let (across, down) = cx.window_size();
     let height = menu_height(false);
     let width = theme::MENU;
@@ -819,6 +832,49 @@ fn el_separator(k: &Kit) -> El {
 /// Enter, joining at Backspace at a block's head, and movement between blocks at their edges.
 /// Answers whether the key was consumed.
 pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> bool {
+    if keys::undo(event) {
+        if s.undo_document(tx) {
+            tx.instant();
+        }
+
+        return true;
+    }
+
+    if keys::redo(event) {
+        if s.redo_document(tx) {
+            tx.instant();
+        }
+
+        return true;
+    }
+
+    if event.is_command('a')
+        && s.slash.is_none()
+        && let Some(block) = s.focused()
+        && block.id == id
+    {
+        let len = block.edit.text.len();
+        let (from, to) = (
+            block.edit.anchor.min(block.edit.focus),
+            block.edit.anchor.max(block.edit.focus),
+        );
+        let whole = from == 0 && to == len;
+
+        if let Some(list) = s.list_key(id)
+            && !(whole && s.list_single(id))
+        {
+            tx.select_all_text(list);
+
+            return true;
+        }
+
+        if whole {
+            tx.select_all_text("blocks");
+
+            return true;
+        }
+    }
+
     if s.slash.as_ref().is_some_and(|slash| slash.block == id) {
         match event.key {
             Key::Down => {

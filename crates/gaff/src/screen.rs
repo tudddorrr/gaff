@@ -170,6 +170,25 @@ pub struct Chosen {
     pub to: usize,
 }
 
+/// One document as it stood before or after an operation across blocks, so undo can put back
+/// every block the operation took.
+#[derive(Clone)]
+struct DocumentSnapshot {
+    blocks: Vec<LiveBlock>,
+    focus: Option<(String, usize)>,
+    chosen: Vec<Chosen>,
+    marks: Vec<rune::TextMark>,
+    text: String,
+}
+
+struct DocumentStep {
+    before: DocumentSnapshot,
+    after: DocumentSnapshot,
+    // The block a typing run lands in, and whether the run has closed at a word boundary.
+    typing: Option<String>,
+    closed: bool,
+}
+
 // A name the server stores and every member reads, so it is data and not copy.
 const NEW_FOLDER: &str = "New folder";
 const UNTITLED: &str = "Untitled";
@@ -430,6 +449,19 @@ pub struct Screen {
     title_sent: Option<String>,
     // The blocks the room has already been told, so a keystroke sends only its own change.
     pub synced: Vec<StoredBlock>,
+    // One document history: every settled change, with the blocks, selection and caret either
+    // side, so Cmd+Z and Cmd+Shift+Z walk the whole session in one stack.
+    history_undo: Vec<DocumentStep>,
+    history_redo: Vec<DocumentStep>,
+    history_tracked: Option<DocumentSnapshot>,
+    // The block a typed replacement landed in and whether its first character closed a word.
+    pending_typing: Option<(String, bool)>,
+    // The live selection's marks and copy text, kept so undo can put the selection back when
+    // it spans more than one block.
+    pub(crate) selection_marks: Vec<rune::TextMark>,
+    pub(crate) selection_text: String,
+    pub(crate) restored_marks: Vec<rune::TextMark>,
+    pub(crate) restored_text: String,
     // Whether the title's own heading was taken off the top of this document's blocks.
     stripped: bool,
     next_block: u64,
@@ -566,6 +598,14 @@ impl Screen {
             title_name: String::new(),
             title_sent: None,
             synced: Vec::new(),
+            history_undo: Vec::new(),
+            history_redo: Vec::new(),
+            history_tracked: None,
+            pending_typing: None,
+            selection_marks: Vec::new(),
+            selection_text: String::new(),
+            restored_marks: Vec::new(),
+            restored_text: String::new(),
             stripped: false,
             next_block: 0,
             chat: Vec::new(),
@@ -1810,6 +1850,14 @@ impl Screen {
         let Some(document) = self.open.clone() else {
             self.replica = None;
             self.blocks.clear();
+            self.history_undo.clear();
+            self.history_redo.clear();
+            self.history_tracked = None;
+            self.pending_typing = None;
+            self.selection_marks.clear();
+            self.selection_text.clear();
+            self.restored_marks.clear();
+            self.restored_text.clear();
             self.focused_block = None;
             self.pending_focus = None;
             self.chosen.clear();
@@ -1839,6 +1887,14 @@ impl Screen {
 
         self.synced = replica.blocks();
         self.blocks = self.synced.iter().map(LiveBlock::from_stored).collect();
+        self.history_undo.clear();
+        self.history_redo.clear();
+        self.history_tracked = None;
+        self.pending_typing = None;
+        self.selection_marks.clear();
+        self.selection_text.clear();
+        self.restored_marks.clear();
+        self.restored_text.clear();
 
         if self.blocks.is_empty() {
             let fresh = self.fresh_block();
@@ -1870,6 +1926,7 @@ impl Screen {
             .unwrap_or_default();
         self.title_sent = None;
         self.title = TextEdit::new(&self.title_name);
+        self.history_tracked = Some(self.document_snapshot());
         self.replica = Some(Arc::clone(&replica));
         self.session = Some(sync::runtime().spawn(async move {
             let _ = session.run().await;
@@ -2284,6 +2341,635 @@ impl Screen {
             .map_or(Block::Text, |block| block.kind)
     }
 
+    /// The element key of the bullet or numbered list the block sits in, when it sits in one.
+    pub fn list_key(&self, id: &str) -> Option<String> {
+        let index = self.blocks.iter().position(|block| block.id == id)?;
+        let kind = self.blocks[index].kind;
+
+        if !matches!(kind, Block::Bullet | Block::Numbered) {
+            return None;
+        }
+
+        let mut start = index;
+
+        while start > 0 && self.blocks[start - 1].kind == kind {
+            start -= 1;
+        }
+
+        Some(format!("list-{}", self.blocks[start].id))
+    }
+
+    /// Whether the block is the only item of its list.
+    pub fn list_single(&self, id: &str) -> bool {
+        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
+            return false;
+        };
+        let kind = self.blocks[index].kind;
+
+        if !matches!(kind, Block::Bullet | Block::Numbered) {
+            return false;
+        }
+
+        let before = index
+            .checked_sub(1)
+            .is_some_and(|at| self.blocks[at].kind == kind);
+        let after = self
+            .blocks
+            .get(index + 1)
+            .is_some_and(|block| block.kind == kind);
+
+        !before && !after
+    }
+
+    fn document_snapshot(&self) -> DocumentSnapshot {
+        let focus = match &self.focused_block {
+            Some(id) => self
+                .blocks
+                .iter()
+                .find(|block| &block.id == id)
+                .map(|block| (id.clone(), block.edit.focus)),
+            None => self.blocks.iter().find_map(|block| {
+                self.chosen
+                    .iter()
+                    .find(|piece| piece.block == block.id)
+                    .map(|piece| (block.id.clone(), piece.from))
+            }),
+        }
+        .or_else(|| {
+            self.blocks
+                .first()
+                .map(|block| (block.id.clone(), block.edit.focus))
+        });
+
+        DocumentSnapshot {
+            blocks: self.blocks.clone(),
+            focus,
+            chosen: self.chosen.clone(),
+            marks: self.selection_marks.clone(),
+            text: self.selection_text.clone(),
+        }
+    }
+
+    fn typing_extension(
+        previous: &DocumentSnapshot,
+        current: &DocumentSnapshot,
+    ) -> Option<(String, String)> {
+        let focused = current.focus.as_ref()?.0.clone();
+
+        if previous.blocks.len() != current.blocks.len() || previous.blocks.is_empty() {
+            return None;
+        }
+
+        let mut appended = None;
+
+        for (then, now) in previous.blocks.iter().zip(&current.blocks) {
+            if then.id != now.id
+                || then.kind != now.kind
+                || then.raw_kind != now.raw_kind
+                || then.region != now.region
+                || then.owner != now.owner
+                || then.alt != now.alt
+            {
+                return None;
+            }
+
+            if then.id == focused {
+                let rest = now.edit.text.strip_prefix(&then.edit.text)?;
+
+                if rest.is_empty() {
+                    return None;
+                }
+
+                appended = Some(rest.to_string());
+            } else if then.edit.text != now.edit.text {
+                return None;
+            }
+        }
+
+        appended.map(|suffix| (focused, suffix))
+    }
+
+    fn push_history_step(
+        &mut self,
+        previous: DocumentSnapshot,
+        current: DocumentSnapshot,
+        hint: Option<(String, bool)>,
+    ) {
+        let extension = Self::typing_extension(&previous, &current);
+        let mut typing = None;
+        let mut closed = true;
+
+        if let Some((block, suffix)) = extension {
+            typing = Some(block.clone());
+            closed = suffix.chars().any(char::is_whitespace);
+
+            if let Some(last) = self.history_undo.last_mut()
+                && last.typing.as_deref() == Some(block.as_str())
+                && !last.closed
+            {
+                last.after = current;
+                last.closed = closed;
+
+                return;
+            }
+        } else if let Some((block, hint_closed)) = hint {
+            typing = Some(block);
+            closed = hint_closed;
+        }
+
+        self.history_undo.push(DocumentStep {
+            before: previous,
+            after: current,
+            typing,
+            closed,
+        });
+        self.history_redo.clear();
+    }
+
+    /// Records the change the frame made into the one history, coalescing a typing run until a
+    /// space or line end closes it.
+    pub(crate) fn sync_history(&mut self) {
+        let current = self.document_snapshot();
+        let Some(previous) = self.history_tracked.clone() else {
+            self.history_tracked = Some(current);
+
+            return;
+        };
+
+        if Self::committed_digest(&previous.blocks) != Self::committed_digest(&current.blocks) {
+            let hint = self.pending_typing.take();
+
+            self.push_history_step(previous, current.clone(), hint);
+        } else {
+            self.pending_typing = None;
+        }
+
+        self.history_tracked = Some(current);
+    }
+
+    /// The marks an undone selection paints itself when it cannot be set through the runtime.
+    pub fn restored_marks(&self) -> &[rune::TextMark] {
+        &self.restored_marks
+    }
+
+    /// Drops the document's own selection state, including one undo put back without the runtime.
+    pub fn clear_selection(&mut self) {
+        self.chosen.clear();
+        self.selection_marks.clear();
+        self.selection_text.clear();
+        self.restored_marks.clear();
+        self.restored_text.clear();
+    }
+
+    /// The copied words of an undone selection the runtime does not hold.
+    pub fn restored_copy(&self) -> &str {
+        &self.restored_text
+    }
+
+    fn visible_span(&self, block: &LiveBlock, kit: &rune_kit::Kit) -> (usize, usize) {
+        let read = markdown::block_read(block.kind, &block.edit.text, kit);
+
+        (
+            read.raw_at(&block.edit.text, 0),
+            read.raw_end(&block.edit.text, read.shown.len()),
+        )
+    }
+
+    fn restore_selection(&self, chosen: &[Chosen], tx: &mut rune::Tx) -> bool {
+        let kit = crate::theme::kit(true);
+        let covers = |block: &LiveBlock, piece: &Chosen| {
+            let (from, to) = self.visible_span(block, &kit);
+
+            from < to && piece.from <= from && piece.to >= to
+        };
+
+        let all = !self.blocks.is_empty()
+            && self.blocks.iter().all(|block| {
+                chosen
+                    .iter()
+                    .find(|piece| piece.block == block.id)
+                    .is_some_and(|piece| covers(block, piece))
+            });
+
+        if all {
+            tx.select_all_text("blocks");
+
+            return true;
+        }
+
+        if let Some(first) = self
+            .blocks
+            .iter()
+            .find(|block| chosen.iter().any(|piece| piece.block == block.id))
+            && let Some(key) = self.list_key(&first.id)
+        {
+            let list: Vec<&LiveBlock> = self
+                .blocks
+                .iter()
+                .filter(|block| self.list_key(&block.id).as_deref() == Some(key.as_str()))
+                .collect();
+            let all_list = !list.is_empty()
+                && list.iter().all(|block| {
+                    chosen
+                        .iter()
+                        .find(|piece| piece.block == block.id)
+                        .is_some_and(|piece| covers(block, piece))
+                })
+                && chosen.iter().all(|piece| {
+                    self.blocks
+                        .iter()
+                        .find(|block| block.id == piece.block)
+                        .is_some_and(|block| {
+                            self.list_key(&block.id).as_deref() == Some(key.as_str())
+                        })
+                });
+
+            if all_list {
+                tx.select_all_text(key);
+
+                return true;
+            }
+        }
+
+        if let [piece] = chosen
+            && let Some(block) = self.blocks.iter().find(|block| block.id == piece.block)
+        {
+            let read = markdown::block_read(block.kind, &block.edit.text, &kit);
+            let range = read.shown_range(piece.from..piece.to);
+
+            if range.start < range.end {
+                tx.select_text(format!("read-{}", block.id), range);
+
+                return true;
+            }
+        }
+
+        false
+    }
+
+    fn block_digest(block: &LiveBlock) -> String {
+        format!(
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            block.id,
+            block.kind.name(),
+            block.raw_kind,
+            block.edit.text,
+            block.region,
+            block.owner,
+            block.alt
+        )
+    }
+
+    fn committed_digest(blocks: &[LiveBlock]) -> Vec<String> {
+        blocks
+            .iter()
+            .filter(|block| !block.edit.text.trim().is_empty())
+            .map(Self::block_digest)
+            .collect()
+    }
+
+    fn refresh_restored_marks(&mut self) {
+        if self.restored_marks.is_empty() {
+            return;
+        }
+
+        let kit = crate::theme::kit(true);
+        let paths: Vec<String> = self
+            .restored_marks
+            .iter()
+            .map(|mark| mark.path().to_string())
+            .collect();
+        let mut next = Vec::new();
+
+        for (index, piece) in self.chosen.iter().enumerate() {
+            let key = format!("read-{}", piece.block);
+            let Some(path) = paths
+                .iter()
+                .find(|path| path.split('/').any(|segment| segment == key))
+                .or_else(|| paths.get(index))
+                .cloned()
+            else {
+                continue;
+            };
+            let Some(block) = self.blocks.iter().find(|block| block.id == piece.block) else {
+                continue;
+            };
+            let read = markdown::block_read(block.kind, &block.edit.text, &kit);
+            let range = read.shown_range(piece.from..piece.to);
+            let Some(text) = read.shown.get(range.clone()) else {
+                continue;
+            };
+
+            next.push(rune::TextMark::new(path, range, text.to_string()));
+        }
+
+        self.restored_marks = next;
+    }
+
+    fn restore_snapshot(&mut self, snapshot: DocumentSnapshot, tx: &mut rune::Tx) {
+        self.blocks = snapshot.blocks;
+        self.linking = None;
+        self.menu_closed = false;
+        self.menu_ready = false;
+        self.menu_spot.set(None);
+
+        for block in &mut self.blocks {
+            block.edit.focused = false;
+        }
+
+        if !snapshot.chosen.is_empty() {
+            self.chosen = snapshot.chosen.clone();
+            self.selection_marks = snapshot.marks.clone();
+            self.selection_text = snapshot.text.clone();
+            self.restored_marks.clear();
+            self.restored_text.clear();
+            self.focused_block = None;
+            self.pending_focus = None;
+            tx.blur();
+
+            if !self.restore_selection(&snapshot.chosen, tx) {
+                self.restored_marks = snapshot.marks;
+                self.restored_text = snapshot.text;
+            }
+
+            self.menu_seen = (String::new(), 0, 0, String::new());
+
+            return;
+        }
+
+        self.chosen.clear();
+        self.selection_marks.clear();
+        self.selection_text.clear();
+        self.restored_marks.clear();
+        self.restored_text.clear();
+
+        let target = snapshot
+            .focus
+            .filter(|(id, _)| self.blocks.iter().any(|block| &block.id == id))
+            .or_else(|| {
+                self.blocks
+                    .first()
+                    .map(|block| (block.id.clone(), block.edit.focus))
+            });
+
+        match target {
+            Some((id, _)) => {
+                self.focused_block = Some(id.clone());
+                self.pending_focus = Some(id.clone());
+                self.only_block_focus(&id);
+            }
+            None => {
+                self.focused_block = None;
+                self.pending_focus = None;
+            }
+        }
+
+        self.menu_seen = self.selection_signature();
+        tx.clear_text_selection();
+    }
+
+    /// Undoes the newest recorded change, putting back its words, blocks, caret and selection.
+    pub fn undo_document(&mut self, tx: &mut rune::Tx) -> bool {
+        let Some(step) = self.history_undo.pop() else {
+            return false;
+        };
+
+        self.restore_snapshot(step.before.clone(), tx);
+        self.history_tracked = Some(step.before.clone());
+        self.pending_typing = None;
+        self.history_redo.push(step);
+
+        true
+    }
+
+    /// Redoes the newest undone change.
+    pub fn redo_document(&mut self, tx: &mut rune::Tx) -> bool {
+        let Some(step) = self.history_redo.pop() else {
+            return false;
+        };
+
+        self.restore_snapshot(step.after.clone(), tx);
+        self.history_tracked = Some(step.after.clone());
+        self.pending_typing = None;
+        self.history_undo.push(step);
+
+        true
+    }
+
+    /// Removes the text a selection across blocks covers, or replaces it with `insert`, and
+    /// leaves the caret at the join. Answers whether it changed anything.
+    pub fn replace_selection(&mut self, insert: &str, tx: &mut rune::Tx) -> bool {
+        if self.chosen.is_empty() {
+            return false;
+        }
+
+        self.selection_marks.clear();
+        self.selection_text.clear();
+        self.restored_marks.clear();
+        self.restored_text.clear();
+        let chosen = std::mem::take(&mut self.chosen);
+        let kit = crate::theme::kit(true);
+        let mut by_block: Vec<(String, Vec<(usize, usize)>)> = Vec::new();
+
+        for piece in chosen {
+            if let Some((_, ranges)) = by_block.iter_mut().find(|(id, _)| *id == piece.block) {
+                ranges.push((piece.from, piece.to));
+            } else {
+                by_block.push((piece.block, vec![(piece.from, piece.to)]));
+            }
+        }
+
+        let Some(first_index) = self
+            .blocks
+            .iter()
+            .position(|block| by_block.iter().any(|(id, _)| *id == block.id))
+        else {
+            tx.clear_text_selection();
+
+            return false;
+        };
+
+        let first_id = self.blocks[first_index].id.clone();
+        let mut next_blocks = Vec::with_capacity(self.blocks.len());
+        let mut first_kept = false;
+        let mut caret = 0;
+        let mut before_first: Option<String> = None;
+        let mut after_first: Option<(String, usize)> = None;
+
+        for (index, mut block) in self.blocks.drain(..).enumerate() {
+            let Some((_, ranges)) = by_block.iter().find(|(id, _)| *id == block.id) else {
+                if index < first_index {
+                    before_first = Some(block.id.clone());
+                } else if after_first.is_none() {
+                    let read = markdown::block_read(block.kind, &block.edit.text, &kit);
+                    let at = read.raw_at(&block.edit.text, 0);
+
+                    after_first = Some((block.id.clone(), at));
+                }
+
+                next_blocks.push(block);
+                continue;
+            };
+
+            let text = block.edit.text.clone();
+            let len = text.len();
+            let mut ranges: Vec<(usize, usize)> = ranges
+                .iter()
+                .map(|(from, to)| ((*from).min(len), (*to).min(len)))
+                .filter(|(from, to)| from < to)
+                .collect();
+
+            ranges.sort_by_key(|(from, _)| *from);
+            let mut merged: Vec<(usize, usize)> = Vec::new();
+
+            for (from, to) in ranges {
+                match merged.last_mut() {
+                    Some(last) if from <= last.1 => last.1 = last.1.max(to),
+                    _ => merged.push((from, to)),
+                }
+            }
+
+            if merged.is_empty() {
+                if index < first_index {
+                    before_first = Some(block.id.clone());
+                } else if index > first_index && after_first.is_none() {
+                    let read = markdown::block_read(block.kind, &block.edit.text, &kit);
+                    let at = read.raw_at(&block.edit.text, 0);
+
+                    after_first = Some((block.id.clone(), at));
+                }
+
+                next_blocks.push(block);
+                continue;
+            }
+
+            let read = markdown::block_read(block.kind, &text, &kit);
+            let whole_from = read.raw_at(&text, 0);
+            let whole_to = read.raw_end(&text, read.shown.len());
+            let covers_all = whole_from < whole_to
+                && merged.first().is_some_and(|(from, _)| *from <= whole_from)
+                && merged.last().is_some_and(|(_, to)| *to >= whole_to);
+            let is_first = index == first_index;
+
+            if is_first && !insert.is_empty() {
+                let at = merged.first().map_or(0, |(from, _)| *from);
+                let (next, at) = match covers_all {
+                    true => (insert.to_string(), insert.len()),
+                    false => {
+                        let mut next = text;
+
+                        for (from, to) in merged.iter().rev() {
+                            next.replace_range(*from..*to, "");
+                        }
+
+                        let at = at.min(next.len());
+
+                        next.insert_str(at, insert);
+                        (next, at + insert.len())
+                    }
+                };
+
+                block.edit.amend_text(next);
+                block.edit.set_selection(at, at);
+                caret = at;
+                first_kept = true;
+                next_blocks.push(block);
+                continue;
+            }
+
+            if covers_all {
+                continue;
+            }
+
+            let mut next = text;
+
+            for (from, to) in merged.iter().rev() {
+                next.replace_range(*from..*to, "");
+            }
+
+            let at = merged.first().map_or(0, |(from, _)| *from);
+
+            if is_first {
+                block.edit.amend_text(next);
+                block.edit.set_selection(at, at);
+                caret = at;
+                first_kept = true;
+                next_blocks.push(block);
+                continue;
+            }
+
+            // The words left after a selection that ends mid-block belong to the same line as
+            // the words it left before it began, so they join the kept first block.
+            if first_kept {
+                if let Some(kept) = next_blocks.iter_mut().find(|block| block.id == first_id) {
+                    let mut joined = kept.edit.text.clone();
+
+                    joined.push_str(&next);
+                    kept.edit.amend_text(joined);
+                    kept.edit.set_selection(caret, caret);
+                }
+
+                continue;
+            }
+
+            block.edit.amend_text(next);
+            let at = at.min(block.edit.text.len());
+
+            block.edit.set_caret(at);
+
+            if index > first_index && after_first.is_none() {
+                after_first = Some((block.id.clone(), at));
+            }
+
+            next_blocks.push(block);
+        }
+
+        self.blocks = next_blocks;
+
+        let target = match first_kept {
+            true => Some((first_id, caret)),
+            false => match after_first {
+                Some((id, at)) => Some((id, at)),
+                None => before_first.map(|id| {
+                    let len = self
+                        .blocks
+                        .iter()
+                        .find(|block| block.id == id)
+                        .map_or(0, |block| block.edit.text.len());
+
+                    (id, len)
+                }),
+            },
+        };
+
+        if self.blocks.is_empty() {
+            let fresh = self.fresh_block();
+
+            self.blocks.push(fresh);
+        }
+
+        let (id, at) = match target {
+            Some((id, at)) if self.blocks.iter().any(|block| block.id == id) => (id, at),
+            _ => {
+                let block = &self.blocks[0];
+
+                (block.id.clone(), block.edit.text.len())
+            }
+        };
+
+        self.focus_block(&id, at);
+        self.only_block_focus(&id);
+        self.menu_closed = true;
+        self.menu_ready = false;
+        self.menu_spot.set(None);
+        self.menu_seen = self.selection_signature();
+        tx.clear_text_selection();
+        self.pending_typing =
+            (!insert.is_empty()).then(|| (id.clone(), insert.chars().any(char::is_whitespace)));
+
+        true
+    }
+
     /// Gives every block the selection touches the kind a menu chose.
     pub fn set_block(&mut self, block: Block) {
         for id in self.selected_blocks() {
@@ -2292,6 +2978,8 @@ impl Screen {
                 current.raw_kind = None;
             }
         }
+
+        self.refresh_restored_marks();
     }
 
     /// Wraps the selection in a mark, or takes the mark off when it already closes around it.
@@ -2371,6 +3059,7 @@ impl Screen {
             }
         }
 
+        self.refresh_restored_marks();
         // A mark the menu put on is not a new selection: keep the menu standing where it is.
         self.menu_seen = self.selection_signature();
     }
@@ -2497,6 +3186,7 @@ impl Screen {
             self.chosen[index].to = to;
         }
 
+        self.refresh_restored_marks();
         self.menu_seen = self.selection_signature();
     }
 
@@ -2633,6 +3323,8 @@ impl Screen {
         }
 
         self.chosen.clear();
+        self.restored_marks.clear();
+        self.restored_text.clear();
 
         if let Some(id) = back {
             self.focused_block = Some(id.clone());
