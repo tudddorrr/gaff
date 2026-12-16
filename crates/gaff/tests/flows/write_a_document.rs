@@ -1777,3 +1777,1242 @@ fn a_hovered_link_names_its_address_and_edits_it() {
 
     drop(server);
 }
+
+#[test]
+fn select_all_takes_the_current_block_then_the_page_and_backspace_clears_it() {
+    shows(
+        "Cmd+A takes the current block first, the next press takes every block, and Backspace clears the page to one empty block.",
+    );
+
+    let dir = temp_dir("editor-select-all-delete");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("# Head");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("alpha beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma delta");
+    settle(&mut test);
+
+    let select_all = KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+
+    // The first press takes the block the caret stands in, not the whole page.
+    test.inner.key(select_all.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    let gamma = test
+        .inner
+        .state
+        .blocks
+        .iter()
+        .find(|block| block.edit.text == "gamma delta")
+        .expect("the caret block");
+    let (a, b) = (
+        gamma.edit.anchor.min(gamma.edit.focus),
+        gamma.edit.anchor.max(gamma.edit.focus),
+    );
+
+    assert_eq!(
+        (a, b),
+        (0, gamma.edit.text.len()),
+        "the current block was not taken whole"
+    );
+    assert_eq!(
+        test.inner.selected_text(),
+        None,
+        "the first press took every block instead of the current one"
+    );
+
+    // The second press takes every block on the page.
+    test.inner.key(select_all);
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    let whole = test.inner.selected_text().expect("every block selected");
+    assert_eq!(whole, "Head\n\nalpha beta\n\ngamma delta");
+
+    let menu = eventually(&mut test, "the menu over the selection", |screen| {
+        screen.contains(text(Message::MultipleTypes).as_ref())
+    });
+    assert!(menu.contains(text(Message::Bold).as_ref()), "{menu}");
+
+    // Backspace destroys the selection and leaves one empty text block behind.
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "");
+    assert_eq!(
+        test.inner.state.blocks.len(),
+        1,
+        "the page kept blocks behind"
+    );
+    assert_eq!(test.inner.state.blocks[0].kind.name(), "text");
+    assert_eq!(test.inner.state.blocks[0].edit.text, "");
+    assert_eq!(test.inner.selected_text(), None);
+    assert!(
+        !support::screen(&mut test).contains(text(Message::MultipleTypes).as_ref()),
+        "the selection menu stayed after the delete"
+    );
+
+    test.write_text("fresh");
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "fresh");
+
+    drop(server);
+}
+
+#[test]
+fn backspace_and_delete_trim_the_edges_of_a_selection_across_blocks() {
+    shows(
+        "Backspace and Delete remove a selection across blocks: fully covered blocks go, the last block keeps its suffix, and the caret lands at the join.",
+    );
+
+    let dir = temp_dir("editor-delete-trim");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("middle one");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma delta");
+    settle(&mut test);
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+
+    let boxes = read_boxes(&mut test);
+    assert_eq!(boxes.len(), 3, "the blocks did not draw as text: {boxes:?}");
+
+    let start = (
+        boxes[0][0] as f64 + 0.5,
+        (boxes[0][1] + boxes[0][3] / 2.0) as f64,
+    );
+    let end = (
+        boxes[2][0] as f64 + 40.0,
+        (boxes[2][1] + boxes[2][3] / 2.0) as f64,
+    );
+
+    test.move_cursor(start);
+    test.press_cursor(start);
+    test.inner.frame(0.0);
+    test.move_cursor(end);
+    test.inner.frame(0.0);
+    test.release_cursor(end);
+    settle(&mut test);
+
+    let picked = test
+        .inner
+        .selected_text()
+        .expect("a selection across blocks");
+    assert!(
+        picked.starts_with("alpha beta\n\nmiddle one\n\n"),
+        "{picked:?}"
+    );
+    assert!(
+        picked.len() > "alpha beta\n\nmiddle one\n\n".len(),
+        "{picked:?}"
+    );
+
+    test.press_key(Key::Delete);
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.state.blocks.len(),
+        1,
+        "a fully covered block stayed behind"
+    );
+    let left = test.inner.state.blocks[0].edit.text.clone();
+    let selected = picked
+        .rsplit("\n\n")
+        .next()
+        .expect("the last block's stretch");
+    let expected = "gamma delta"
+        .strip_prefix(selected)
+        .expect("the selection ends inside the last block");
+    assert!(!expected.is_empty(), "{picked:?}");
+    assert_eq!(left, expected, "the last block kept the wrong words");
+    assert_eq!(
+        test.inner.state.focused_block.as_deref(),
+        Some(test.inner.state.blocks[0].id.as_str())
+    );
+    assert_eq!(test.inner.selected_text(), None);
+
+    // A lone Backspace on a whole-block selection also drops that block.
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 0));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    test.write_text("first");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("second");
+    settle(&mut test);
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    assert_eq!(boxes.len(), 2, "the new blocks did not draw: {boxes:?}");
+    drag_between(&mut test, &boxes, (0, 0));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.state.blocks.len(),
+        1,
+        "the deleted block stayed behind"
+    );
+    assert_eq!(test.inner.state.blocks[0].edit.text, "second");
+
+    drop(server);
+}
+
+#[test]
+fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
+    shows(
+        "Backspace or typing over a selection that starts and ends inside blocks keeps one block with the surviving prefix and suffix joined, and leaves the caret at the join.",
+    );
+
+    let dir = temp_dir("editor-delete-join");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("middle one");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma delta");
+    settle(&mut test);
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+
+    let boxes = read_boxes(&mut test);
+    assert_eq!(boxes.len(), 3, "the blocks did not draw as text: {boxes:?}");
+
+    let start = (
+        boxes[0][0] as f64 + 40.0,
+        (boxes[0][1] + boxes[0][3] / 2.0) as f64,
+    );
+    let end = (
+        boxes[2][0] as f64 + 40.0,
+        (boxes[2][1] + boxes[2][3] / 2.0) as f64,
+    );
+
+    test.move_cursor(start);
+    test.press_cursor(start);
+    test.inner.frame(0.0);
+    test.move_cursor(end);
+    test.inner.frame(0.0);
+    test.release_cursor(end);
+    settle(&mut test);
+
+    let picked = test
+        .inner
+        .selected_text()
+        .expect("a selection across blocks");
+    let parts: Vec<&str> = picked.split("\n\n").collect();
+    assert_eq!(parts.len(), 3, "the selection missed a block: {picked:?}");
+
+    let prefix = "alpha beta"
+        .strip_suffix(parts[0])
+        .expect("the selection starts in the first block");
+    let suffix = "gamma delta"
+        .strip_prefix(parts[2])
+        .expect("the selection ends in the last block");
+    assert!(
+        !prefix.is_empty() && !suffix.is_empty(),
+        "the drag did not leave both ends partial: {picked:?}"
+    );
+
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.state.blocks.len(),
+        1,
+        "the kept ends stayed apart"
+    );
+    assert_eq!(
+        test.inner.state.blocks[0].edit.text,
+        format!("{prefix}{suffix}")
+    );
+    assert_eq!(
+        test.inner.state.focused_block.as_deref(),
+        Some(test.inner.state.blocks[0].id.as_str())
+    );
+    assert_eq!(
+        test.inner.state.blocks[0].edit.focus,
+        prefix.len(),
+        "the caret left the join"
+    );
+
+    // Rebuild the three blocks and type over the same mid-block selection.
+    let select_all = KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+
+    test.inner.key(select_all.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+    test.inner.key(select_all);
+    test.inner.frame(0.0);
+    settle(&mut test);
+    test.write_text("alpha beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("middle one");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma delta");
+    settle(&mut test);
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    assert_eq!(boxes.len(), 3, "the new blocks did not draw: {boxes:?}");
+
+    let start = (
+        boxes[0][0] as f64 + 40.0,
+        (boxes[0][1] + boxes[0][3] / 2.0) as f64,
+    );
+    let end = (
+        boxes[2][0] as f64 + 40.0,
+        (boxes[2][1] + boxes[2][3] / 2.0) as f64,
+    );
+
+    test.move_cursor(start);
+    test.press_cursor(start);
+    test.inner.frame(0.0);
+    test.move_cursor(end);
+    test.inner.frame(0.0);
+    test.release_cursor(end);
+    settle(&mut test);
+
+    let picked = test
+        .inner
+        .selected_text()
+        .expect("a selection across blocks");
+    let parts: Vec<&str> = picked.split("\n\n").collect();
+    assert_eq!(parts.len(), 3, "the selection missed a block: {picked:?}");
+
+    let prefix = "alpha beta"
+        .strip_suffix(parts[0])
+        .expect("the selection starts in the first block");
+    let suffix = "gamma delta"
+        .strip_prefix(parts[2])
+        .expect("the selection ends in the last block");
+    assert!(
+        !prefix.is_empty() && !suffix.is_empty(),
+        "the drag did not leave both ends partial: {picked:?}"
+    );
+
+    test.write_text("X");
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.state.blocks.len(),
+        1,
+        "typing left the kept ends apart"
+    );
+    assert_eq!(
+        test.inner.state.blocks[0].edit.text,
+        format!("{prefix}X{suffix}")
+    );
+    assert_eq!(
+        test.inner.state.blocks[0].edit.focus,
+        prefix.len() + 1,
+        "the caret did not land after the typed word"
+    );
+
+    // Undo puts the three blocks and the mid-block selection back.
+    test.inner.key(KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha beta\n\nmiddle one\n\ngamma delta"
+    );
+    assert_eq!(
+        test.inner.state.chosen.len(),
+        3,
+        "undo did not put the previous selection back"
+    );
+    assert!(
+        !test.inner.state.restored_marks().is_empty(),
+        "the restored selection painted no marks"
+    );
+    let menu = eventually(
+        &mut test,
+        "the menu over the restored selection",
+        |screen| {
+            screen.contains(text(Message::TextBlock).as_ref())
+                && screen.contains(text(Message::Bold).as_ref())
+        },
+    );
+    assert!(menu.contains(text(Message::Bold).as_ref()), "{menu}");
+
+    // A keyboard mark on the restored selection keeps its marks alive.
+    test.inner.key(KeyEvent {
+        key: Key::Command('b'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert!(
+        !test.inner.state.restored_marks().is_empty(),
+        "the mark cleared the restored selection's paint"
+    );
+    test.inner.key(KeyEvent {
+        key: Key::Command('b'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    // The restored selection answers Backspace again.
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    assert_eq!(test.inner.state.blocks.len(), 1);
+    assert_eq!(
+        test.inner.state.blocks[0].edit.text,
+        format!("{prefix}{suffix}")
+    );
+
+    drop(server);
+}
+
+#[test]
+fn typing_replaces_a_selection_across_blocks_and_cut_copies_then_removes_it() {
+    shows(
+        "Typing replaces a selection across blocks with the typed words, and cut copies the selected words and removes them.",
+    );
+
+    let dir = temp_dir("editor-replace-cut");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+    let clipboard = rune::clipboard::memory();
+
+    test.inner.use_clipboard(&clipboard);
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma");
+    settle(&mut test);
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+
+    let boxes = read_boxes(&mut test);
+
+    drag_between(&mut test, &boxes, (0, 1));
+    let picked = test
+        .inner
+        .selected_text()
+        .expect("a selection across blocks");
+    assert_eq!(picked, "alpha\n\nbeta");
+
+    test.write_text("new");
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "new\n\ngamma");
+    assert_eq!(test.inner.selected_text(), None);
+
+    // Select the remaining two blocks and cut them.
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 1));
+
+    test.inner.key(KeyEvent {
+        key: Key::Command('x'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        clipboard.text().as_deref().map(String::as_str),
+        Some("new\n\ngamma")
+    );
+    assert_eq!(support::markdown(&test.inner.state), "");
+    assert_eq!(test.inner.state.blocks.len(), 1);
+
+    drop(server);
+}
+
+#[test]
+fn undo_restores_a_selection_removed_across_blocks() {
+    shows(
+        "Undo restores a removed selection across blocks as one step, whether it took the page or one block.",
+    );
+
+    let dir = temp_dir("editor-undo-blocks");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma");
+    settle(&mut test);
+
+    let undo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    let redo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+    };
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 2));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "");
+    assert_eq!(test.inner.state.blocks.len(), 1);
+
+    // Undo puts every removed block back in one step.
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha\n\nbeta\n\ngamma"
+    );
+    assert_eq!(test.inner.state.blocks.len(), 3);
+    assert_eq!(
+        test.inner.selected_text().as_deref(),
+        Some("alpha\n\nbeta\n\ngamma"),
+        "undo did not put the previous selection back"
+    );
+
+    // Redo takes them away again, and a second undo restores them.
+    test.inner.key(redo);
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "");
+
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha\n\nbeta\n\ngamma"
+    );
+    assert_eq!(
+        test.inner.selected_text().as_deref(),
+        Some("alpha\n\nbeta\n\ngamma")
+    );
+
+    // Removing one block also undoes as one step.
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (1, 1));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "alpha\n\ngamma");
+
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha\n\nbeta\n\ngamma"
+    );
+    assert_eq!(test.inner.state.blocks.len(), 3);
+    assert_eq!(
+        test.inner.selected_text().as_deref(),
+        Some("beta"),
+        "undo did not put the removed block's selection back"
+    );
+
+    // Undo keeps going past the restored selection into the typing before it.
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "alpha\n\nbeta");
+
+    // It keeps walking back through the blocks that were typed in before that.
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "alpha");
+
+    test.inner.key(undo);
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "");
+
+    drop(server);
+}
+
+#[test]
+fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
+    shows(
+        "Cmd+A inside a bullet or numbered list takes every item in that list first, and the next press takes every block on the page.",
+    );
+
+    let dir = temp_dir("editor-select-list");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("# Head");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("- one");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("two");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("three");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+    test.write_text("1. first");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("second");
+    settle(&mut test);
+
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "# Head\n\n- one\n- two\n- three\n1. first\n2. second"
+    );
+
+    let select_all = KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+
+    // Inside the numbered list the first press takes both numbered items, not the page.
+    test.inner.key(select_all.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.selected_text().as_deref(),
+        Some("first\n\nsecond")
+    );
+    let menu = eventually(&mut test, "the numbered list menu", |screen| {
+        screen.contains(text(Message::NumberedList).as_ref())
+            && screen.contains(text(Message::Bold).as_ref())
+    });
+    assert!(
+        menu.contains(text(Message::NumberedList).as_ref()),
+        "{menu}"
+    );
+
+    test.inner.key(select_all.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.selected_text().as_deref(),
+        Some("Head\n\none\n\ntwo\n\nthree\n\nfirst\n\nsecond")
+    );
+
+    // Inside the bullet list the first press takes all three bullets.
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    let at = (
+        boxes[2][0] as f64 + 12.0,
+        (boxes[2][1] + boxes[2][3] / 2.0) as f64,
+    );
+    test.click_cursor(at);
+    settle(&mut test);
+    test.inner.key(select_all.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.selected_text().as_deref(),
+        Some("one\n\ntwo\n\nthree")
+    );
+    let menu = eventually(&mut test, "the bullet list menu", |screen| {
+        screen.contains(text(Message::BulletedList).as_ref())
+            && screen.contains(text(Message::Bold).as_ref())
+    });
+    assert!(
+        menu.contains(text(Message::BulletedList).as_ref()),
+        "{menu}"
+    );
+
+    test.inner.key(select_all);
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.selected_text().as_deref(),
+        Some("Head\n\none\n\ntwo\n\nthree\n\nfirst\n\nsecond")
+    );
+
+    drop(server);
+}
+
+#[test]
+fn undo_history_restores_the_selection_the_typing_replaced() {
+    shows("When undo walks back into typing, it restores the selection that typing replaced.");
+
+    let dir = temp_dir("editor-undo-history-selection");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma");
+    settle(&mut test);
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    let first = (
+        boxes[0][0] as f64 + 12.0,
+        (boxes[0][1] + boxes[0][3] / 2.0) as f64,
+    );
+    test.click_cursor(first);
+    settle(&mut test);
+
+    let select_all = KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    let undo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+
+    // Select the whole first block in its field and type over it.
+    test.inner.key(select_all);
+    test.inner.frame(0.0);
+    settle(&mut test);
+    test.write_text("X");
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "X\n\ngamma");
+
+    // Remove the second block and undo it.
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (1, 1));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "X");
+
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "X\n\ngamma");
+
+    // The next undo walks into the typing over the first block's selection.
+    test.inner.key(undo);
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "alpha beta\n\ngamma");
+    let block = test
+        .inner
+        .state
+        .blocks
+        .iter()
+        .find(|block| block.edit.text == "alpha beta")
+        .expect("the undone block");
+    let (a, b) = (
+        block.edit.anchor.min(block.edit.focus),
+        block.edit.anchor.max(block.edit.focus),
+    );
+
+    assert_eq!(
+        (a, b),
+        (0, "alpha beta".len()),
+        "undo collapsed the selection instead of putting it back"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn deleting_a_block_leaves_the_caret_inside_the_next_blocks_marks() {
+    shows(
+        "Deleting a block puts the caret at the next block's first visible word, inside its markdown marks.",
+    );
+
+    let dir = temp_dir("editor-delete-hidden-caret");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("**beta**");
+    settle(&mut test);
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 0));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "**beta**");
+
+    test.write_text("X");
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "**Xbeta**");
+
+    drop(server);
+}
+
+#[test]
+fn option_typing_replaces_a_selection_across_blocks() {
+    shows(
+        "A character typed with Option on a Mac or AltGr elsewhere replaces a cross-block selection.",
+    );
+
+    let dir = temp_dir("editor-option-type");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("beta");
+    settle(&mut test);
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 1));
+
+    let mods = if cfg!(target_os = "macos") {
+        Mods {
+            alt: true,
+            ..Default::default()
+        }
+    } else {
+        Mods {
+            alt: true,
+            ctrl: true,
+            ..Default::default()
+        }
+    };
+
+    test.inner.key(KeyEvent {
+        key: Key::Text("é".into()),
+        mods,
+    });
+    test.inner.frame(0.0);
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "é");
+
+    drop(server);
+}
+
+#[test]
+fn a_typed_word_replaces_a_selection_in_one_undo_step_and_redo_stays_current() {
+    shows(
+        "A typed word over a cross-block selection undoes in one step, and redo follows that new edit instead of replaying an older deletion.",
+    );
+
+    let dir = temp_dir("editor-word-undo");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma");
+    settle(&mut test);
+
+    let undo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    let redo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+    };
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 2));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "");
+
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha\n\nbeta\n\ngamma"
+    );
+    assert_eq!(test.inner.state.chosen.len(), 3);
+
+    test.write_text("new");
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "new");
+
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha\n\nbeta\n\ngamma",
+        "the typed word did not undo as one step"
+    );
+    assert_eq!(test.inner.state.chosen.len(), 3);
+
+    test.inner.key(redo);
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "new",
+        "redo replayed the older deletion"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn repeated_undo_after_typed_replacement_keeps_going() {
+    shows(
+        "Undo after a typed replacement keeps walking back through the blocks typed in before the selection.",
+    );
+
+    let dir = temp_dir("editor-repeat-undo-replace");
+    let server = Server::spawn(&dir);
+    sync::runtime().block_on(answers(&dir));
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma");
+    settle(&mut test);
+    let undo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 2));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha\n\nbeta\n\ngamma"
+    );
+    test.write_text("new");
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "new");
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha\n\nbeta\n\ngamma"
+    );
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "alpha\n\nbeta");
+    drop(server);
+}
+
+#[test]
+fn undo_steps_back_word_by_word_in_a_block() {
+    shows(
+        "Typing several words in one block leaves one undo step per word, so Cmd+Z walks back through them.",
+    );
+
+    let dir = temp_dir("editor-undo-words");
+    let server = Server::spawn(&dir);
+
+    sync::runtime().block_on(answers(&dir));
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("one two three");
+    settle(&mut test);
+
+    let undo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+
+    for expected in ["one two ", "one ", ""] {
+        test.inner.key(undo.clone());
+        test.inner.frame(0.0);
+        settle(&mut test);
+
+        assert_eq!(support::markdown(&test.inner.state), expected);
+    }
+
+    drop(server);
+}
+
+#[test]
+fn redo_keeps_going_after_undoing_blocks() {
+    shows(
+        "Cmd+Shift+Z keeps redoing through the blocks that undo emptied, putting them back in order.",
+    );
+
+    let dir = temp_dir("editor-redo-blocks");
+    let server = Server::spawn(&dir);
+    sync::runtime().block_on(answers(&dir));
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma");
+    settle(&mut test);
+
+    let undo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    let redo = KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+    };
+
+    test.click_cursor((700.0, 600.0));
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 2));
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "");
+
+    test.inner.key(undo.clone());
+    test.inner.frame(0.0);
+    settle(&mut test);
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "alpha\n\nbeta\n\ngamma"
+    );
+
+    for expected in ["alpha\n\nbeta", "alpha", ""] {
+        test.inner.key(undo.clone());
+        test.inner.frame(0.0);
+        settle(&mut test);
+        assert_eq!(support::markdown(&test.inner.state), expected);
+    }
+
+    for expected in ["alpha", "alpha\n\nbeta", "alpha\n\nbeta\n\ngamma"] {
+        test.inner.key(redo.clone());
+        test.inner.frame(0.0);
+        settle(&mut test);
+        assert_eq!(support::markdown(&test.inner.state), expected);
+    }
+
+    drop(server);
+}

@@ -1,4 +1,4 @@
-use rune::{El, Link, ScrollSpec, TextStyle, Transition, Tx, col, row, text};
+use rune::{Cx, El, Link, ScrollSpec, TextStyle, Transition, Tx, col, row, text};
 use rune_kit::{Button, ControlSize, Kit, TextArea, TextInput};
 
 use crate::screen::{Chosen, HoveredLink, Screen};
@@ -7,22 +7,47 @@ use crate::theme::{self, font, space, stroke};
 use crate::ui::blocks;
 use crate::ui::markdown;
 
-pub fn pane(s: &Screen, k: &Kit) -> El {
+pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {
     // The pane shares the row with the tree and the chat, so it takes what they leave.
     let Some(_) = s.open else {
         return empty(s, k);
     };
 
+    if !s.restored_marks().is_empty() {
+        cx.mark_texts(s.restored_marks().iter().cloned());
+    }
+
     let mut numbered = 0usize;
     let mut views: Vec<El> = Vec::with_capacity(s.blocks.len());
+    let mut index = 0;
 
-    for (index, block) in s.blocks.iter().enumerate() {
-        numbered = match block.kind == markdown::Block::Numbered {
-            true => numbered + 1,
-            false => 0,
-        };
+    while index < s.blocks.len() {
+        let kind = s.blocks[index].kind;
 
+        if matches!(kind, markdown::Block::Bullet | markdown::Block::Numbered) {
+            let start = index;
+            let mut items = Vec::new();
+
+            while index < s.blocks.len() && s.blocks[index].kind == kind {
+                numbered = match kind == markdown::Block::Numbered {
+                    true => numbered + 1,
+                    false => 0,
+                };
+                items.push(block_view(s, k, index, numbered));
+                index += 1;
+            }
+
+            let key = format!("list-{}", s.blocks[start].id);
+
+            views.push(col().key(key).w_full().children(items));
+            numbered = 0;
+
+            continue;
+        }
+
+        numbered = 0;
         views.push(block_view(s, k, index, numbered));
+        index += 1;
     }
 
     row()
@@ -84,6 +109,10 @@ fn selection_changed(s: &mut Screen, change: &rune::SelectionChange, tx: &mut Tx
         // the one clear left over from its focus does not drop it either.
         if s.linking.is_none() && !s.take_link_hold() {
             s.chosen.clear();
+            s.selection_marks.clear();
+            s.selection_text.clear();
+            s.restored_marks.clear();
+            s.restored_text.clear();
         }
 
         return;
@@ -118,6 +147,10 @@ fn selection_changed(s: &mut Screen, change: &rune::SelectionChange, tx: &mut Tx
     }
 
     s.chosen = chosen;
+    s.selection_marks = selection.texts().iter().map(|text| text.mark()).collect();
+    s.selection_text = selection.text().to_string();
+    s.restored_marks.clear();
+    s.restored_text.clear();
 
     if dragging {
         return;
@@ -431,11 +464,13 @@ fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool) -> 
         .on_press({
             let id = id.to_string();
 
-            move |_s: &mut Screen, tx: &mut Tx| {
+            move |s: &mut Screen, tx: &mut Tx| {
                 // With Shift held a press grows the selection the group holds.
                 if tx.mods().shift {
                     return;
                 }
+
+                s.clear_selection();
 
                 let Some(point) = tx.press_point() else {
                     return;

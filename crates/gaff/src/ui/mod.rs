@@ -84,7 +84,7 @@ fn workspace(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {
         .min_h(0.0)
         .child(sidebar::sidebar(s, k))
         .child(grip(s, Edge::Sidebar))
-        .child(editor::pane(s, &theme::doc_kit()));
+        .child(editor::pane(s, &theme::doc_kit(), cx));
 
     if let Some(room) = room {
         panels = panels.child(grip(s, Edge::Chat)).child(room);
@@ -217,6 +217,26 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
+    // A block change across the whole document answers the undo chords when no field holds the
+    // keyboard. A focused block answers them through its own preview handler.
+    if s.open.is_some() && !s.searching && s.linking.is_none() {
+        if keys::undo(event) {
+            if s.undo_document(tx) {
+                tx.instant();
+            }
+
+            return true;
+        }
+
+        if keys::redo(event) {
+            if s.redo_document(tx) {
+                tx.instant();
+            }
+
+            return true;
+        }
+    }
+
     // The chord beside the search mark opens the palette, wherever the keyboard was.
     if event.is_command('k') {
         search::start(s, tx);
@@ -230,6 +250,62 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         tx.select_all_text("blocks");
 
         return true;
+    }
+
+    // A selection across blocks has no focused field behind it, so the window removes or replaces
+    // it here.
+    if s.open.is_some() && !s.searching && s.linking.is_none() && !s.chosen.is_empty() {
+        let plain = !event.mods.cmd && !event.mods.ctrl && !event.mods.alt;
+
+        if plain && matches!(event.key, Key::Backspace | Key::Delete) {
+            if s.replace_selection("", tx) {
+                tx.instant();
+            }
+
+            return true;
+        }
+
+        if let Key::Text(typed) = &event.key
+            && !event.is_command_chord()
+            && s.replace_selection(typed, tx)
+        {
+            tx.instant();
+
+            return true;
+        }
+
+        if event.is_command('c') && tx.text_selection().is_none() {
+            let copied = s.restored_copy().to_string();
+
+            if !copied.is_empty() {
+                tx.copy(copied);
+            }
+
+            return true;
+        }
+
+        if event.is_command('x') {
+            let copied = tx
+                .text_selection()
+                .map(|selection| selection.text().to_string())
+                .or_else(|| {
+                    let text = s.restored_copy();
+
+                    (!text.is_empty()).then(|| text.to_string())
+                });
+
+            if let Some(copied) = copied
+                && !copied.is_empty()
+            {
+                tx.copy(copied);
+            }
+
+            if s.replace_selection("", tx) {
+                tx.instant();
+            }
+
+            return true;
+        }
     }
 
     // The formatting chords put their mark on the selection, as the menu's buttons do.
@@ -409,6 +485,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     s.settle_caret();
     // An empty block the caret left is no block, so it leaves the pane.
     changed |= s.settle_blocks();
+    s.sync_history();
     changed |= s.settle_menus(seconds, tx);
     changed |= s.settle_block_list(seconds, tx);
     changed |= s.settle_link_popover(seconds, tx);
