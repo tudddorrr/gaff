@@ -581,6 +581,30 @@ impl BlockRead {
         self.seek(raw, shown)
     }
 
+    // The read text's byte for a byte of the block's own text: hidden marks before it take no
+    // room in the read text.
+    fn shown_at(&self, raw: usize) -> usize {
+        let raw = raw.min(self.raw_len);
+        let mut hidden = 0;
+
+        for range in &self.hidden {
+            if range.end <= raw {
+                hidden += range.end - range.start;
+            } else if range.start < raw {
+                hidden += raw - range.start;
+            }
+        }
+
+        raw.saturating_sub(hidden)
+    }
+
+    /// The range in the read text that a range of the block's own bytes covers.
+    pub fn shown_range(&self, raw: std::ops::Range<usize>) -> std::ops::Range<usize> {
+        let from = self.shown_at(raw.start);
+
+        from..self.shown_at(raw.end).max(from)
+    }
+
     /// The block's own byte where a run ending at the read text's byte `shown` stops: before any
     /// hidden mark that follows the word there.
     pub fn raw_end(&self, raw: &str, shown: usize) -> usize {
