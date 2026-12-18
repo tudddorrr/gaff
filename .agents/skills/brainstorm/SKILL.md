@@ -55,4 +55,6 @@ An item with no product meaning, such as a rename or a folder split, gets no doc
 
 Say the agreed scope back in one paragraph, then build it and write the doc in the same change, so the two never disagree.
 
+When the agreed scope changes what a person sees, run the `doop-design` skill before the first line of UI code. Agree the canvas page and a direction first, then build from the frame.
+
 Then run the verify commands in `AGENTS.md` and fix what fails. Report any check you could not run.
