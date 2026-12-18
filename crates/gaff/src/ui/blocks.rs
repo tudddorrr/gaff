@@ -157,30 +157,27 @@ pub fn overlays(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Vec<El> {
     out
 }
 
-// The names of everyone else in the room, an agent's name in the accent. They stand in the
-// document's top padding, on the column's right edge, so they never push the title down and never
-// scroll with the text.
+// The names of the other people in the room. They stand in the document's top padding, on
+// the column's right edge, so they never push the title down and never scroll with the text.
+// An agent stands in the floating bar at the foot of the document instead, with what it is doing.
 fn here(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
-    if s.peers.is_empty() {
+    let names: Vec<El> = s
+        .peers
+        .iter()
+        .filter(|peer| !peer.agent)
+        .map(|peer| {
+            text(peer_name(peer))
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .max_lines(1)
+        })
+        .collect();
+
+    if names.is_empty() {
         return None;
     }
 
     let doc = cx.window_layout("doc")?;
-    let names: Vec<El> = s
-        .peers
-        .iter()
-        .map(|peer| {
-            let ink = match peer.agent {
-                true => k.c.text_accent,
-                false => k.c.text_muted,
-            };
-
-            text(peer_name(peer))
-                .font(k.ty.small)
-                .color(ink)
-                .max_lines(1)
-        })
-        .collect();
 
     Some(
         row()

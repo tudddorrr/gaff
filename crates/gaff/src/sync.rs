@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -27,6 +27,8 @@ use crate::ids::{DocumentId, UserId};
 pub const BLOCKS: &str = "blocks";
 // The lines the room's people and agents wrote, in the order they arrived.
 pub const CHAT: &str = "chat";
+// The claim a run holds on the room, named the same in server/src/agent/locks.ts.
+pub const LOCKS: &str = "locks";
 
 /// One block as the room stores it. The kind names the block's own kind, so a kind this build
 /// does not draw still round-trips.
@@ -40,13 +42,32 @@ pub struct StoredBlock {
     pub alt: Option<String>,
 }
 
-/// Somebody else in the room, and the block they have the caret in.
+/// Somebody else in the room, and the block they have the caret in or are writing in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peer {
     pub name: String,
     pub agent: bool,
-    // The block index the peer's caret stands in.
-    pub block: usize,
+    // The block index the peer stands in. None while an agent only thinks or reads.
+    pub block: Option<usize>,
+    // The step an agent peer is on, as the code the run reported.
+    pub progress: Option<String>,
+    // Where the step lands in the document, when it changes the document.
+    pub place: Option<Place>,
+}
+
+/// Where a step lands, in the words standing there: a heading, a block, or the end.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct Place {
+    pub kind: String,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+impl Peer {
+    // The reported code, empty while the peer reports no step.
+    pub fn code(&self) -> &str {
+        self.progress.as_deref().unwrap_or("")
+    }
 }
 
 // What a client tells the room about itself, under the one key both sides read.
@@ -57,13 +78,28 @@ struct Aware {
     #[serde(default)]
     agent: bool,
     #[serde(default, rename = "line")]
-    block: usize,
+    block: Option<usize>,
+    #[serde(default)]
+    progress: Option<String>,
+    #[serde(default)]
+    place: Option<Place>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
 struct Wrapped {
     #[serde(default)]
     gaff: Option<Aware>,
+}
+
+/// A block range an agent run claims while it edits, read from the room's locks map.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Claim {
+    #[serde(rename = "runId")]
+    pub run_id: String,
+    #[serde(rename = "ownerId")]
+    pub owner_id: String,
+    pub blocks: Vec<String>,
+    pub until: u64,
 }
 
 // A peer as the room last described it, and the clock that said so. A later clock wins.
@@ -199,10 +235,14 @@ pub struct Replica {
     doc: Doc,
     blocks: ArrayRef,
     chat: ArrayRef,
+    locks: MapRef,
     // The id this window is known by in the room, and what it last said about itself.
     client: u64,
     me: std::sync::Mutex<Option<(Aware, u64)>>,
     peers: std::sync::Mutex<BTreeMap<u64, Seen>>,
+    // Every agent state as it arrived, in order. A step that a later state overwrites within
+    // one poll still lands here, so the panel can show each step in turn.
+    steps: std::sync::Mutex<VecDeque<Peer>>,
     outbox: mpsc::UnboundedSender<Sent>,
     live: std::sync::Mutex<Live>,
     // Asks the window for a frame, because an idle window draws nothing and the room answers on
@@ -222,14 +262,17 @@ impl Replica {
         let client = doc.client_id().get();
         let blocks = doc.get_or_insert_array(BLOCKS);
         let chat = doc.get_or_insert_array(CHAT);
+        let locks = doc.get_or_insert_map(LOCKS);
 
         Self {
             doc,
             blocks,
             chat,
+            locks,
             client,
             me: std::sync::Mutex::new(None),
             peers: std::sync::Mutex::new(BTreeMap::new()),
+            steps: std::sync::Mutex::new(VecDeque::new()),
             outbox,
             live: std::sync::Mutex::new(Live::Opening),
             waker,
@@ -253,6 +296,55 @@ impl Replica {
         }
 
         entries
+    }
+
+    /// When the claim a run holds on the room expires, in epoch milliseconds.
+    pub fn run_until(&self) -> Option<u64> {
+        #[derive(Deserialize)]
+        struct Held {
+            until: u64,
+        }
+
+        let txn = self.doc.transact();
+        let raw = match self.locks.get(&txn, "run") {
+            Some(yrs::Out::Any(yrs::Any::String(held))) => held.to_string(),
+            _ => return None,
+        };
+
+        serde_json::from_str::<Held>(&raw)
+            .ok()
+            .map(|held| held.until)
+    }
+
+    /// Every live block claim in the room.
+    pub fn claims(&self) -> Vec<Claim> {
+        let txn = self.doc.transact();
+        let raw = match self.locks.get(&txn, "claims") {
+            Some(yrs::Out::Any(yrs::Any::String(text))) => text.to_string(),
+            _ => return Vec::new(),
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_millis() as u64)
+            .unwrap_or(0);
+
+        serde_json::from_str::<Vec<Claim>>(&raw)
+            .map(|claims| {
+                claims
+                    .into_iter()
+                    .filter(|claim| claim.until > now)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Every agent state that arrived since the last call, in the order they arrived.
+    pub fn take_steps(&self) -> Vec<Peer> {
+        self.steps
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .drain(..)
+            .collect()
     }
 
     /// Every block the room holds, in the order the document shows them.
@@ -336,7 +428,9 @@ impl Replica {
         let next = Aware {
             name: name.to_string(),
             agent: false,
-            block,
+            block: Some(block),
+            progress: None,
+            place: None,
         };
         let mut me = self.me.lock().unwrap_or_else(|held| held.into_inner());
 
@@ -392,6 +486,8 @@ impl Replica {
                     name: state.name,
                     agent: state.agent,
                     block: state.block,
+                    progress: state.progress,
+                    place: state.place,
                 }),
                 // A removal says null. A state another app put there names no `gaff`, so it says
                 // nothing about this room and is left out.
@@ -412,6 +508,15 @@ impl Replica {
             let fresh = peers.get(&client).is_none_or(|seen| seen.clock < clock);
 
             if fresh {
+                if let Some(peer) = &peer
+                    && peer.agent
+                {
+                    self.steps
+                        .lock()
+                        .unwrap_or_else(|held| held.into_inner())
+                        .push_back(peer.clone());
+                }
+
                 peers.insert(client, Seen { clock, peer });
             }
         }
@@ -937,13 +1042,53 @@ mod tests {
             vec![Peer {
                 name: "Tudor".to_string(),
                 agent: false,
-                block: 12
+                block: Some(12),
+                progress: None,
+                place: None
             }]
         );
 
         // A window removes itself from the room, and the peer goes with it.
         there
             .aware(&removed(here.client, 2))
+            .expect("a valid awareness update");
+        assert!(there.peers().is_empty(), "a removed peer still stands");
+
+        // An agent peer carries the step the run reported, as its code.
+        let raw = awareness(
+            7,
+            1,
+            "{\"gaff\":{\"name\":\"You\",\"agent\":true,\"line\":2,\"progress\":\"insert_markdown\",\"place\":{\"kind\":\"heading\",\"text\":\"Ticket\"}}}",
+        );
+
+        there.aware(&raw).expect("a valid awareness update");
+        assert_eq!(
+            there.peers(),
+            vec![Peer {
+                name: "You".to_string(),
+                agent: true,
+                block: Some(2),
+                progress: Some("insert_markdown".to_string()),
+                place: Some(Place {
+                    kind: "heading".to_string(),
+                    text: Some("Ticket".to_string())
+                })
+            }]
+        );
+
+        // A progress state with no line marks no block, so an agent that only thinks never
+        // lands a band on block 0.
+        let thinking = awareness(
+            7,
+            2,
+            "{\"gaff\":{\"name\":\"You\",\"agent\":true,\"line\":null,\"progress\":\"thinking\"}}",
+        );
+
+        there.aware(&thinking).expect("a valid awareness update");
+        assert_eq!(there.peers()[0].block, None);
+
+        there
+            .aware(&removed(7, 3))
             .expect("a valid awareness update");
         assert!(there.peers().is_empty(), "a removed peer still stands");
     }
@@ -988,7 +1133,7 @@ mod tests {
         here.aware(&state_update(9, 4, "Tudor", 9))
             .expect("a valid awareness update");
 
-        assert_eq!(here.peers()[0].block, 3);
+        assert_eq!(here.peers()[0].block, Some(3));
     }
 
     fn state_update(client: u64, clock: u64, name: &str, block: usize) -> Vec<u8> {
@@ -998,7 +1143,9 @@ mod tests {
             &state_of(&Aware {
                 name: name.to_string(),
                 agent: false,
-                block,
+                block: Some(block),
+                progress: None,
+                place: None,
             }),
         )
     }

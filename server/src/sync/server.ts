@@ -27,8 +27,15 @@ export { BLOCKS } from './blocks.ts'
 export type Room = {
   read: <T>(view: (doc: Y.Doc) => T) => Promise<T>
   transact: (write: (doc: Y.Doc) => void) => Promise<void>
-  // Where the run stands in the document, so every window draws it. Null clears it.
-  aware: (state: { name: string; line: number } | null) => Promise<void>
+  // Where the run stands in the document and what it is doing, so every window draws it. Null clears it.
+  aware: (
+    state: {
+      name: string
+      line?: number | null
+      progress?: string
+      place?: { kind: string; text?: string } | null
+    } | null,
+  ) => Promise<void>
   close: () => Promise<void>
 }
 
@@ -126,7 +133,13 @@ export function createSync(em: EntityManager) {
           if (state === null) {
             awareness.setLocalState(null)
           } else {
-            awareness.setLocalStateField('gaff', { ...state, agent: true })
+            // A progress-only update keeps the line the last write reported, and a write-only
+            // update keeps the step the run last reported. The whole state is set because the
+            // document's awareness starts null, and a field update on a null state is dropped.
+            const local = awareness.getLocalState() ?? {}
+            const held = local.gaff as Record<string, unknown> | undefined
+
+            awareness.setLocalState({ ...local, gaff: { ...held, ...state, agent: true } })
           }
         },
         close: () => connection.disconnect(),

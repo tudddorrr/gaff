@@ -7,8 +7,11 @@ import { createServer } from 'node:http'
 // block's source, so a flow proves the connector and the citation end to end.
 const HEADING = '## Ticket ABC-1'
 const BODY = 'A body the model wrote.'
+const MARKDOWN = process.env.STUB_MARKDOWN ?? `${HEADING}\n\n${BODY}`
 const ANSWER = 'I wrote the block.'
 const CARD = process.env.STUB_CARD ?? ''
+// A delay before each answer, so a flow can watch the window while a run works.
+const DELAY = Number(process.env.STUB_DELAY ?? 0)
 
 type Body = { messages?: unknown }
 type Message = { role?: string; content?: unknown; tool_calls?: unknown[] }
@@ -81,7 +84,9 @@ function answer(calls: number, body: Body): Message {
     }
 
     if (calls === 1) {
-      return call('call_2', 'insert_markdown', { markdown: lastAnswer(body.messages) })
+      return call('call_2', 'edit_document', {
+        edits: [{ op: 'insert', markdown: lastAnswer(body.messages) }],
+      })
     }
 
     if (calls === 2) {
@@ -96,7 +101,9 @@ function answer(calls: number, body: Body): Message {
   }
 
   if (calls === 0) {
-    return call('call_1', 'insert_markdown', { markdown: `${HEADING}\n\n${BODY}` })
+    return call('call_1', 'edit_document', {
+      edits: [{ op: 'insert', markdown: MARKDOWN }],
+    })
   }
 
   return { role: 'assistant', content: ANSWER }
@@ -110,7 +117,11 @@ const server = createServer((request, response) => {
   request.on('data', (chunk) => {
     raw += String(chunk)
   })
-  request.on('end', () => {
+  request.on('end', async () => {
+    if (DELAY > 0) {
+      await new Promise((resolve) => setTimeout(resolve, DELAY))
+    }
+
     const body: Body = raw === '' ? {} : (JSON.parse(raw) as Body)
     const message = answer(calls, body)
 

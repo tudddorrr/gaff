@@ -1,10 +1,12 @@
+use std::time::Duration;
+
 use rune::{Cx, Drag, El, Key, KeyEvent, Tx, col, el, row};
 use rune_kit::Kit;
 
 use crate::drag::{DWELL, Dwell};
 use crate::keys::{self, Action};
 use crate::screen::{Mark, Screen};
-use crate::theme::{self, GRIP};
+use crate::theme::{self, GRIP, space};
 use crate::tree::{Drop, Row};
 
 pub(crate) mod blocks;
@@ -77,6 +79,19 @@ fn workspace(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {
         .filter(|_| s.chat_open)
         .map(|_| chat::chat(s, k));
 
+    let chat_shown = room.is_some();
+    let window_w = cx.window_size().0;
+    let middle = (window_w
+        - s.sidebar
+        - theme::GRIP * 2.0
+        - match chat_shown {
+            true => s.chat_width + space::SM,
+            false => 0.0,
+        })
+    .max(0.0);
+    let bar_min = (middle * 0.5)
+        .max(theme::BAR_MIN)
+        .min((middle - space::XXXL * 2.0).max(0.0));
     let mut panels = row()
         .key("work")
         .w_full()
@@ -84,7 +99,7 @@ fn workspace(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {
         .min_h(0.0)
         .child(sidebar::sidebar(s, k))
         .child(grip(s, Edge::Sidebar))
-        .child(editor::pane(s, &theme::doc_kit(), cx));
+        .child(editor::pane(s, &theme::doc_kit(), cx, bar_min));
 
     if let Some(room) = room {
         panels = panels.child(grip(s, Edge::Chat)).child(room);
@@ -386,6 +401,28 @@ fn in_title(tx: &Tx) -> bool {
 /// closed folder a carried row has rested on long enough to open.
 pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     let mut changed = s.received();
+
+    changed |= s.tick_status(seconds);
+
+    if s.status_pending() {
+        tx.wake_after(Duration::from_millis(650));
+    }
+
+    if let Some(wait) = s.mark_wake(seconds) {
+        tx.wake_after(wait);
+    }
+
+    if let Some(wait) = s.bar_wake() {
+        tx.wake_after(wait);
+    }
+
+    if let Some(wait) = s.status_roll_wake() {
+        tx.wake_after(wait);
+    }
+
+    if let Some(wait) = s.thinking_wake(seconds) {
+        tx.wake_after(wait);
+    }
 
     // The field a person just asked for takes the keyboard: the bar's search while it shows, the
     // document's own when a document opens. The ask repeats until the field takes it, because the

@@ -275,6 +275,40 @@ export function toMarkdown(blocks: StoredBlock[]): string {
   return out
 }
 
+function bareId(id: string): string {
+  return id.replace(/^b_/, '').replaceAll('-', '')
+}
+
+// A short handle from each block's stored id, lengthened past 8 characters when two blocks share
+// the same prefix. The handle is computed, never stored.
+export function blockHandle(id: string, blocks: StoredBlock[]): string {
+  const raw = bareId(id)
+  const others = blocks.filter((block) => block.id !== id).map((block) => bareId(block.id))
+  let length = 8
+
+  while (
+    length < raw.length &&
+    others.some((other) => other.slice(0, length) === raw.slice(0, length))
+  ) {
+    length += 1
+  }
+
+  return `b:${raw.slice(0, length)}`
+}
+
+// The document as the model reads it: markdown with each block's handle in front of it.
+export function toHandledMarkdown(blocks: StoredBlock[]): string {
+  let numbered = 0
+
+  return blocks
+    .map((block) => {
+      numbered = block.kind === 'numbered' ? numbered + 1 : 0
+
+      return `[${blockHandle(block.id, blocks)}] ${blockMarkdown(block, numbered)}`
+    })
+    .join('\n\n')
+}
+
 // The blocks a document holds now. An entry the room cannot read is skipped, so one bad block
 // never hides the rest of the document.
 export function readBlocks(doc: Y.Doc): StoredBlock[] {

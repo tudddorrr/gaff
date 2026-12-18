@@ -43,6 +43,12 @@ pub const TOPBAR: f32 = 44.;
 // A readable column of text. The document and the settings form each take one.
 pub const DOC: f32 = 720.;
 
+// The narrowest the floating agent bar goes, beside its half-pane minimum.
+pub const BAR_MIN: f32 = 280.;
+
+// Extra air under the document's last block, so it can scroll clear of the floating agent bar.
+pub const OVERSCROLL: f32 = 160.;
+
 // The document's title, drawn at the largest heading's size with air above and below it.
 pub const TITLE: f32 = 56.;
 

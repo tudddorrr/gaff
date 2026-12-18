@@ -5,6 +5,7 @@ import type { AgentRunId, DocumentId, UserId } from '../db/ids.ts'
 import type { Room, Rooms } from '../sync/server.ts'
 import type { Credentials } from './agents.ts'
 import type { ChatEntry } from './chat.ts'
+import type { Place } from './tools.ts'
 import { newId } from '../db/ids.ts'
 import { firstAgent } from './agents.ts'
 import { appendChat, readChat } from './chat.ts'
@@ -19,7 +20,7 @@ const HISTORY = 20
 
 const SYSTEM = [
   'You write in a shared markdown document.',
-  'Use insert_markdown to add a block, replace_region to rewrite a block you wrote before, and delete_region to remove one.',
+  'Use read_document to get a handle for every block. Use edit_document to insert, replace, delete, or edit text in blocks. Use lock_blocks and unlock_blocks to claim blocks while editing them.',
   'Use read_trello_card when the person names a Trello card, and list_trello_cards to see what a board holds.',
   'Answer in the chat in a few sentences. Do not repeat a block you just wrote.',
 ].join(' ')
@@ -81,10 +82,34 @@ async function say(room: Room, entry: ChatEntry): Promise<void> {
   }
 }
 
+// The current step rides awareness, so every window and a late joiner read it from the room
+// and no progress line is written into the log. A report that fails loses only the live line.
+async function progress(run: Run, step: string, place?: Place, line?: number): Promise<void> {
+  try {
+    await run.room.aware({
+      name: run.profile.name,
+      progress: step,
+      // A step that changes nothing carries no place or line, and clears the ones before it.
+      place: place ?? null,
+      line: line ?? null,
+    })
+    // One turn of the event loop, so the awareness flush carries this state before the next
+    // step overwrites it. A short write otherwise flashes past unbroadcast.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  } catch (error) {
+    console.error(`gaff: agent run ${run.runId} could not report ${step}`, error)
+  }
+}
+
 async function answer(run: Run): Promise<void> {
   try {
+    await progress(run, 'thinking')
     const history = await run.room.read(readChat)
     const result = await generateText({
+      // Each model call is a thinking step, and each tool call replaces it until the next one.
+      onStepStart: async () => {
+        await progress(run, 'thinking')
+      },
       model: model(run),
       system:
         run.profile.instructions === null ? SYSTEM : `${SYSTEM}\n\n${run.profile.instructions}`,
@@ -97,9 +122,11 @@ async function answer(run: Run): Promise<void> {
         em: run.em,
         document: run.document,
         owner: run.author,
+        runId: run.runId,
         name: run.profile.name,
         last: null,
         from: null,
+        progress: (step, place, line) => progress(run, step, place, line),
       }),
       stopWhen: stepCountIs(MAX_STEPS),
       // A level the model lists is the level it reasons at. A model with no levels sends none.
