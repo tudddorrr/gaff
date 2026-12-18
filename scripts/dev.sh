@@ -3,6 +3,14 @@ set -e
 
 cd "$(dirname "$0")/.."
 
+cargo_run() {
+  if command -v mbx >/dev/null 2>&1; then
+    mbx "$@"
+  else
+    cargo "$@"
+  fi
+}
+
 { [ -f server/.env ] && [ -d server/node_modules ]; } || sh scripts/setup.sh
 
 # A killed server skips unpublish, so server.url can name a dead port.
@@ -14,7 +22,7 @@ up() {
 
 # The build and the server boot do not wait on each other.
 echo "building client..." >&2
-cargo build -p gaff &
+cargo_run build -p gaff &
 build=$!
 
 if ! up; then

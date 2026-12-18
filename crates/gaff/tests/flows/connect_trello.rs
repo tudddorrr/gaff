@@ -255,8 +255,10 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
 
     press_label(&mut test, text(Message::Save).as_ref());
 
-    eventually(&mut test, "the saved row", |screen| screen.contains(NAME));
-    settle(&mut test);
+    // The name is already in the form, so wait for the dialog to go to know the save answered.
+    eventually(&mut test, "the saved row", |screen| {
+        screen.contains(NAME) && !screen.contains(text(Message::Save).as_ref())
+    });
 
     // The trash asks first, and the card says only that it cannot be undone.
     press_label(&mut test, text(Message::Remove).as_ref());
