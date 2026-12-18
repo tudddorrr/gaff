@@ -52,8 +52,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
+      - uses: jdx/mr-boxington-action@v1
       - run: pnpm -C server install --frozen-lockfile
       - run: cargo fmt --all --check
-      - run: cargo clippy -p gaff --all-targets -- -D warnings
-      - run: cargo test -p gaff
+      - run: mbx clippy -p gaff --all-targets -- -D warnings
+      - run: mbx test -p gaff
