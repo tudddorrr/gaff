@@ -138,7 +138,7 @@ async fn two_people_see_where_each_other_works() {
             first
                 .peers()
                 .iter()
-                .any(|peer| peer.name == "Sam" && peer.block == 12)
+                .any(|peer| peer.name == "Sam" && peer.block == Some(12))
         },
     )
     .await;

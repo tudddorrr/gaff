@@ -33,7 +33,7 @@ One port, one log. A Rust replica edits a document over a websocket that shares 
 ## Not now
 
 - Snapshots and pruning. Opening a room costs one pass over its whole log until step 6 bounds it.
-- Presence and cursors. The Rust client ignores awareness frames and sends none.
+- A person's activity. Awareness carries each window's caret block and a run's current step. What a person is doing beyond the block their caret stands in is not carried.
 - A visible editor. Step 2 binds `Y.Text` to the window.
 - A lock outside the room. Two machines reach the same document through its own `locks` map.
 - Server or agent writes. Only an authenticated connection can change a document, so every row has an actor. Step 3 adds the agent, and it joins the same way.

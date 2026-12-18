@@ -84,6 +84,29 @@ pub enum Message {
     FirstMessage,
     AgentBusy,
     AgentNotSetUp,
+    AgentThinking,
+    AgentThinkingWith {
+        dots: usize,
+    },
+    AgentReadingDocument,
+    AgentWritingBlock,
+    AgentRewritingBlock,
+    AgentRemovingBlock,
+    AgentReadingCard,
+    AgentListingCards,
+    AgentCheckingSources,
+    AgentEditingBlock,
+    AgentLockingBlock,
+    AgentUnlockingBlock,
+    AgentWritingIn {
+        place: String,
+    },
+    AgentRewritingIn {
+        place: String,
+    },
+    AgentRemovingIn {
+        place: String,
+    },
     NoAgentYet,
     NoAgentsYet,
     NoAgentText,
@@ -244,6 +267,27 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::FirstMessage => fixed("Send your first message"),
         Message::AgentBusy => fixed("An agent is already working on this document."),
         Message::AgentNotSetUp => fixed("Set up your agent first."),
+        Message::AgentThinking => fixed("Thinking..."),
+        Message::AgentThinkingWith { dots } => Cow::Owned(format!("Thinking{}", ".".repeat(dots))),
+        Message::AgentReadingDocument => fixed("Reading the document"),
+        Message::AgentWritingBlock => fixed("Writing a block"),
+        Message::AgentRewritingBlock => fixed("Rewriting a block"),
+        Message::AgentRemovingBlock => fixed("Removing a block"),
+        Message::AgentReadingCard => fixed("Reading a Trello card"),
+        Message::AgentListingCards => fixed("Listing Trello cards"),
+        Message::AgentCheckingSources => fixed("Checking the sources"),
+        Message::AgentEditingBlock => fixed("Editing a block"),
+        Message::AgentLockingBlock => fixed("Locking a block"),
+        Message::AgentUnlockingBlock => fixed("Unlocking a block"),
+        Message::AgentWritingIn { place } => {
+            Cow::Owned(format!("Writing a block in \u{201c}{place}\u{201d}"))
+        }
+        Message::AgentRewritingIn { place } => {
+            Cow::Owned(format!("Rewriting \u{201c}{place}\u{201d}"))
+        }
+        Message::AgentRemovingIn { place } => {
+            Cow::Owned(format!("Removing \u{201c}{place}\u{201d}"))
+        }
         Message::NoAgentYet => fixed("No agent yet"),
         Message::NoAgentsYet => fixed("No agents yet."),
         Message::AddAgent => fixed("Add agent"),

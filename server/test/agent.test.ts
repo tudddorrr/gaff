@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net'
+import { HocuspocusProvider } from '@hocuspocus/provider'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -12,8 +13,9 @@ process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-agent-'))
 process.env.GAFF_PORT = '0'
 
 const { CHAT } = await import('../src/agent/chat.ts')
-const { LOCKS } = await import('../src/agent/locks.ts')
+const { LOCKS, claimsOf, lockBlocks, unlockBlocks } = await import('../src/agent/locks.ts')
 const { readBlocks, toMarkdown } = await import('../src/sync/blocks.ts')
+const { token } = await import('../src/sync/token.ts')
 const { AgentEditSource } = await import('../src/db/entities/AgentEditSource.ts')
 const { DocumentUpdate } = await import('../src/db/entities/DocumentUpdate.ts')
 
@@ -189,15 +191,22 @@ test('a message and its answers land in the room, and the block refreshes in pla
   const documentId = await document('Ticket notes')
 
   script.push(
-    () => called('insert_markdown', { markdown: '# From the ticket\n\nfirst body' }),
+    () =>
+      called('edit_document', {
+        edits: [{ op: 'insert', markdown: '# From the ticket\n\nfirst body' }],
+      }),
     (body) => {
-      const region = /wrote region (r_[\w-]+)/.exec(JSON.stringify(body))
+      const found = /wrote region r_[\w-]+ blocks (b:[0-9a-f]+) (b:[0-9a-f]+)/.exec(
+        JSON.stringify(body),
+      )
 
-      assert.ok(region, 'the model is told the region it just wrote')
+      assert.ok(found, 'the model is told the handles of the blocks it just wrote')
 
-      return called('replace_region', {
-        region: region[1],
-        markdown: '# From the ticket\n\nsecond body',
+      return called('edit_document', {
+        edits: [
+          { op: 'replace', block: found[1], markdown: '# From the ticket\n\nsecond body' },
+          { op: 'delete', from: found[2] },
+        ],
       })
     },
     () => said('I wrote the block.'),
@@ -237,7 +246,7 @@ test('a message and its answers land in the room, and the block refreshes in pla
     .fork()
     .find(AgentEditSource, { document: documentId, editId: regionIn(blocks) })
 
-  assert.equal(sources.length, 2)
+  assert.equal(sources.length, 1)
   assert.equal(sources[0]?.summary, '# From the ticket')
 
   // The room's chat is the prompt, and the person's own words reached the model.
@@ -401,6 +410,196 @@ test('a check asks the gateway before anything is saved', async () => {
 
   assert.equal(empty.status, 400)
   assert.deepEqual(empty.body.error, { code: 'field_required', params: { field: 'key' } })
+})
+
+test('a run reports thinking in awareness while it works, and keeps no trail after', async () => {
+  await setup()
+  const documentId = await document('Watched document')
+  let release = () => {}
+
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+
+  script.push(async () => {
+    await held
+
+    return said('Thought about it.')
+  })
+
+  const provider = new HocuspocusProvider({
+    url: app.url.replace(/^http/, 'ws'),
+    name: documentId,
+    token: token(app.owner, 'user'),
+    document: new Y.Doc(),
+  })
+
+  const agentState = () => {
+    const awareness = provider.awareness
+
+    if (awareness === null) {
+      return undefined
+    }
+
+    for (const state of awareness.getStates().values()) {
+      const gaff = (state as Record<string, unknown>).gaff as
+        | { agent?: unknown; progress?: unknown }
+        | undefined
+
+      if (gaff?.agent === true) {
+        return gaff
+      }
+    }
+
+    return undefined
+  }
+
+  try {
+    await waitFor('the observing window to sync', async () => provider.synced)
+    assert.equal((await ask(documentId, 'Think out loud')).status, 202)
+
+    await waitFor(
+      'the thinking state in awareness',
+      async () => agentState()?.progress === 'thinking',
+    )
+
+    release()
+    await waitFor(
+      'the reply in the chat',
+      async () => (await replayed(documentId)).chat.length === 2,
+    )
+    await waitFor('the agent to leave awareness', async () => agentState() === undefined)
+
+    const { chat } = await replayed(documentId)
+
+    assert.deepEqual(
+      chat.map((entry: { text: string }) => entry.text),
+      ['Think out loud', 'Thought about it.'],
+    )
+  } finally {
+    release()
+    provider.destroy()
+  }
+})
+
+test('a write streams into the room in chunks', async () => {
+  await setup()
+  const documentId = await document('Streaming document')
+  const body = `# Ticket\n\n${'word '.repeat(80)}`.trim()
+
+  script.push(
+    () => called('edit_document', { edits: [{ op: 'insert', markdown: body }] }),
+    () => said('Streamed.'),
+  )
+
+  const doc = new Y.Doc()
+  const provider = new HocuspocusProvider({
+    url: app.url.replace(/^http/, 'ws'),
+    name: documentId,
+    token: token(app.owner, 'user'),
+    document: doc,
+  })
+
+  const reported: string[] = []
+
+  provider.awareness?.on('change', () => {
+    for (const state of provider.awareness?.getStates().values() ?? []) {
+      const gaff = (state as Record<string, unknown>).gaff as
+        | { progress?: unknown; place?: { text?: unknown } | null }
+        | undefined
+
+      if (typeof gaff?.progress === 'string') {
+        reported.push(`${gaff.progress}:${gaff.place?.text ?? ''}`)
+      }
+    }
+  })
+
+  try {
+    await waitFor('the observing window to sync', async () => provider.synced)
+    assert.equal((await ask(documentId, 'Write a long block')).status, 202)
+
+    const seen = new Set<number>()
+    const deadline = Date.now() + WAIT_MS
+
+    while (Date.now() < deadline) {
+      seen.add(readBlocks(doc).reduce((length, block) => length + block.text.length, 0))
+
+      if ((await replayed(documentId)).chat.length === 2) {
+        break
+      }
+
+      await sleep(PATIENCE_MS)
+    }
+
+    const { text, blocks } = await replayed(documentId)
+    const full = blocks.reduce((length, block) => length + block.text.length, 0)
+
+    assert.match(text, /word word word/)
+    assert.ok(
+      reported.includes('insert_markdown:Ticket'),
+      `the write reported no place, only ${[...new Set(reported)].join(', ')}`,
+    )
+    assert.ok(
+      [...seen].some((length) => length > 0 && length < full),
+      `no partial write was seen, only ${[...seen].sort((one, other) => one - other).join(', ')}`,
+    )
+  } finally {
+    provider.destroy()
+    doc.destroy()
+  }
+})
+
+test('edit_document inserts between blocks and edits words inside a block', async () => {
+  await setup()
+  const documentId = await document('Insert and edit')
+
+  script.push(
+    () => called('edit_document', { edits: [{ op: 'insert', markdown: '# Top\n\nold words' }] }),
+    (body) => {
+      const found = /wrote region r_[\w-]+ blocks (b:[0-9a-f]+) (b:[0-9a-f]+)/.exec(
+        JSON.stringify(body),
+      )
+
+      assert.ok(found, 'the model is told both handles')
+
+      return called('edit_document', {
+        edits: [
+          { op: 'insert', after: found[1], markdown: 'Middle' },
+          { op: 'edit', block: found[2], find: 'old', replace: 'new' },
+        ],
+      })
+    },
+    () => said('Inserted and edited.'),
+  )
+
+  assert.equal((await ask(documentId, 'Make it so')).status, 202)
+  await waitFor('the reply in the chat', async () => (await replayed(documentId)).chat.length === 2)
+
+  assert.equal((await replayed(documentId)).text, '# Top\n\nMiddle\n\nnew words')
+})
+
+test('block claims refuse another run and release with the run', () => {
+  const doc = new Y.Doc()
+  const one = '00000000-0000-4000-8000-000000000001' as never
+  const two = '00000000-0000-4000-8000-000000000002' as never
+  const owner = app.owner
+
+  assert.deepEqual(
+    lockBlocks(doc, {
+      runId: one,
+      ownerId: owner,
+      blocks: ['b1', 'b2'],
+      until: Date.now() + 60000,
+    }),
+    { ok: true },
+  )
+  assert.ok(
+    'conflict' in
+      lockBlocks(doc, { runId: two, ownerId: owner, blocks: ['b2'], until: Date.now() + 60000 }),
+  )
+  assert.equal(claimsOf(doc).length, 1)
+  assert.equal(unlockBlocks(doc, one, null), 2)
+  assert.equal(claimsOf(doc).length, 0)
 })
 
 test('the writer of a chat line is named by the users route', async () => {

@@ -1,13 +1,14 @@
-use rune::{Cx, El, Link, ScrollSpec, TextStyle, Transition, Tx, col, row, text};
+use rune::{Cx, El, Link, ScrollSpec, TextStyle, Transition, Tx, col, el, row, text};
 use rune_kit::{Button, ControlSize, Kit, TextArea, TextInput};
 
+use crate::icons as marks;
 use crate::screen::{Chosen, HoveredLink, Screen};
 use crate::text::{self as words, Message};
 use crate::theme::{self, font, space, stroke};
 use crate::ui::blocks;
 use crate::ui::markdown;
 
-pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {
+pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
     // The pane shares the row with the tree and the chat, so it takes what they leave.
     let Some(_) = s.open else {
         return empty(s, k);
@@ -50,49 +51,150 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {
         index += 1;
     }
 
-    row()
+    // A readable column, 32 either side, so the text never runs the window's whole width.
+    let doc = col()
+        .key("doc")
+        .w_full()
+        .max_w(theme::DOC)
+        .grow(1.0)
+        .min_h(0.0)
+        // The document grows past the window, so the pane scrolls it and the caret follows.
+        .child(
+            col()
+                .key("doc-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(
+                    col()
+                        .key("doc-text")
+                        .w_full()
+                        .pt(space::XXXL)
+                        .pb(theme::OVERSCROLL)
+                        .px(space::XXXL)
+                        .gap(space::XXL)
+                        .child(title(s, k))
+                        .child(
+                            col()
+                                .key("blocks")
+                                .w_full()
+                                .selection_group(true)
+                                .on_selection_change(selection_changed)
+                                .children(views),
+                        ),
+                ),
+        );
+
+    let mut pane = row()
         .key("pane")
         .grow(1.0)
         .h_full()
         .min_w(0.0)
         .fill(k.c.page)
         .justify_center()
-        // A readable column, 32 either side, so the text never runs the window's whole width.
+        .child(doc);
+
+    // The agent's bar floats over the foot of the middle column, so the page never shifts when
+    // a run starts or stops.
+    if let Some((name, step, rise)) = s.agent_bar() {
+        pane = pane.child(agent_bar(
+            k,
+            BarView {
+                name,
+                step,
+                prev: s.agent_status_prev(),
+                roll: s.status_roll,
+                provider: s.agent_provider(),
+                rise,
+                min: bar_min,
+            },
+        ));
+    }
+
+    pane
+}
+
+// The floating bar at the foot of the document while an agent is present: who is here, and
+// what it is doing. Pinned over the page so it never pushes the text down.
+struct BarView {
+    name: String,
+    step: Message,
+    prev: Option<Message>,
+    roll: f32,
+    provider: String,
+    rise: f32,
+    min: f32,
+}
+
+fn agent_bar(k: &Kit, bar: BarView) -> El {
+    let BarView {
+        name,
+        step,
+        prev,
+        roll,
+        provider,
+        rise,
+        min,
+    } = bar;
+    let slide = space::XXXXL + space::LG;
+    let bottom = space::LG - (1.0 - rise) * slide;
+
+    row()
+        .key("agent-bar-wrap")
+        .pin(Some(0.0), None, Some(0.0), Some(bottom))
+        .justify_center()
         .child(
-            col()
-                .key("doc")
-                .w_full()
-                .max_w(theme::DOC)
-                .grow(1.0)
-                .min_h(0.0)
+            row()
+                .key("agent-bar")
+                .h(space::XXXXL)
+                .px(space::LG)
+                .gap(space::MD)
+                .items_center()
+                .min_w(min)
+                .radius(k.radius.sm)
+                .border(stroke::HAIRLINE, k.c.border_base)
+                .fill(k.c.bg_base)
                 .child(
-                    // The document grows past the window, so the pane scrolls it and the caret
-                    // follows.
-                    col()
-                        .key("doc-scroll")
-                        .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
-                        .scroll(ScrollSpec::default())
+                    rune::icon(marks::provider(&provider), theme::font::MD).color(k.c.text_muted),
+                )
+                .child(text(name).font(k.ty.ui_medium).color(k.c.text_accent))
+                .child({
+                    let (shown, dy, alpha) = match &prev {
+                        None => (step, 0.0, 1.0),
+                        Some(old) if roll < 0.5 => {
+                            let t = roll * 2.0;
+                            (old.clone(), -t * space::SM, 1.0 - t)
+                        }
+                        Some(_) => {
+                            let t = (roll - 0.5) * 2.0;
+                            (step, (1.0 - t) * space::SM, t)
+                        }
+                    };
+
+                    row()
+                        .key("agent-bar-step")
+                        .h(space::XL)
+                        .items_center()
+                        .shrink()
+                        .min_w(0.0)
                         .child(
-                            col()
-                                .key("doc-text")
-                                .w_full()
-                                .pt(space::XXXL)
-                                .pb(space::XXXL)
-                                .px(space::XXXL)
-                                .gap(space::XXL)
-                                .child(title(s, k))
+                            row()
+                                .h(space::XL)
+                                .items_center()
+                                .mt(dy)
+                                .opacity(alpha)
                                 .child(
-                                    col()
-                                        .key("blocks")
-                                        .w_full()
-                                        .selection_group(true)
-                                        .on_selection_change(selection_changed)
-                                        .children(views),
+                                    text(words::text(shown).into_owned())
+                                        .font(k.ty.small)
+                                        .color(k.c.text_base)
+                                        .max_lines(1)
+                                        .truncate()
+                                        .shrink()
+                                        .min_w(0.0),
                                 ),
-                        ),
-                ),
+                        )
+                }),
         )
 }
 
@@ -161,8 +263,15 @@ fn selection_changed(s: &mut Screen, change: &rune::SelectionChange, tx: &mut Tx
     };
     let texts = selection.texts();
     let key = format!("read-{focused}");
+    let editable = s
+        .blocks
+        .iter()
+        .find(|block| block.id == focused)
+        .is_some_and(|block| {
+            !matches!(block.kind, markdown::Block::Image | markdown::Block::Video)
+        });
 
-    if texts.len() == 1 && texts[0].key() == Some(key.as_str()) {
+    if editable && texts.len() == 1 && texts[0].key() == Some(key.as_str()) {
         if let Some(block) = s.blocks.iter_mut().find(|block| block.id == focused) {
             let range = texts[0].range();
             let read = markdown::block_read(block.kind, &block.edit.text, &k);
@@ -193,16 +302,23 @@ fn selection_changed(s: &mut Screen, change: &rune::SelectionChange, tx: &mut Tx
 fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
     let block = &s.blocks[index];
     let id = block.id.clone();
-    let peer = s.peers.iter().find(|peer| peer.block == index);
+    let agent = s.agent_marks_block(index);
+    let locked = s.block_locked(index);
+    let peer = s
+        .peers
+        .iter()
+        .find(|peer| !peer.agent && peer.block == Some(index));
     let drawn = markdown::block_draw(block.kind, &block.edit.text, k);
     let field_key = Screen::block_key(&id);
-    let focused = s.focused_block.as_ref() == Some(&id);
+    let embedded = matches!(block.kind, markdown::Block::Image | markdown::Block::Video);
+    let focused = !embedded && s.focused_block.as_ref() == Some(&id);
 
     let field = |s: &Screen| {
         let _ = s;
 
         TextArea::new(&block.edit)
             .plain()
+            .read_only(locked)
             .label(words::text(Message::Document).into_owned())
             .width(None)
             .auto_grow(1, 10000)
@@ -245,155 +361,192 @@ fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
             content = content.child(field(s).pin(Some(0.0), Some(0.0), Some(0.0), None).w_full());
         }
 
-        content.child(read(k, block.kind, &block.edit.text, &id, focused))
+        content.child(read(k, block.kind, &block.edit.text, &id, focused, locked))
     };
 
-    let mut view =
-        match block.kind {
-            markdown::Block::Heading(_) => col()
-                .key(format!("wrap-{id}"))
-                .w_full()
-                .pt(theme::block::HEADING_BEFORE)
-                .pb(theme::block::HEADING_AFTER)
-                .child(body),
-            markdown::Block::Bullet | markdown::Block::Numbered => {
-                let mark = match block.kind {
-                    markdown::Block::Bullet => words::text(Message::BulletMark).into_owned(),
-                    _ => format!("{numbered}."),
-                };
+    let content = match block.kind {
+        markdown::Block::Heading(_) => col().w_full().child(body),
+        markdown::Block::Bullet | markdown::Block::Numbered => {
+            let mark = match block.kind {
+                markdown::Block::Bullet => words::text(Message::BulletMark).into_owned(),
+                _ => format!("{numbered}."),
+            };
 
-                col()
-                    .key(format!("wrap-{id}"))
+            col().w_full().child(
+                row()
+                    .key("list-row")
                     .w_full()
-                    .pt(theme::block::LIST_BEFORE)
-                    .pb(theme::block::LIST_AFTER)
-                    .child(
-                        row()
-                            .key("list-row")
-                            .w_full()
-                            .items_start()
-                            .child(
-                                col().key("list-mark").w(space::XXL).center().child(
-                                    text(mark).font(k.ty.ui).color(k.c.text_muted).max_lines(1),
-                                ),
-                            )
-                            .child(col().key("list-field").grow(1.0).min_w(0.0).child(body)),
-                    )
-            }
-            markdown::Block::Quote => col()
-                .key(format!("wrap-{id}"))
-                .w_full()
-                .pt(theme::block::EMBED_BEFORE)
-                .pb(theme::block::EMBED_AFTER)
-                .child(
-                    row()
-                        .key("quote-row")
-                        .w_full()
-                        .fill(k.c.layer_01)
-                        .border_sides([stroke::MARKER, 0.0, 0.0, 0.0], k.c.border_strong)
-                        .pl(space::SM)
-                        .child(col().key("quote-field").grow(1.0).min_w(0.0).child(body)),
-                ),
-            markdown::Block::Code => col()
-                .key(format!("wrap-{id}"))
-                .w_full()
-                .pt(theme::block::EMBED_BEFORE)
-                .pb(theme::block::EMBED_AFTER)
-                .child(
-                    col()
-                        .key("code-box")
-                        .w_full()
-                        .fill(k.c.layer_02)
-                        .radius(k.radius.md)
-                        .padding(space::SM)
-                        .child(body),
-                ),
-            markdown::Block::Table => col()
-                .key(format!("wrap-{id}"))
-                .w_full()
-                .pt(theme::block::EMBED_BEFORE)
-                .pb(theme::block::EMBED_AFTER)
-                .child(
-                    col()
-                        .key("table-box")
-                        .w_full()
-                        .border(stroke::HAIRLINE, k.c.border_base)
-                        .radius(k.radius.md)
-                        .padding(space::SM)
-                        .child(body),
-                ),
-            markdown::Block::Image | markdown::Block::Video => {
-                let (icon, label) = match block.kind {
-                    markdown::Block::Image => (
-                        &crate::icons::IMAGE,
-                        words::text(Message::ImageBlock).into_owned(),
-                    ),
-                    _ => (
-                        &crate::icons::VIDEO,
-                        words::text(Message::VideoBlock).into_owned(),
-                    ),
-                };
-                let caption = match &block.alt {
-                    Some(alt) if !alt.is_empty() => alt.clone(),
-                    _ => block.edit.text.clone(),
-                };
-
-                col()
-                    .key(format!("wrap-{id}"))
-                    .w_full()
-                    .pt(theme::block::EMBED_BEFORE)
-                    .pb(theme::block::EMBED_AFTER)
+                    .items_start()
                     .child(
                         col()
-                            .key(format!("embed-{id}"))
-                            .w_full()
-                            .h(theme::block::EMBED_HEIGHT)
-                            .fill(k.c.layer_02)
-                            .radius(k.radius.md)
+                            .key("list-mark")
+                            .w(space::XXL)
                             .center()
-                            .gap(space::SM)
-                            .child(rune::icon(icon, space::XXL).color(k.c.icon_muted))
-                            .child(
-                                text(label)
-                                    .font(k.ty.small)
-                                    .color(k.c.text_muted)
-                                    .max_lines(1),
-                            )
-                            .child(
-                                text(caption)
-                                    .font(k.ty.small)
-                                    .color(k.c.text_faint)
-                                    .max_lines(2),
-                            ),
+                            .child(text(mark).font(k.ty.ui).color(k.c.text_muted).max_lines(1)),
                     )
-            }
-            markdown::Block::Text => col()
-                .key(format!("wrap-{id}"))
+                    .child(col().key("list-field").grow(1.0).min_w(0.0).child(body)),
+            )
+        }
+        markdown::Block::Quote => col().w_full().child(
+            row()
+                .key("quote-row")
                 .w_full()
-                .pt(theme::block::TEXT_BEFORE)
-                .pb(theme::block::TEXT_AFTER)
+                .fill(k.c.layer_01)
+                .border_sides([stroke::MARKER, 0.0, 0.0, 0.0], k.c.border_strong)
+                .pl(space::SM)
+                .child(col().key("quote-field").grow(1.0).min_w(0.0).child(body)),
+        ),
+        markdown::Block::Code => col().w_full().child(
+            col()
+                .key("code-box")
+                .w_full()
+                .fill(k.c.layer_02)
+                .radius(k.radius.md)
+                .padding(space::SM)
                 .child(body),
-        };
+        ),
+        markdown::Block::Table => col().w_full().child(
+            col()
+                .key("table-box")
+                .w_full()
+                .border(stroke::HAIRLINE, k.c.border_base)
+                .radius(k.radius.md)
+                .padding(space::SM)
+                .child(body),
+        ),
+        markdown::Block::Image | markdown::Block::Video => {
+            let (icon, label) = match block.kind {
+                markdown::Block::Image => (
+                    &crate::icons::IMAGE,
+                    words::text(Message::ImageBlock).into_owned(),
+                ),
+                _ => (
+                    &crate::icons::VIDEO,
+                    words::text(Message::VideoBlock).into_owned(),
+                ),
+            };
+            let caption = block.alt.as_deref().filter(|alt| !alt.is_empty());
+            let mut embed = col()
+                .key(format!("embed-{id}"))
+                .w_full()
+                .h(theme::block::EMBED_HEIGHT)
+                .fill(k.c.layer_02)
+                .radius(k.radius.md)
+                .center()
+                .gap(space::SM)
+                .px(space::SM)
+                .on_press({
+                    let id = id.clone();
 
-    if let Some(peer) = peer {
-        let ink = match peer.agent {
-            true => k.c.text_accent,
-            false => k.c.info.fg,
-        };
+                    move |s: &mut Screen, tx: &mut Tx| select_embed(s, tx, &id, locked)
+                })
+                .child(rune::icon(icon, space::XXL).color(k.c.icon_muted))
+                .child(
+                    text(label)
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .max_lines(1),
+                );
 
-        view = view
-            .fill(k.c.layer_01)
-            .border_sides([stroke::MARKER, 0.0, 0.0, 0.0], ink);
+            if let Some(caption) = caption {
+                embed = embed.child(
+                    text(caption.to_string())
+                        .font(k.ty.small)
+                        .color(k.c.text_faint)
+                        .max_lines(2),
+                );
+            }
+
+            col().w_full().child(embed.child(body))
+        }
+        markdown::Block::Text => col().w_full().child(body),
+    };
+
+    let ink = match (agent, peer) {
+        (true, _) => Some(k.c.text_accent),
+        (false, Some(_)) => Some(k.c.info.fg),
+        _ => None,
+    };
+    let (before, after) = match block.kind {
+        markdown::Block::Heading(_) => (theme::block::HEADING_BEFORE, theme::block::HEADING_AFTER),
+        markdown::Block::Bullet | markdown::Block::Numbered => {
+            (theme::block::LIST_BEFORE, theme::block::LIST_AFTER)
+        }
+        markdown::Block::Quote
+        | markdown::Block::Code
+        | markdown::Block::Table
+        | markdown::Block::Image
+        | markdown::Block::Video => (theme::block::EMBED_BEFORE, theme::block::EMBED_AFTER),
+        markdown::Block::Text => (theme::block::TEXT_BEFORE, theme::block::TEXT_AFTER),
+    };
+    let mut wrap = col().key(format!("wrap-{id}")).pt(before).pb(after);
+
+    if locked {
+        wrap = wrap.child(
+            el().key(format!("lock-{id}"))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(k.c.page.mix(k.c.info.fg, 0.04))
+                .border_sides([0.0, 0.0, 0.0, stroke::HAIRLINE], k.c.border_strong),
+        );
     }
 
-    view
+    if let Some(ink) = ink {
+        // The mark is its own layer under the words, so it can fade out when the step ends.
+        // Its box reaches past the text guide on both sides, and its air is even around the words.
+        let wash = space::SM;
+
+        wrap = wrap
+            .pt(wash)
+            .pb(wash)
+            .mt(before - wash)
+            .mb(after - wash)
+            .ml(-space::MD)
+            .mr(-space::MD)
+            .pl(space::MD)
+            .pr(space::MD)
+            .child(
+                el().key(format!("mark-{id}"))
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .fill(k.c.page.mix(ink, 0.035))
+                    .border_sides([0.0, 0.0, 0.0, stroke::MARKER], ink)
+                    .opacity(s.agent_mark_opacity()),
+            );
+    }
+
+    wrap.child(content)
 }
 
 // One block's read text: the words with their inline marks taken out, styled as the field styles
 // them, in the document's selection group. A press puts the caret where it landed. While the block
 // is edited the read text stands under the field. It takes the pointer alone and paints nothing,
 // so a drag starts in any block and runs across all of them.
-fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool) -> El {
+// An image or a video has no field of its own, so a press takes the whole block as text the
+// selection group can copy and remove.
+fn select_embed(s: &mut Screen, tx: &mut Tx, id: &str, locked: bool) {
+    if tx.mods().shift {
+        return;
+    }
+
+    if locked {
+        return;
+    }
+
+    let Some(block) = s.blocks.iter().find(|block| block.id == id) else {
+        return;
+    };
+    let read = markdown::block_read(block.kind, &block.edit.text, &theme::kit(true));
+    let len = read.shown.len();
+
+    s.clear_selection();
+
+    if len > 0 {
+        tx.select_text(format!("read-{id}"), 0..len);
+    }
+
+    tx.instant();
+}
+
+fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool, locked: bool) -> El {
     let read = markdown::block_read(kind, content, k);
     let empty = content.trim().is_empty();
     let shown = match empty {
@@ -465,8 +618,18 @@ fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool) -> 
             let id = id.to_string();
 
             move |s: &mut Screen, tx: &mut Tx| {
+                if matches!(kind, markdown::Block::Image | markdown::Block::Video) {
+                    select_embed(s, tx, &id, locked);
+
+                    return;
+                }
+
                 // With Shift held a press grows the selection the group holds.
                 if tx.mods().shift {
+                    return;
+                }
+
+                if locked {
                     return;
                 }
 

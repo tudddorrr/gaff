@@ -1,5 +1,5 @@
-use rune::{El, ScrollSpec, Tx, col, icon, row, text, text_input};
-use rune_kit::Kit;
+use rune::{El, ScrollSpec, Tx, col, icon, row, text};
+use rune_kit::{Kit, TextArea};
 
 use crate::icons as marks;
 use crate::screen::Screen;
@@ -88,7 +88,7 @@ fn ready(s: &Screen, k: &Kit, width: f32) -> El {
         );
     }
 
-    card(k, width)
+    let card = card(k, width)
         .child(
             row()
                 .key("chat-header")
@@ -110,8 +110,9 @@ fn ready(s: &Screen, k: &Kit, width: f32) -> El {
                 // The newest line stays in view while a person is at the foot of the room. Scrolling
                 // up lets go, so reading back is never pulled away under them.
                 .child(body.scroll(ScrollSpec::stick_bottom()).grow(1.0).min_h(0.0)),
-        )
-        .child(composer(s, k))
+        );
+
+    card.child(composer(s, k))
 }
 
 // The no-agent state: one block at the card's head, and no field under it.
@@ -154,38 +155,51 @@ fn no_agent(k: &Kit, width: f32) -> El {
 }
 
 // The field to ask from: the page's own ground inside the card, with the send mark at its end.
+// While a run holds the document the mark stands faint and a press sends nothing.
 fn composer(s: &Screen, k: &Kit) -> El {
+    let ink = match s.agent_busy() {
+        true => k.c.text_faint,
+        false => k.c.text_accent,
+    };
+
     row()
         .key("composer")
         .w_full()
-        .h(theme::space::XXXL)
         // The mark takes the same air on its edge as the words take on theirs.
         .pl(space::MD)
         .pr(space::MD)
         .gap(space::XS)
-        .items_center()
+        .items_end()
         .radius(k.radius.sm)
         .fill(k.c.page)
         .child(
-            text_input(&s.draft, k.ty.ui)
-                .key("draft")
-                .label(words::text(Message::AskPlaceholder).into_owned())
+            col()
+                .key("draft-wrap")
+                .w_full()
                 .grow(1.0)
                 .shrink()
-                .color(k.c.text_base)
-                .caret(k.c.text_base, k.selection())
-                .placeholder(
-                    words::text(Message::AskPlaceholder).into_owned(),
-                    k.c.text_faint,
-                )
-                .on_edit(|s: &mut Screen| &mut s.draft)
-                .on_submit(|s: &mut Screen, _: &mut Tx| s.send()),
+                .min_w(0.0)
+                .child(
+                    TextArea::new(&s.draft)
+                        .plain()
+                        .auto_grow(1, 6)
+                        .width(None)
+                        .label(words::text(Message::AskPlaceholder).into_owned())
+                        .placeholder(words::text(Message::AskPlaceholder).into_owned())
+                        .on_edit(|s: &mut Screen| &mut s.draft)
+                        .on_submit(|s: &mut Screen, _: &mut Tx| s.send())
+                        .build(k)
+                        .key("draft")
+                        .w_full(),
+                ),
         )
         .child(
-            icon(&marks::SEND, theme::font::MD)
-                .key("chat-send")
-                .color(k.c.text_accent)
-                .cursor(rune::Cursor::Pointer)
-                .on_press(|s: &mut Screen| s.send()),
+            row().h(theme::space::XXXL).items_center().child(
+                icon(&marks::SEND, theme::font::MD)
+                    .key("chat-send")
+                    .color(ink)
+                    .cursor(rune::Cursor::Pointer)
+                    .on_press(|s: &mut Screen| s.send()),
+            ),
         )
 }
