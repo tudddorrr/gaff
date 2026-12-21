@@ -1,12 +1,12 @@
 # Gaff
 
-An open-source desktop app for documents that agents keep up to date with context from work tools. You write markdown, your agent reads Jira, Trello, and Slack when you ask, and your team edits and comments on the same document live.
+An open-source desktop app for documents that agents keep up to date with context from work tools. You write markdown, your agent reads Trello cards when you ask, and a teammate edits the same document live.
 
 Local first. Documents stay on your disk until you share one. No account, no telemetry, no network contact before that.
 
 The web build is dropped for now. A browser cannot own a local database, so it would lose both local-first and agents.
 
-[PLAN.md](PLAN.md) is what is left to build for v1. [AGENTS.md](AGENTS.md) holds the stack, invariants, and conventions.
+[PLAN.md](PLAN.md) is what is left to build for v1, including comments and other work tools. [AGENTS.md](AGENTS.md) holds the stack, invariants, and conventions.
 
 ## Run
 

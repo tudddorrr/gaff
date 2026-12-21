@@ -39,7 +39,7 @@ A device holds as many agents as a person makes, and one run per document answer
 ## Not now
 
 - A caret rule. The agent writes wherever it must, and a member's caret can lose its place. Awareness would carry the caret, and the client sends none today.
-- A tint on a block an agent wrote. The marker is a comment, invisible in the rendered text, and the preview has no hook per block.
+- A tint on a block an agent wrote. The block keeps its region and owner in the room and draws no fill of its own.
 - A kept trail of steps. Steps live in awareness and clear when the run ends. Only the person's message, the agent's reply and a failure stay in the chat.
 - A per-user or per-day budget. The step limit bounds one run, and nothing bounds the day.
 - A key encrypted at rest. The agent table holds it in clear text, on the device.

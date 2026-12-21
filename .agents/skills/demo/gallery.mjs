@@ -2,14 +2,14 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 const dir = process.argv[2]
-const repo = process.argv[3] ?? basename(dir)
-const worktree = process.argv[4] ?? ''
 
 if (!dir) {
   console.error('usage: node .agents/skills/demo/gallery.mjs <run dir> [repo] [worktree]')
   process.exit(1)
 }
 
+const repo = process.argv[3] ?? basename(dir)
+const worktree = process.argv[4] ?? ''
 const label = worktree ? `${repo} (${worktree})` : repo
 
 const title = (name) => name.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase())
@@ -64,7 +64,7 @@ const page = `<!doctype html>
   li.flow.on { color: #fafafa; background: #27272a }
 </style>
 <aside>
-  <p class="repo">${worktree || repo}</p>
+  <p class="repo">${label}</p>
   <ul id="list"></ul>
 </aside>
 <main>

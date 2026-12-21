@@ -12,7 +12,7 @@ A connector is one account on one outside service. The agent reads a card from i
 - `GET /connectors` answers the rows and the services together, with every value, for the device's own page. The remote role must never register it. `POST /connectors` appends one and answers 201. `PATCH /connectors/:id` writes the name and the values, dropping a box the service does not ask for. `DELETE /connectors/:id` removes the row. `POST /connectors/:id/check` sends the boxes a dialog holds, before they are saved.
 - A new row lands with no name and empty values, so its dialog stands at once. The name is required, and Save answers *This field is required.* under it until one stands.
 - A name a row already holds takes the next free number, the same way two folders of one level do.
-- The Connectors page groups the rows by service, with the service's name over them. A row holds the service's mark in a tile, the name, and the pencil and trash that act on it. Add connector stands at the page's trailing edge, and opens a menu of the services the server names, each with its mark. The menu hangs under the button, closes on a choice, on Escape, or on a press outside it, and a choice adds a row and opens its dialog. With no row at all, the page is one centred sentence under the same button.
+- The Connectors page groups the rows by service, with the service's name over them. A row holds the service's mark in a tile, the name, and the pencil and trash that act on it. Add connector stands at the page's trailing edge, and opens a menu of the services the server names, each with its mark. The menu hangs under the button, closes on a choice, on Escape, or on a press outside it, and a choice adds a row and opens its dialog. With no row at all, the page draws two centred lines: No connectors yet., and what a connector does, with the same menu over them.
 - A row's pencil, and Add connector, open one dialog: the name, then the service's own boxes. A secret opens under dots with an eye beside it, and Save puts it back under dots. Check asks the service whether the boxes answer and says what it answered under them, in green or in the danger colour, before anything is saved. The line reports the last check, so it goes as soon as a box changes under it. Cancel closes the dialog, and a row added and never named goes with it.
 - A removed connector asks first, then goes. The rows in `external_resource` name no connector, so the cards it read stay on the device.
 - The agent has two tools. `read_trello_card` takes a card link. `list_trello_cards` takes a board link and one list name to narrow it.
@@ -37,7 +37,6 @@ A connector is one account on one outside service. The agent reads a card from i
 ## Not now
 
 - Attachments and images. A card's files are links, and the document takes text.
-- A menu of services when Add connector is pressed. With one service there is nothing to choose, so the button opens that service's dialog; the menu arrives with the second one.
 - Picking a connector by name. Trying each in turn is one rule and no extra words in the chat.
 - Writing to a card. The connector reads, and the document is where a person writes.
 - A search across a board, or a card picker. A person pastes the card they mean.
