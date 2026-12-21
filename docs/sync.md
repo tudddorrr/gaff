@@ -4,8 +4,8 @@ One port, one log. A Rust replica edits a document over a websocket that shares 
 
 ## How it works
 
-- The server builds one `node:http` server and gives it to Fastify through `serverFactory`. Fastify answers `/health` and the API. An `upgrade` event goes to crossws, which hands the socket to hocuspocus core. A self-hoster proxies one upstream.
-- crossws mounts hocuspocus directly, because hocuspocus 4.9 keeps `handleUpgrade` private in a `Server` class that opens its own port. `server/src/sync/server.ts` repeats the open, message, and close glue.
+- The server serves HTTP and the sync socket on one port, so a self-hoster proxies one upstream.
+- hocuspocus 4.9 keeps `handleUpgrade` private in a `Server` class that opens its own port, so the sync server repeats its open, message and close glue.
 - `server.url` holds one line, `http <url>`. The client reads the file before each attempt, so a server that restarts on another port is found again.
 - The client sends an auth frame that carries `actor` and `kind`. The server writes `actor_id` and `actor_kind` on every row it stores, so history has a real author.
 - The server refuses a connection when the token is bad, the room name is not a uuid, or no `Document` row has that id. hocuspocus sends the reason to the client and logs it.
@@ -26,7 +26,6 @@ One port, one log. A Rust replica edits a document over a websocket that shares 
 - A row is written once and never edited. A new flush appends.
 - A room needs a `Document` row. Only the document API creates one.
 - A hard kill loses at most the second that is still buffered.
-- The client never touches the database. It speaks to the server only.
 - A run writes as `agent` and a message a person typed goes in as that person, so a row's kind is the actor of its first update.
 - A claim outlives a crash only until its expiry, five minutes. Only the run that took it can clear it.
 

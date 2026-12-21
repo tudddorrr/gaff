@@ -11,7 +11,7 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - The chat mark puts the chat away and brings it back. A window with no room open shows no chat at all.
 - The foot of the tree holds how the room stands. Nothing else stands down there.
 - A search narrows the tree: a row whose name holds the words stays, with the folders over it, and a folder opens to show a match inside it. An empty field leaves every row where it was.
-- The device reads two kinds of secret back: `GET /agents/:id/key` answers one agent's key, and `GET /connectors` answers each connector's. Both are for the page that masks, reveals and replaces them. Every other answer leaves them out, and the remote role must never register either route.
+- The device reads secret values back only through the routes [agents.md](agents.md) and [connectors.md](connectors.md) name, for the page that masks, reveals and replaces them. Every other answer leaves them out, and the remote role does not register either route.
 - The server mints one local `User` on first boot and publishes its id under the URL in `server.url`. The client reads that line, so every document it creates has an owner and every room has an actor.
 - Folders and documents are flat lists over HTTP: `GET` and `POST /folders`, `PATCH` and `DELETE /folders/:id`, and the same four for `/documents`. The client nests folders itself.
 - A document is a row plus a room. `POST /documents` creates the row a room needs. Text never passes through HTTP.
@@ -72,7 +72,7 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 
 - The client reads and writes through the API, never the database.
 - A chat line names its writer from `GET /users`, and a writer the server does not list reads as Someone.
-- A message goes to `POST /documents/:id/messages`, which answers 202. The run's reply arrives in the room like any other update, so a message needs no local echo.
+- A message goes through the endpoint [agents.md](agents.md) names. The run's reply arrives in the room like any other update, so a message needs no local echo.
 - HTTP creates the document row. A room needs it, so a room never comes first.
 - Names are trimmed and must not be empty. The server answers 400 to anything else.
 - Two folders of one level never share a name: the server answers `Report`, then `Report 2`, and a rename onto a taken name takes the next free number.
@@ -80,7 +80,7 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - A position is taken from the neighbours of the same kind. A folder beside a document never enters the midpoint, or a level that mixes the two would refuse the first place.
 - A dropped document takes the midpoint between the documents it lands between, so one request moves it and nothing else is renumbered.
 - A folder takes a place among folders, or moves into one, and never among documents. A folder row answers a carried folder with its top and bottom thirds to reorder. A carried document gets "inside" on its top two thirds and "the first place inside" on its foot.
-- Type and colour come from Rune: `Kit::neutral` for the window, `tok::type_` for the pane. `crate::theme` holds the sizes the code names, and a view names a token and never a value. The rows keep 28 px with 4 of air between them, so the type moves and the hit areas do not.
+- Type, colour and row sizes follow [DESIGN.md](../DESIGN.md).
 - A chord lives in `keys.rs`, one entry per action: Rune's own spelling of the modifier, the key and the printed label. The menu and the window read that one entry, so a chord shown is a chord that runs.
 - A dropped room retries by itself. [DESIGN.md](../DESIGN.md) holds the backoff and the refusal rule.
 - Rune resolves the modifier per platform: the command key on a Mac, control elsewhere.

@@ -8,7 +8,6 @@ A connector is one account on one outside service. The agent reads a card from i
 - A service's steps are its dialog. A step has a heading the dialog numbers, an optional sentence, an optional link to the page that hands its value out, and the box it fills. A link may name a box as `{field}`: the dialog fills it from the boxes as they stand, and with that box still empty it says which one to fill and opens nothing.
 - Trello's steps are: create a Power-Up, at `https://trello.com/apps/admin/new`; its API key; allow Trello to read, which opens the authorize page with the key filled in; and the token that page shows.
 - A check that fails names the box the service turned down, from the service's own words, and the line stands under that box rather than at the dialog's foot.
-- A service is one entry in `server/src/connectors/sources.ts`: its id, its label, and the fields it asks for, each with a name, a label and whether it is a secret. The page draws a group and a dialog per service the server names, so a second service adds no page code.
 - `GET /connectors` answers the rows and the services together, with every value, for the device's own page. The remote role must never register it. `POST /connectors` appends one and answers 201. `PATCH /connectors/:id` writes the name and the values, dropping a box the service does not ask for. `DELETE /connectors/:id` removes the row. `POST /connectors/:id/check` sends the boxes a dialog holds, before they are saved.
 - A new row lands with no name and empty values, so its dialog stands at once. The name is required, and Save answers *This field is required.* under it until one stands.
 - A name a row already holds takes the next free number, the same way two folders of one level do.
@@ -27,7 +26,7 @@ A connector is one account on one outside service. The agent reads a card from i
 ## Rules
 
 - One module per service, under `server/src/connectors/`. `trello.ts` owns the links, the requests, the markdown and the cache.
-- `sources.ts` names the services a connector can reach, and the column holds one of them. A device refuses a row that names a service it does not know, because no read can use it. A new service lands there, as one variant of `Source` on the client, and as one module.
+- `sources.ts` names the services a connector can reach, and the column holds one of them. A device refuses a row that names a service it does not know, because no read can use it. A new service lands there, as one variant of `Source` on the client, and as one module. The page draws a group and a dialog per service the server names, so a second service adds no page code.
 - The key and the token ride the query string, which is the shape Trello documents.
 - Nothing here reaches a model. The connector answers the tool, and the tool answers the model.
 - No connector's secret leaves the device. The remote role holds no connector and no key.

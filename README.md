@@ -4,9 +4,7 @@ An open-source desktop app for documents that agents keep up to date with contex
 
 Local first. Documents stay on your disk until you share one. No account, no telemetry, no network contact before that.
 
-The web build is dropped for now. A browser cannot own a local database, so it would lose both local-first and agents.
-
-[PLAN.md](PLAN.md) is what is left to build for v1, including comments and other work tools. [AGENTS.md](AGENTS.md) holds the stack, invariants, and conventions.
+[PLAN.md](PLAN.md) is what is left to build for v1, including comments and other work tools. [AGENTS.md](AGENTS.md) holds the invariants and conventions.
 
 ## Run
 

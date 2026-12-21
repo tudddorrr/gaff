@@ -10,7 +10,7 @@ A dark window with two rooms and a chat card: a folder tree at the left, the doc
 
 The window stays quiet because a person writes here for an hour at a time. Nothing moves that they did not move, and colour carries meaning and never decoration. The accent says where the live thing is: the caret, the link, the agent, the folder a carried row would land in. Red marks Delete in the confirm, a refusal and a failure.
 
-The palette and the type are Rune's: `rune::tok` for the pane, `rune_kit::Kit::neutral` for the components. `crates/gaff/src/theme.rs` names the sizes the code uses and no colour at all, and `ui_names_no_raw_value` fails when a view writes a number where a token belongs.
+The palette and the type are Rune's: `rune::tok` for the pane, `rune_kit::Kit::neutral` for the components. Sizes stay in `crate::theme`, and no palette value lives there.
 
 ## Colors
 
@@ -35,7 +35,7 @@ One hue, a blue deep enough to sit inside a dark window. Everything else is a gr
 
 One family, resolved by Rune: Inter on every desktop platform it ships for, with the system's mono for code. Gaff ships no font file of its own.
 
-Rune's kit carries the component type; `tok::type_` carries the pane's. `crate::theme::font` keeps the six rungs the pane's markdown draws with, one step apart above the body size, so a heading never inverts. A row keeps 28 px with 4 between rows whatever the type does, so the area a pointer hits does not move.
+Rune's kit carries the component type and `tok::type_` carries the pane's. The pane's markdown keeps six rungs, one step apart above the body size, so a heading never inverts. A row keeps 28 px with 4 between rows whatever the type does, so the area a pointer hits does not move.
 
 ```yaml
 typography:
@@ -136,7 +136,7 @@ A request in flight shows its state. A failure shows a way forward, and offers n
 
 ## Voice & Content Strategy
 
-Every sentence the window shows comes from `crates/gaff/src/text.rs`, one `Message` per sentence, so a message never reads two ways. A refusal crosses the wire as a code, never as a sentence, and the client words it.
+Every sentence the window shows is worded once, so a message never reads two ways. A refusal crosses the wire as a code and the client words it.
 
 The copy is one person talking to another. No trade word, no word the app invented, no "we". A label names what a press does: New folder, New document, Rename, Delete, Retry. A name the person typed comes back as they typed it, and the server adds a number where a level would repeat one, so a folder arrives as `Report`, then `Report 2`.
 
@@ -144,7 +144,7 @@ A line in the chat carries its writer's name, and an agent's line marks that nam
 
 ## Marks
 
-Every mark comes from Tabler Icons, listed in `crates/gaff/src/icons.rs`: one family, drawn on a 24 grid with a 1.5 stroke, so a mark holds its weight beside a hairline. The kit draws its own glyphs, and the window hands the five it uses over to the same set when it starts, so a tree row and the rail beside it are one family.
+Every mark comes from Tabler Icons, in one list: one family, drawn on a 24 grid with a 1.5 stroke, so a mark holds its weight beside a hairline. The kit draws its own glyphs, and the window hands the five it uses over to the same set when it starts, so a tree row and the rail beside it are one family.
 
 ## Components
 
