@@ -1,0 +1,324 @@
+use super::*;
+use crate::theme::font;
+use rune_kit::Kit;
+
+fn k() -> Kit {
+    Kit::neutral(true)
+}
+
+fn covers(drawn: &BlockDraw, text: &str, word: &str) -> bool {
+    let at = text.find(word).expect("the word is in the text") as u32;
+
+    drawn
+        .spans
+        .iter()
+        .any(|span| span.start == at && span.end == at + word.len() as u32)
+}
+
+// A heading steps down under the document's own title, so the two never read alike.
+#[test]
+fn a_heading_steps_down_under_the_title() {
+    let title = font::XXXXL;
+    let mut last = title;
+
+    for level in 1..=6 {
+        let size = heading_size(level);
+
+        assert!(
+            size < last,
+            "heading {level} draws at {size}, no smaller than the step above"
+        );
+        last = size;
+    }
+}
+
+// The menus stop at four headings: one deeper reads smaller than the body and is no block a
+// person picks.
+#[test]
+fn the_menus_offer_four_headings() {
+    let deepest = BLOCKS
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Heading(level) => Some(level),
+            _ => None,
+        })
+        .max();
+
+    assert_eq!(deepest, Some(4));
+}
+
+#[test]
+fn a_kind_name_round_trips() {
+    for block in [
+        Block::Text,
+        Block::Heading(2),
+        Block::Bullet,
+        Block::Numbered,
+        Block::Quote,
+        Block::Code,
+        Block::Table,
+        Block::Image,
+        Block::Video,
+    ] {
+        assert_eq!(Block::from_name(block.name()), Some(block));
+    }
+
+    assert_eq!(Block::from_name("columns"), None);
+}
+
+// A mark typed on a block with no kind of its own, or a new mark on an empty block, turns it
+// into that block. A mark the block already is leaves it alone.
+#[test]
+fn a_typed_mark_turns_the_block() {
+    assert_eq!(
+        remark_block(Block::Text, "# "),
+        Some((Block::Heading(1), String::new(), 2))
+    );
+    assert_eq!(
+        remark_block(Block::Heading(1), "## "),
+        Some((Block::Heading(2), String::new(), 3))
+    );
+    assert_eq!(
+        remark_block(Block::Heading(1), "- "),
+        Some((Block::Bullet, String::new(), 2))
+    );
+    assert_eq!(remark_block(Block::Bullet, "- item"), None);
+    assert_eq!(remark_block(Block::Text, "words"), None);
+    assert_eq!(remark_block(Block::Code, "# "), None);
+}
+
+// Every mark the pane draws lands on the text it belongs to, and nothing else.
+#[test]
+fn a_mark_covers_its_own_words() {
+    let body = "Some **bold** and *slanted* and `code`";
+    let drawn = block_draw(Block::Text, body, &k());
+
+    assert!(covers(&drawn, body, "bold"), "bold is not drawn bold");
+    assert!(
+        covers(&drawn, body, "slanted"),
+        "italic is not drawn slanted"
+    );
+    assert!(covers(&drawn, body, "code"), "code is not drawn as code");
+}
+
+// An empty heading draws a zero-width space at its size, so the line measures tall and the
+// caret in it takes the heading's height.
+#[test]
+fn an_empty_heading_keeps_a_glyph_at_its_own_size() {
+    let drawn = block_draw(Block::Heading(1), " ", &k());
+
+    assert_eq!(drawn.shown.len(), 1, "an empty heading drew no glyph");
+    assert!(drawn.hidden.is_empty(), "an empty heading hid its space");
+    assert!(
+        drawn
+            .spans
+            .iter()
+            .any(|span| span.size == Some(heading_size(1))),
+        "an empty heading drew at no size"
+    );
+
+    let worded = block_draw(Block::Heading(1), "Title", &k());
+
+    assert!(worded.hidden.is_empty());
+    assert!(
+        worded
+            .spans
+            .iter()
+            .any(|span| span.size == Some(heading_size(1)))
+    );
+}
+
+// A mark stays inside the text it draws, so a span never reaches past the field.
+#[test]
+fn no_span_reaches_past_the_text() {
+    let body = "Some **bold** and `code` and a [link](https://example.com)";
+
+    for drawn in [
+        block_draw(Block::Text, body, &k()),
+        block_draw(Block::Code, "let x = 1;", &k()),
+    ] {
+        for span in &drawn.spans {
+            assert!(span.start <= span.end, "a span runs backwards");
+            assert!(
+                (span.end as usize) <= body.len(),
+                "a span reaches past the text"
+            );
+        }
+    }
+}
+
+// A block read as text shows its words without the inline marks, its styling lands on those
+// words, and a press on the read text maps back onto the block's own text.
+#[test]
+fn a_read_block_takes_its_marks_out() {
+    let read = block_read(Block::Text, "Some **bold** and `code`", &k());
+
+    assert_eq!(read.shown, "Some bold and code");
+    assert!(
+        read.spans
+            .iter()
+            .any(|span| span.start == 5 && span.end == 9),
+        "bold lost its place: {:?}",
+        read.spans
+    );
+    let body = "Some **bold** and `code`";
+
+    assert_eq!(read.raw_at(body, 5), 7);
+    assert_eq!(read.raw_end(body, 9), 11);
+    assert_eq!(read.raw_at(body, 9), 13);
+}
+
+// A mark wraps the selection, and a second press takes it off again.
+#[test]
+fn a_mark_wraps_and_unwraps_the_selection() {
+    let body = "alpha beta";
+    let at = body.find("beta").unwrap();
+    let (text, a, b) = toggle_mark(body, at, at + 4, "**", "**");
+
+    assert_eq!(text, "alpha **beta**");
+    assert_eq!(&text[a..b], "beta");
+
+    let (back, a, b) = toggle_mark(&text, a, b, "**", "**");
+
+    assert_eq!(back, "alpha beta");
+    assert_eq!(&back[a..b], "beta");
+}
+
+// Italic inside bold is its own mark, so the two never take each other off.
+#[test]
+fn italic_inside_bold_is_a_mark_of_its_own() {
+    let body = "**beta**";
+    let (text, a, b) = toggle_mark(body, 2, 6, "*", "*");
+
+    assert_eq!(text, "***beta***");
+    assert_eq!(&text[a..b], "beta");
+
+    let (back, a, b) = toggle_mark(&text, a, b, "*", "*");
+
+    assert_eq!(back, "**beta**");
+    assert_eq!(&back[a..b], "beta");
+}
+
+// Bold and italic on one word share one run of stars, and a mark nested in another word
+// still draws and hides its own stars.
+#[test]
+fn bold_and_italic_nest_in_star_runs() {
+    let k = k();
+    let body = "***word***";
+    let drawn = block_draw(Block::Text, body, &k);
+
+    assert!(
+        drawn.spans.iter().any(|span| span.start == 3
+            && span.end == 7
+            && span.italic
+            && span.weight == Some(600.0)),
+        "the word lost its bold italic: {:?}",
+        drawn.spans
+    );
+    assert!(!block_read(Block::Text, body, &k).shown.contains('*'));
+
+    let mixed = "**hello *world***";
+    let drawn = block_draw(Block::Text, mixed, &k);
+    let world = mixed.find("world").unwrap() as u32;
+
+    assert!(
+        drawn
+            .spans
+            .iter()
+            .any(|span| span.start == world && span.end == world + 5 && span.italic),
+        "the inner italic missed its words: {:?}",
+        drawn.spans
+    );
+    assert!(!block_read(Block::Text, mixed, &k).shown.contains('*'));
+
+    // A selection with air around it wraps only the words.
+    let (text, a, b) = toggle_mark("one two", 3, 8, "*", "*");
+    assert_eq!(text, "one *two*");
+    assert_eq!(&text[a..b], "two");
+}
+
+// Strikethrough and underline each land on their words and keep their marks out.
+#[test]
+fn a_strike_and_an_underline_cover_their_words() {
+    let k = k();
+    let drawn = block_draw(Block::Text, "say ~~no~~ and <u>yes</u>", &k);
+
+    assert!(
+        drawn
+            .strikes
+            .iter()
+            .any(|range| &"say ~~no~~ and <u>yes</u>"[range.clone()] == "no"),
+        "the strike missed its words: {:?}",
+        drawn.strikes
+    );
+    let yes = "say ~~no~~ and <u>yes</u>".find("yes").unwrap() as u32;
+
+    assert!(
+        drawn
+            .spans
+            .iter()
+            .any(|span| span.start == yes && span.end == yes + 3 && span.underline.is_some()),
+        "the underline missed its words: {:?}",
+        drawn.spans
+    );
+    assert!(
+        !block_read(Block::Text, "say ~~no~~ and <u>yes</u>", &k)
+            .shown
+            .contains("~~")
+    );
+}
+
+// Heading 5 and 6 keep their own names, so a legacy body with ##### still draws and reloads
+// at its own step under the menus that stop at Heading 4.
+#[test]
+fn headings_five_and_six_keep_their_names() {
+    assert_eq!(Block::of_line("##### five"), Block::Heading(5));
+    assert_eq!(
+        Block::from_name(Block::Heading(5).name()),
+        Some(Block::Heading(5))
+    );
+    assert_eq!(Block::of_line("###### six"), Block::Heading(6));
+    assert_eq!(
+        Block::from_name(Block::Heading(6).name()),
+        Some(Block::Heading(6))
+    );
+    assert_eq!(
+        remark_block(Block::Text, "##### "),
+        Some((Block::Heading(5), String::new(), 6))
+    );
+}
+
+// Clearing formatting keeps literal stars and underscores that were never marks.
+#[test]
+fn clearing_keeps_literal_characters() {
+    let (plain, _, _) = clear_marks("my_variable_name and 2 * 3 * 4", 0, 28);
+    assert_eq!(plain, "my_variable_name and 2 * 3 * 4");
+
+    let (bold, _, _) = clear_marks("**bold** stays", 0, 15);
+    assert_eq!(bold, "bold stays");
+}
+
+// A mark nests inside another one.
+#[test]
+fn a_strike_shows_inside_an_underline() {
+    let drawn = block_draw(Block::Text, "<u>~~no~~</u>", &k());
+
+    assert_eq!(drawn.strikes.len(), 1);
+    assert!(
+        drawn.spans.iter().any(|span| span.underline.is_some()),
+        "the underline missed its words"
+    );
+}
+
+// Clear formatting takes off the marks around and inside the selection, and keeps the words.
+#[test]
+fn clearing_a_selection_takes_every_mark_off() {
+    let body = "**bold** and ~~gone~~ and <u>line</u>";
+    let (plain, a, b) = clear_marks(body, 0, body.len());
+
+    assert_eq!(plain, "bold and gone and line");
+    assert_eq!(&plain[a..b], "bold and gone and line");
+
+    let (one, _, _) = clear_marks("**bold** plain", 0, 8);
+    assert_eq!(one, "bold plain");
+}
