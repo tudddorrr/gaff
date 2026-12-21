@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Error, check, client, patch, send};
+use super::{Error, Refusal, check, client, patch, send};
 use crate::ids::ConnectorId;
 
 const PATH: &str = "/connectors";
@@ -205,23 +205,6 @@ fn refusal(body: &str) -> (String, Option<String>) {
     let field = answer.error.params.field.filter(|name| !name.is_empty());
 
     (answer.error.params.status.unwrap_or_default(), field)
-}
-
-#[derive(Deserialize)]
-struct Refusal {
-    error: Reason,
-}
-
-#[derive(Deserialize)]
-struct Reason {
-    #[serde(default)]
-    params: Params,
-}
-
-#[derive(Default, Deserialize)]
-struct Params {
-    status: Option<String>,
-    field: Option<String>,
 }
 
 #[cfg(test)]

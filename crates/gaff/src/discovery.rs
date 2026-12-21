@@ -79,18 +79,27 @@ pub fn reachable(url: &str) -> bool {
 }
 
 pub fn resolve(overridden: Option<String>, dir: &Path) -> Option<Server> {
-    let text = match overridden {
-        Some(url) => format!("{HTTP}{url}"),
-        None => fs::read_to_string(dir.join(FILE)).ok()?,
-    };
-    let http = published_http(&text)?;
+    let (http, user) = locate(overridden, dir)?;
     let reachable = reachable(&http);
 
     Some(Server {
         http,
-        user: published_user(&text),
+        user,
         reachable,
     })
+}
+
+// Reads the published endpoint without probing it, so the socket lets the connect prove liveness.
+pub(crate) fn locate(overridden: Option<String>, dir: &Path) -> Option<(String, Option<UserId>)> {
+    match overridden {
+        Some(url) => Some((url.trim().to_string(), None)),
+        None => {
+            let text = fs::read_to_string(dir.join(FILE)).ok()?;
+            let http = published_http(&text)?;
+
+            Some((http, published_user(&text)))
+        }
+    }
 }
 
 #[cfg(test)]

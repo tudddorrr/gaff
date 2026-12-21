@@ -47,7 +47,7 @@ fn client() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .timeout(TIMEOUT)
             .build()
-            .unwrap_or_default()
+            .expect("an http client")
     })
 }
 
@@ -66,6 +66,14 @@ struct Refusal {
 #[derive(Deserialize)]
 struct Reason {
     code: String,
+    #[serde(default)]
+    params: Params,
+}
+
+#[derive(Default, Deserialize)]
+struct Params {
+    status: Option<String>,
+    field: Option<String>,
 }
 
 fn patch(base: &str, path: &str, id: &str) -> reqwest::RequestBuilder {

@@ -17,7 +17,7 @@ use crate::ids::{DocumentId, UserId};
 
 use super::{Error, Live, Replica, Sent};
 
-// The socket shares the HTTP port; the server answers it next to /health.
+// The socket shares the HTTP port. The server answers it next to /health.
 const PATH: &str = "/sync";
 const RETRY: Duration = Duration::from_millis(500);
 // Each failed attempt waits twice as long as the one before, up to this, so a server that stays down is not hammered.
@@ -98,8 +98,9 @@ impl Sync {
     }
 
     async fn session(&mut self) -> Result<(), Error> {
-        let server = discovery::resolve(self.overridden.clone(), &self.dir).ok_or(Error::Server)?;
-        let url = socket_url(&server.http).ok_or(Error::Server)?;
+        let (http, _) =
+            discovery::locate(self.overridden.clone(), &self.dir).ok_or(Error::Server)?;
+        let url = socket_url(&http).ok_or(Error::Server)?;
         let (socket, _) = tokio_tungstenite::connect_async(&url).await?;
         let (mut sink, mut stream) = socket.split();
         let Sync {
@@ -164,8 +165,6 @@ impl Sync {
                     let message = SyncMessage::SyncStep1(replica.state_vector());
                     sink.send(Frame::binary(sync_frame(document, &message)))
                         .await?;
-                    // The room forgets a client that says nothing for 30 s, so the caret is said
-                    // again on every keepalive.
                     if let Some(mine) = replica.say_again() {
                         sink.send(Frame::binary(aware_frame(document, &mine)))
                             .await?;
