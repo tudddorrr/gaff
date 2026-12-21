@@ -1,15 +1,12 @@
 use crate::support;
 
 use std::fs;
-use std::path::Path;
 
 use crate::support::{
-    Server, answers, begin, box_of, click, eventually, eventually_labels, point_by_label,
-    press_label, runner, settle, shows, temp_dir,
+    Server, begin, box_of, click, eventually, eventually_labels, point_by_label, press_label,
+    published, runner, save_agent, set_up_agent, settle, shows, temp_dir,
 };
-use gaff::discovery;
 use gaff::http;
-use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{BRAND, Message, text};
 use rune::Key;
@@ -18,15 +15,6 @@ use rune::Key;
 const PROVIDER: &str = "OpenCode Go";
 // The catalog the app reads when the form opens. A flow keeps its own, so the list is the test's.
 const CATALOG: &str = r#"{"opencode-go":{"models":{"glm-5.3":{"name":"GLM-5.3","tool_call":true,"modalities":{"output":["text"]},"reasoning_options":[{"type":"effort","values":["low","high"]}]},"beam-contributor":{"name":"Beam Contributor","tool_call":true,"modalities":{"output":["text"]}}}}}"#;
-
-fn published(dir: &Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
 
 // The gear ends the window's bar, and the screen it opens holds the whole window.
 fn gear(test: &mut support::Window) {
@@ -42,8 +30,6 @@ fn the_gear_opens_the_agent_page_and_escape_puts_the_window_back() {
 
     let dir = temp_dir("settings-screen");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -78,8 +64,6 @@ fn the_gear_ends_the_bar_and_the_foot_of_the_tree_holds_the_room_alone() {
 
     let dir = temp_dir("settings-gear-place");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
@@ -141,8 +125,6 @@ fn the_gear_s_chord_opens_the_page_wherever_the_keyboard_was() {
     let dir = temp_dir("settings-chord");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -172,24 +154,8 @@ fn the_key_the_device_holds_opens_under_dots_and_the_eye_shows_it() {
     let dir = temp_dir("settings-key");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
-    sync::runtime().block_on(async {
-        http::agent::create(
-            &base,
-            &http::agent::Form {
-                provider: "opencode-go",
-                name: "gaffbot",
-                model: "glm-5.3",
-                effort: None,
-                instructions: Some("Write a short block."),
-                key: Some("sk-device-1234"),
-            },
-        )
-        .await
-        .expect("the agent settings");
-    });
+    save_agent(&base, "gaffbot", "glm-5.3", None, Some("sk-device-1234"));
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -202,34 +168,42 @@ fn the_key_the_device_holds_opens_under_dots_and_the_eye_shows_it() {
     press_label(&mut test, text(Message::Edit).as_ref());
 
     // A key the device holds opens masked, so it never reads over a shoulder.
-    let masked = eventually(&mut test, "the agent form", |screen| {
-        screen.contains(text(Message::ApiKey).as_ref())
+    eventually(&mut test, "the eye to offer to show the key", |screen| {
+        screen.contains(text(Message::ShowKey).as_ref())
     });
+    let masked = support::screen(&mut test);
     assert!(
         !masked.contains("sk-device-1234"),
         "the key opens in sight:\n{masked}"
     );
-    // The key lands from the device a moment after the form opens, under dots.
-    eventually(&mut test, "the eye to offer to show the key", |screen| {
-        screen.contains(text(Message::ShowKey).as_ref())
-    });
 
     press_label(&mut test, text(Message::ShowKey).as_ref());
 
-    let shown = eventually(&mut test, "the eye to offer to hide the key", |screen| {
+    eventually(&mut test, "the eye to offer to hide the key", |screen| {
         screen.contains(text(Message::HideKey).as_ref())
     });
-    assert!(shown.contains(text(Message::HideKey).as_ref()), "{shown}");
+    let form = test.inner.state.form.as_ref().expect("the agent form");
+    assert_eq!(
+        form.key.text, "sk-device-1234",
+        "the form did not hold the key the device saved"
+    );
+    assert!(form.key.is_revealed(), "the eye put the key in plain text");
 
     press_label(&mut test, text(Message::Save).as_ref());
 
-    // Save puts the form away, and the key never reaches the row it leaves.
-    let saved = eventually(&mut test, "the agent's row", |screen| {
+    // Save puts the form away, and opening it again shows the key masked once more.
+    eventually(&mut test, "the agent's row", |screen| {
         screen.contains("gaffbot") && !screen.contains(text(Message::ApiKey).as_ref())
     });
+    press_label(&mut test, text(Message::Edit).as_ref());
+    let again = eventually(
+        &mut test,
+        "the eye to offer to show the key again",
+        |screen| screen.contains(text(Message::ShowKey).as_ref()),
+    );
     assert!(
-        !saved.contains("sk-device-1234"),
-        "the key stayed in sight after Save:\n{saved}"
+        !again.contains("sk-device-1234"),
+        "the reopened form showed the key in sight:\n{again}"
     );
 
     drop(server);
@@ -242,8 +216,6 @@ fn a_box_with_no_key_opens_plain() {
     let dir = temp_dir("settings-no-key");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -251,6 +223,9 @@ fn a_box_with_no_key_opens_plain() {
 
     // A device with no agent adds one, and the form it opens starts on a blank key.
     press_label(&mut test, text(Message::AddAgent).as_ref());
+    eventually(&mut test, "the subscription in the menu", |screen| {
+        screen.contains(PROVIDER)
+    });
     press_label(&mut test, PROVIDER);
 
     eventually(&mut test, "the agent form", |screen| {
@@ -259,7 +234,11 @@ fn a_box_with_no_key_opens_plain() {
 
     assert!(
         support::point_by_label(&mut test, text(Message::HideKey).as_ref()).is_some(),
-        "the eye offers to show a key the device does not hold"
+        "a box with no key did not open plain with the eye offering to hide it"
+    );
+    assert!(
+        support::point_by_label(&mut test, text(Message::ShowKey).as_ref()).is_none(),
+        "the eye offered to show a key the device does not hold"
     );
 
     drop(server);
@@ -279,8 +258,6 @@ fn add_agent_offers_the_subscription_then_saves_the_agent_it_forms() {
         &dir,
         &[("GAFF_MODELS_API", "http://127.0.0.1:9/api.json".into())],
     );
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -375,8 +352,6 @@ fn escape_over_the_form_puts_the_form_away_and_leaves_the_page() {
     let dir = temp_dir("settings-form-escape");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -420,8 +395,6 @@ fn a_window_too_short_for_the_form_scrolls_it_instead_of_cutting_it_off() {
 
     let dir = temp_dir("settings-short-window");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     // Short enough that the form stands taller than the window it opens in.
@@ -490,30 +463,14 @@ fn two_agents_stand_in_the_list_and_the_trash_takes_one_away() {
     let dir = temp_dir("agent-two");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
 
-    sync::runtime().block_on(async {
-        for (name, model, effort) in [
-            ("Scribe", "glm-5.3", Some("high")),
-            ("Reviewer", "beam-contributor", None),
-        ] {
-            http::agent::create(
-                &base,
-                &http::agent::Form {
-                    provider: "opencode-go",
-                    name,
-                    model,
-                    effort,
-                    instructions: None,
-                    key: Some("sk-device-1234"),
-                },
-            )
-            .await
-            .expect("an agent");
-        }
-    });
+    for (name, model, effort) in [
+        ("Scribe", "glm-5.3", Some("high")),
+        ("Reviewer", "beam-contributor", None),
+    ] {
+        save_agent(&base, name, model, effort, Some("sk-device-1234"));
+    }
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -587,13 +544,11 @@ fn first_agent(base: &str) -> String {
 }
 
 #[test]
-fn the_window_s_titles_share_one_size_and_one_top_edge() {
-    shows("The brand and the chat title share one size and one top edge.");
+fn the_window_s_titles_share_one_size_and_the_chat_title_sits_in_its_card() {
+    shows("The brand and the chat title share one size, and the chat title sits inside its card.");
 
     let dir = temp_dir("settings-measure");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
 
@@ -605,22 +560,10 @@ fn the_window_s_titles_share_one_size_and_one_top_edge() {
         http::documents::create(&base, "Plan", Some(&archive.id))
             .await
             .expect("the document");
-
-        // An agent with the two a run needs, so the chat shows its own title beside the brand.
-        http::agent::create(
-            &base,
-            &http::agent::Form {
-                provider: "opencode-go",
-                name: "You",
-                model: "stub",
-                effort: None,
-                instructions: None,
-                key: Some("sk-stub"),
-            },
-        )
-        .await
-        .expect("the agent settings");
     });
+
+    // An agent with the two a run needs, so the chat shows its own title beside the brand.
+    set_up_agent(&base);
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 

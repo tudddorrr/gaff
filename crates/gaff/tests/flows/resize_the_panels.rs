@@ -1,14 +1,10 @@
 use crate::support;
 
-use std::path::Path;
-
 use crate::support::{
-    Server, Window, answers, begin, eventually, left_of, point_by_label, runner, settle, shows,
-    temp_dir,
+    Server, Window, begin, eventually, left_of, point_by_label, published, runner, set_up_agent,
+    settle, shows, temp_dir,
 };
-use gaff::discovery;
 use gaff::http;
-use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{BRAND, Message, text};
 use gaff::theme;
@@ -17,15 +13,6 @@ use gaff::theme;
 const BY: f64 = 56.;
 // The drag lands on whole pixels, and the label's own bearing is not the edge.
 const SLACK: f64 = 6.;
-
-fn published(dir: &Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
 
 // One document in a closed folder, so its name stands only in the pane's bar.
 fn seed(base: &str) {
@@ -37,23 +24,11 @@ fn seed(base: &str) {
         http::documents::create(base, "Plan", Some(&work.id))
             .await
             .expect("a new document");
-
-        // The model and the key a run needs, so the chat shows its title and the window carries
-        // its grip.
-        http::agent::create(
-            base,
-            &http::agent::Form {
-                provider: "opencode-go",
-                name: "You",
-                model: "stub",
-                effort: None,
-                instructions: None,
-                key: Some("sk-stub"),
-            },
-        )
-        .await
-        .expect("the agent settings");
     });
+
+    // The model and the key a run needs, so the chat shows its title and the window carries its
+    // grip.
+    set_up_agent(base);
 }
 
 fn drag_sideways(test: &mut support::Window, from: f64, to: f64) {
@@ -75,8 +50,6 @@ fn both_side_panels_take_a_drag() {
 
     let dir = temp_dir("resize-panels");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
 
@@ -154,8 +127,6 @@ fn both_panels_stop_at_one_floor() {
     let dir = temp_dir("resize-floor");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
 
     seed(&base);
@@ -165,16 +136,12 @@ fn both_panels_stop_at_one_floor() {
     eventually(&mut test, "the folder in the tree", |screen| {
         screen.contains("Work")
     });
-
-    crate::support::eventually_labels(&mut test, "the folder row", |labels| {
-        labels.contains("Work")
-    });
-    crate::support::click(&mut test, "Work");
+    support::click(&mut test, "Work");
 
     eventually(&mut test, "the document inside it", |screen| {
         screen.contains("Plan")
     });
-    crate::support::click(&mut test, "Plan");
+    support::click(&mut test, "Plan");
 
     eventually(&mut test, "the chat beside it", |screen| {
         screen.contains(text(Message::Chat).as_ref())
@@ -190,7 +157,7 @@ fn both_panels_stop_at_one_floor() {
     let tree = support::boxes_by_key(&mut test, "sidebar")
         .first()
         .map(|panel| panel.2)
-        .unwrap_or_default();
+        .expect("the sidebar panel");
 
     assert!(
         (tree - theme::PANEL_FLOOR as f64).abs() <= 1.,
@@ -208,7 +175,7 @@ fn both_panels_stop_at_one_floor() {
     let chat = support::boxes_by_key(&mut test, "chat-wrap")
         .first()
         .map(|panel| panel.2)
-        .unwrap_or_default();
+        .expect("the chat panel");
 
     assert!(
         (chat - 8. - theme::PANEL_FLOOR as f64).abs() <= 1.,

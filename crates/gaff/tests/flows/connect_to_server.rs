@@ -1,9 +1,9 @@
 use crate::support;
 
 use crate::support::{
-    Server, answers, begin, eventually, eventually_labels, runner, settle, shows, temp_dir,
+    Server, answers, begin, eventually, eventually_labels, published, runner, settle, shows,
+    temp_dir,
 };
-use gaff::discovery;
 use gaff::http;
 use gaff::sync;
 use gaff::text::{Message, text};
@@ -36,12 +36,8 @@ fn the_app_finds_a_running_server_without_configuration() {
 
     sync::runtime().block_on(answers(&dir));
 
-    let published = discovery::resolve(None, &dir).expect("the server published itself");
-    let start = begin(
-        Some(&published.http),
-        published.user.as_ref().map(|user| user.as_str()),
-        &dir,
-    );
+    let (base, user) = published(&dir);
+    let start = begin(Some(&base), Some(user.as_str()), &dir);
     let mut test = runner(start);
 
     // The tree lands with the document the device has never held before, so the row proves the
@@ -69,14 +65,8 @@ fn an_empty_workspace_says_nothing_about_a_room() {
     let dir = temp_dir("no-room");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
-    let published = discovery::resolve(None, &dir).expect("the server published itself");
-    let start = begin(
-        Some(&published.http),
-        published.user.as_ref().map(|user| user.as_str()),
-        &dir,
-    );
+    let (base, user) = published(&dir);
+    let start = begin(Some(&base), Some(user.as_str()), &dir);
     let mut test = runner(start);
 
     eventually(&mut test, "the empty workspace", |screen| {
@@ -101,16 +91,9 @@ fn a_room_that_drops_says_it_is_reconnecting() {
     let dir = temp_dir("room-drops");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     // No fixed URL: the client reads server.url on every attempt, so a new port is picked up.
-    let published = discovery::resolve(None, &dir).expect("the server published itself");
-    let start = begin(
-        None,
-        published.user.as_ref().map(|user| user.as_str()),
-        &dir,
-    );
-    let base = published.http.clone();
+    let (base, user) = published(&dir);
+    let start = begin(None, Some(user.as_str()), &dir);
 
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)
@@ -125,36 +108,24 @@ fn a_room_that_drops_says_it_is_reconnecting() {
     });
 
     // The socket opens on its own, and no line claims otherwise once it has.
-    let linking = eventually(&mut test, "the room to open", |screen| {
+    eventually(&mut test, "the room to open", |screen| {
         !screen.contains(text(Message::Reconnecting).as_ref())
     });
-    assert!(
-        !linking.contains(text(Message::Reconnecting).as_ref()),
-        "{linking}"
-    );
 
     drop(server);
 
-    let gone = eventually(&mut test, "the room to drop", |screen| {
+    eventually(&mut test, "the room to drop", |screen| {
         screen.contains(text(Message::Reconnecting).as_ref())
     });
-    assert!(
-        gone.contains(text(Message::Reconnecting).as_ref()),
-        "{gone}"
-    );
 
     // A server that comes back clears the line without a restart.
     let again = Server::spawn_as_is(&dir);
 
     sync::runtime().block_on(answers(&dir));
 
-    let back = eventually(&mut test, "the room to come back", |screen| {
+    eventually(&mut test, "the room to come back", |screen| {
         !screen.contains(text(Message::Reconnecting).as_ref())
     });
-    assert!(
-        !back.contains(text(Message::Reconnecting).as_ref()),
-        "{back}"
-    );
 
     drop(again);
 }

@@ -1,33 +1,11 @@
 use crate::support;
 
-use std::path::Path;
-
 use crate::support::{
-    Server, answers, begin, eventually, press_label, runner, settle, shows, temp_dir,
+    EMPTY_ROOM, Server, begin, drag_between, eventually, press_keys, press_label, read_boxes,
+    runner, seed, settle, shows, temp_dir,
 };
-use gaff::discovery;
-use gaff::http;
-use gaff::ids::UserId;
-use gaff::sync;
 use gaff::text::{Message, text};
-use rune::{Key, KeyEvent, Mods};
-
-fn seed(dir: &Path) -> (String, UserId) {
-    let published = discovery::resolve(None, dir).expect("the server published itself");
-    let base = published.http.clone();
-    let user = published.user.clone().expect("a published user");
-
-    sync::runtime().block_on(async {
-        http::folders::create(&base, "Work", None)
-            .await
-            .expect("a new folder");
-        http::documents::create(&base, "Plan", None)
-            .await
-            .expect("a new document");
-    });
-
-    (base, user)
-}
+use rune::Key;
 
 #[test]
 fn a_drag_selects_across_blocks_and_a_click_returns_the_caret() {
@@ -37,8 +15,6 @@ fn a_drag_selects_across_blocks_and_a_click_returns_the_caret() {
 
     let dir = temp_dir("editor-select");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -63,7 +39,7 @@ fn a_drag_selects_across_blocks_and_a_click_returns_the_caret() {
 
     // A press in the room under the blocks takes the keyboard out of them, so every block draws
     // as text the selection group holds.
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
     assert_eq!(test.inner.state.focused_block, None);
 
@@ -120,26 +96,12 @@ fn a_drag_selects_across_blocks_and_a_click_returns_the_caret() {
 
     // With no field holding the keyboard, the select-all chord takes every block, and copying
     // takes them with a blank line between them.
-    test.inner.key(KeyEvent {
-        key: Key::Command('a'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    });
-    test.inner.frame(0.0);
+    press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
 
     let whole = test.inner.selected_text().expect("every block selected");
     assert_eq!(whole, "Head\n\nalpha beta\n\ngamma delta");
 
-    test.inner.key(KeyEvent {
-        key: Key::Command('c'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    });
-    test.inner.frame(0.0);
+    press_keys(&mut test, "mod+c".parse().expect("the copy chord"));
 
     // A click in a block puts the keyboard back in that block, at the spot pressed.
     let middle = (
@@ -183,13 +145,11 @@ fn a_drag_selects_across_blocks_and_a_click_returns_the_caret() {
 #[test]
 fn a_drag_that_starts_in_the_edited_block_selects_across_blocks() {
     shows(
-        "A drag that starts in the block the keyboard is in still runs across the blocks below it.",
+        "A drag that starts in the block the keyboard is in still runs up across the block above it.",
     );
 
     let dir = temp_dir("editor-select-edited");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -313,8 +273,6 @@ fn a_mouse_selection_in_a_block_belongs_to_its_field() {
     let dir = temp_dir("editor-select-field");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -433,8 +391,6 @@ fn the_pointer_layer_covers_the_field_of_every_block() {
     let dir = temp_dir("editor-layer");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -445,7 +401,8 @@ fn the_pointer_layer_covers_the_field_of_every_block() {
     test.write_text("# Head");
     test.press_key(Key::Enter);
     settle(&mut test);
-    test.write_text("word ".repeat(60).trim_end());
+    let wrapped = "word ".repeat(60).trim_end().to_string();
+    test.write_text(&wrapped);
     test.press_key(Key::Enter);
     settle(&mut test);
     test.write_text("- item one");
@@ -454,43 +411,32 @@ fn the_pointer_layer_covers_the_field_of_every_block() {
     test.write_text("> quoted line");
     settle(&mut test);
 
-    let ids: Vec<String> = test
-        .inner
-        .state
-        .blocks
-        .iter()
-        .map(|block| block.id.clone())
-        .collect();
-
-    assert_eq!(ids.len(), 4, "the document did not take four blocks");
-
-    for id in &ids {
-        let read_key = format!("read-{id}");
-        let field_key = format!("block-{id}");
-        let read = support::boxes_by_key(&mut test, &read_key)
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| panic!("no read text for {id}"));
-        let at = (read.0 + 12.0, read.1 + read.3 / 2.0);
+    for words in ["Head", wrapped.as_str(), "item one", "quoted line"] {
+        let read = support::block_text_box(&mut test, words)
+            .unwrap_or_else(|| panic!("no read text shows {words}"));
+        let at = ((read[0] + 12.0) as f64, (read[1] + read[3] / 2.0) as f64);
 
         test.click_cursor(at);
         settle(&mut test);
 
-        let read = support::boxes_by_key(&mut test, &read_key)
+        let read = support::block_text_box(&mut test, words)
+            .unwrap_or_else(|| panic!("the read text for {words} left after the press"));
+        let field = support::fields_named(&mut test, text(Message::Document).as_ref())
             .into_iter()
-            .next()
-            .unwrap_or_else(|| panic!("no read text for {id}"));
-        let field = support::boxes_by_key(&mut test, &field_key)
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| panic!("no field for {id}"));
+            .find(|field| {
+                field[0] < read[0] + read[2]
+                    && field[0] + field[2] > read[0]
+                    && field[1] < read[1] + read[3]
+                    && field[1] + field[3] > read[1]
+            })
+            .unwrap_or_else(|| panic!("no field under {words}"));
 
         assert!(
-            (read.0 - field.0).abs() < 0.5
-                && (read.1 - field.1).abs() < 0.5
-                && (read.2 - field.2).abs() < 0.5
-                && (read.3 - field.3).abs() < 0.5,
-            "{id}: the read text [{read:?}] stood off its field [{field:?}]"
+            (read[0] - field[0]).abs() < 0.5
+                && (read[1] - field[1]).abs() < 0.5
+                && (read[2] - field[2]).abs() < 0.5
+                && (read[3] - field[3]).abs() < 0.5,
+            "{words}: the read text [{read:?}] stood off its field [{field:?}]"
         );
     }
 
@@ -505,8 +451,6 @@ fn a_selection_across_blocks_opens_the_menu_as_one_or_more_types() {
 
     let dir = temp_dir("editor-multi-menu");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -525,7 +469,7 @@ fn a_selection_across_blocks_opens_the_menu_as_one_or_more_types() {
     settle(&mut test);
 
     // Out of the blocks, so every block draws as text the pointer can drag across.
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     let boxes = read_boxes(&mut test);
@@ -551,7 +495,7 @@ fn a_selection_across_blocks_opens_the_menu_as_one_or_more_types() {
     );
 
     // A press on the empty room clears the selection and its menu.
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     // Across a heading and a text block the head says Multiple types.
@@ -608,8 +552,6 @@ fn the_block_list_stands_only_while_its_row_or_it_is_hovered() {
     let dir = temp_dir("editor-block-hover");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -623,7 +565,7 @@ fn the_block_list_stands_only_while_its_row_or_it_is_hovered() {
     test.write_text("beta");
     settle(&mut test);
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     let boxes = read_boxes(&mut test);
@@ -655,7 +597,7 @@ fn the_block_list_stands_only_while_its_row_or_it_is_hovered() {
     );
 
     // Leaving both hides the list and keeps the formatting menu.
-    test.move_cursor((700.0, 600.0));
+    test.move_cursor(EMPTY_ROOM);
     for _ in 0..4 {
         settle(&mut test);
     }
@@ -677,52 +619,4 @@ fn the_block_list_stands_only_while_its_row_or_it_is_hovered() {
     );
 
     drop(server);
-}
-
-fn read_boxes(test: &mut support::Window) -> Vec<[f32; 4]> {
-    test.sync_and_update();
-
-    let mut boxes: Vec<[f32; 4]> = test
-        .inner
-        .elements()
-        .into_iter()
-        .filter(|info| {
-            info.key
-                .as_deref()
-                .is_some_and(|key| key.starts_with("read-"))
-        })
-        .map(|info| info.rect)
-        .collect();
-    boxes.sort_by(|one, other| one[1].total_cmp(&other[1]));
-
-    boxes
-}
-
-// Drags from the head of one read box to past the end of another.
-fn drag_between(test: &mut support::Window, boxes: &[[f32; 4]], (from, to): (usize, usize)) {
-    let start = (
-        boxes[from][0] as f64 + 0.5,
-        (boxes[from][1] + boxes[from][3] / 2.0) as f64,
-    );
-    let end = (
-        (boxes[to][0] + boxes[to][2]) as f64 - 8.0,
-        (boxes[to][1] + boxes[to][3] / 2.0) as f64,
-    );
-
-    test.move_cursor(start);
-    test.press_cursor(start);
-    test.inner.frame(0.0);
-
-    for step in 1..=4 {
-        let along = f64::from(step) / 4.0;
-
-        test.move_cursor((
-            start.0 + (end.0 - start.0) * along,
-            start.1 + (end.1 - start.1) * along,
-        ));
-        test.inner.frame(0.0);
-    }
-
-    test.release_cursor(end);
-    settle(test);
 }

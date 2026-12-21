@@ -1,19 +1,16 @@
-use std::io::{BufRead, BufReader};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use crate::support::{
-    self, Server, answers, begin, boxes_by_key, click_field, eventually, opened_links, press_label,
-    runner, settle, shows, temp_dir,
+    self, Server, Stub, begin, boxes_by_key, click_field, eventually, opened_links, press_label,
+    published, runner, set_up_agent, settle, shows, temp_dir,
 };
-use gaff::discovery;
 use gaff::http;
 use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
 
-const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server");
 // The module the server loads first, so its requests reach the stub instead of Trello.
 const FAKE: &str = concat!(
     "file://",
@@ -24,7 +21,6 @@ const FAKE: &str = concat!(
 const CARD: &str = "https://trello.com/c/aBc12XyZ";
 // The name the person gives the account, so two Trello rows would read apart.
 const NAME: &str = "Work";
-// The boxes carry Trello's own words, which the service sends beside the row.
 // The one service the menu offers, by the name the server gives it.
 const SERVICE: &str = "Trello";
 const KEY_LABEL: &str = "API key";
@@ -36,63 +32,20 @@ const TOKEN: &str = "stub-token";
 // A key the stub board answers 401 for, so the dialog's refusal line stands before the right one.
 const WRONG: &str = "nope";
 
-// A stub that prints its own url, so a flow reaches it instead of a model or a board.
-struct Stub {
-    child: Child,
-    url: String,
+struct Fixture {
+    dir: PathBuf,
+    _server: Server,
+    _trello: Stub,
+    _model: Stub,
+    base: String,
+    user: UserId,
 }
 
-impl Stub {
-    fn spawn(script: &str, env: &[(&str, &str)]) -> Self {
-        let mut command = Command::new("node");
-
-        command
-            .arg(script)
-            .current_dir(SERVER)
-            .envs(env.iter().copied())
-            .stdout(Stdio::piped());
-
-        let mut child = command.spawn().expect("node runs the stub");
-        let stdout = child.stdout.take().expect("the stub prints its url");
-        let mut line = String::new();
-
-        BufReader::new(stdout)
-            .read_line(&mut line)
-            .expect("the stub url");
-
-        Self {
-            child,
-            url: line.trim().to_string(),
-        }
-    }
-}
-
-impl Drop for Stub {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn published(dir: &Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
-
-#[test]
-fn adding_a_trello_connector_brings_a_card_into_the_document() {
-    shows(
-        "A Trello connector is added in settings. The card the person names lands in the document, and the chat names the card it came from.",
-    );
-
-    let dir = temp_dir("trello-connector");
+/// A server with the Trello and model stubs attached, one agent and one document.
+fn fixture(name: &str) -> Fixture {
+    let dir = temp_dir(name);
     let trello = Stub::spawn("test/stub-trello.ts", &[]);
-    let model = Stub::spawn("test/stub-model.ts", &[("STUB_CARD", CARD)]);
-    // The app reads no env var: the harness rewrites the one host it calls, before it loads.
+    let model = Stub::spawn("test/stub-model.ts", &[("STUB_CARD", CARD.to_string())]);
     let server = Server::spawn_with(
         &dir,
         &[
@@ -102,52 +55,73 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
         ],
     );
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
+    set_up_agent(&base);
 
-    // The agent is set up behind the page, so the flow shows the connector and the read.
     sync::runtime().block_on(async {
-        http::agent::create(
-            &base,
-            &http::agent::Form {
-                provider: "opencode-go",
-                name: "You",
-                model: "stub",
-                effort: None,
-                instructions: Some("Write what the card says."),
-                key: Some("sk-stub"),
-            },
-        )
-        .await
-        .expect("the agent settings");
-
         http::documents::create(&base, "Plan", None)
             .await
             .expect("a document");
     });
 
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+    Fixture {
+        dir,
+        _server: server,
+        _trello: trello,
+        _model: model,
+        base,
+        user,
+    }
+}
+
+/// A connector the server already holds, so a flow covers the row without the dialog.
+fn seed_connector(base: &str) {
+    let connector = sync::runtime()
+        .block_on(async { http::connector::create(base, http::connector::Source::Trello).await })
+        .expect("a new connector");
+    let mut values = BTreeMap::new();
+
+    values.insert("key".to_string(), KEY.to_string());
+    values.insert("token".to_string(), TOKEN.to_string());
+
+    sync::runtime()
+        .block_on(async { http::connector::save(base, &connector.id, NAME, &values).await })
+        .expect("the saved connector");
+}
+
+fn open_connectors(test: &mut support::Window) {
+    press_label(test, text(Message::Settings).as_ref());
+
+    eventually(test, "the connectors page in the rail", |screen| {
+        screen.contains(text(Message::Connectors).as_ref())
+    });
+
+    press_label(test, text(Message::Connectors).as_ref());
+    settle(test);
+
+    eventually(test, "the connectors page", |screen| {
+        screen.contains(text(Message::AddConnector).as_ref())
+    });
+}
+
+#[test]
+fn the_add_menu_lines_up_and_opens_the_trello_steps() {
+    shows(
+        "Add connector names Trello, its menu ends on the button's edge, and the dialog's Power-Ups link opens the page.",
+    );
+
+    let fixture = fixture("trello-menu");
+    let mut test = runner(begin(
+        Some(&fixture.base),
+        Some(fixture.user.as_str()),
+        &fixture.dir,
+    ));
 
     eventually(&mut test, "the document in the pane", |screen| {
         screen.contains("Plan")
     });
+    open_connectors(&mut test);
 
-    // The gear opens settings, and the rail's second page holds the connectors.
-    press_label(&mut test, text(Message::Settings).as_ref());
-
-    eventually(&mut test, "the connectors page in the rail", |screen| {
-        screen.contains(text(Message::Connectors).as_ref())
-    });
-
-    press_label(&mut test, text(Message::Connectors).as_ref());
-    settle(&mut test);
-
-    eventually(&mut test, "the empty connectors page", |screen| {
-        screen.contains(text(Message::NoConnectorsYet).as_ref())
-    });
-
-    // Add connector names the services a row can be added for, and the choice opens its dialog.
     press_label(&mut test, text(Message::AddConnector).as_ref());
 
     eventually(&mut test, "the menu of services", |screen| {
@@ -175,13 +149,40 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
     press_label(&mut test, OPEN_POWER_UPS);
     settle(&mut test);
 
-    let opened = opened_links(&mut test);
-
     assert_eq!(
-        opened,
+        opened_links(&mut test),
         vec!["https://trello.com/apps/admin/new".to_string()],
         "step 1 does not open the Power-Ups page"
     );
+}
+
+#[test]
+fn the_connector_dialog_refuses_a_wrong_key_and_saves_a_checked_one() {
+    shows(
+        "The dialog keeps its eyes clear of the words, refuses a wrong key under its box, carries the key to the token page, and saves the checked connector masked.",
+    );
+
+    let fixture = fixture("trello-connector");
+    let mut test = runner(begin(
+        Some(&fixture.base),
+        Some(fixture.user.as_str()),
+        &fixture.dir,
+    ));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    open_connectors(&mut test);
+
+    press_label(&mut test, text(Message::AddConnector).as_ref());
+    eventually(&mut test, "the menu of services", |screen| {
+        screen.contains(SERVICE)
+    });
+    press_label(&mut test, SERVICE);
+
+    eventually(&mut test, "the guided dialog", |screen| {
+        screen.contains("New Trello connector") && screen.contains("1. Create a Power-Up")
+    });
 
     // The eye at a box's end keeps its distance from the words, so a long key never runs into it.
     let inputs = boxes_by_key(&mut test, "field-input");
@@ -222,7 +223,7 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
         screen.contains("Trello refused the check (401)")
     });
 
-    // The refused key goes and the right one takes its place, and the check answers.
+    // The refused key goes and the right one takes its place.
     click_field(&mut test, KEY_LABEL);
     settle(&mut test);
 
@@ -260,11 +261,45 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
         screen.contains(NAME) && !screen.contains(text(Message::Save).as_ref())
     });
 
-    // The trash asks first, and the card says only that it cannot be undone.
+    // Opening the row for editing shows both secrets masked again.
+    press_label(&mut test, text(Message::Edit).as_ref());
+
+    let reopened = eventually(&mut test, "the edit connector dialog", |screen| {
+        screen.contains("Edit Trello connector") && screen.contains(text(Message::ShowKey).as_ref())
+    });
+    assert!(
+        !reopened.contains(KEY),
+        "the reopened dialog showed the key in sight:\n{reopened}"
+    );
+    assert!(
+        !reopened.contains(TOKEN),
+        "the reopened dialog showed the token in sight:\n{reopened}"
+    );
+}
+
+#[test]
+fn the_remove_confirm_asks_before_taking_a_connector() {
+    shows("Remove asks about the connector first and Cancel leaves the row where it stood.");
+
+    let fixture = fixture("trello-remove");
+    seed_connector(&fixture.base);
+
+    let mut test = runner(begin(
+        Some(&fixture.base),
+        Some(fixture.user.as_str()),
+        &fixture.dir,
+    ));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    open_connectors(&mut test);
+    eventually(&mut test, "the saved row", |screen| screen.contains(NAME));
+
     press_label(&mut test, text(Message::Remove).as_ref());
 
     let asked = eventually(&mut test, "the remove confirm", |screen| {
-        screen.contains("Remove “Work”?")
+        screen.contains("Remove \u{201c}Work\u{201d}?")
     });
 
     assert!(
@@ -277,23 +312,31 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
     );
 
     press_label(&mut test, text(Message::Cancel).as_ref());
-    settle(&mut test);
+    let kept = eventually(&mut test, "the confirm to close", |screen| {
+        !screen.contains("Remove \u{201c}Work\u{201d}?") && screen.contains(NAME)
+    });
+    assert!(kept.contains(NAME), "{kept}");
+}
 
-    // Save puts both secrets back under dots, so neither reads over a shoulder.
-    let saved = support::texts(&mut test).join("\n");
-
-    assert!(
-        !saved.contains(KEY),
-        "the key stayed in sight after Save:\n{saved}"
-    );
-    assert!(
-        !saved.contains(TOKEN),
-        "the token stayed in sight after Save:\n{saved}"
+#[test]
+fn asking_the_agent_reads_the_trello_card_into_the_document() {
+    shows(
+        "With the connector saved, an ask reads the Trello card into the document and names the card it came from.",
     );
 
-    test.press_key(Key::Escape);
+    let fixture = fixture("trello-card");
+    seed_connector(&fixture.base);
 
-    eventually(&mut test, "the workspace again", |screen| {
+    let mut test = runner(begin(
+        Some(&fixture.base),
+        Some(fixture.user.as_str()),
+        &fixture.dir,
+    ));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    eventually(&mut test, "the chat field", |screen| {
         screen.contains(text(Message::AskPlaceholder).as_ref())
     });
 
@@ -315,9 +358,4 @@ fn adding_a_trello_connector_brings_a_card_into_the_document() {
     eventually(&mut test, "the source in the chat", |screen| {
         screen.contains("Written from") && screen.contains(CARD)
     });
-    settle(&mut test);
-
-    drop(model);
-    drop(server);
-    drop(trello);
 }
