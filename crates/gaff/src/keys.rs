@@ -18,8 +18,8 @@ impl Action {
         Action::Delete,
     ];
 
-    /// The chord's own spelling, which Rune resolves per platform: `cmd` is the command key on a
-    /// Mac and control elsewhere, and each one prints its own glyph.
+    /// The chord's own spelling, which Rune resolves per platform: `mod` is the command key on a
+    /// Mac and control elsewhere, and `cmd` names Super instead.
     pub fn spec(self) -> &'static str {
         match self {
             Action::NewFolder => "mod+shift+n",
@@ -126,21 +126,33 @@ mod tests {
 
     #[test]
     fn a_chord_needs_its_own_modifier() {
-        let bare = KeyEvent {
-            key: Key::Command('n'),
-            mods: Mods::default(),
-        };
+        for action in Action::ALL {
+            if action == Action::Rename {
+                continue;
+            }
 
-        assert!(taken(&bare).is_none(), "a bare letter names no action");
+            let mut bare = press(action);
+            bare.mods = Mods::default();
+
+            assert!(
+                taken(&bare).is_none(),
+                "a bare key names no action, but {action:?} answered it"
+            );
+        }
     }
 
     // An extra modifier changes the key's meaning, so the chord stands down.
     #[test]
     fn an_extra_modifier_stands_down() {
-        let mut event = press(Action::NewDocument);
-        event.mods.alt = true;
+        for action in Action::ALL {
+            let mut event = press(action);
+            event.mods.alt = true;
 
-        assert!(taken(&event).is_none());
+            assert!(
+                taken(&event).is_none(),
+                "an extra modifier names no action, but {action:?} answered it"
+            );
+        }
     }
 
     // The gear's chord takes the comma with the modifier held, and a bare comma names nothing.

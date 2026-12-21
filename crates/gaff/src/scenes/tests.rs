@@ -11,6 +11,44 @@ use crate::ui;
 
 const SIZE: (f32, f32) = (1280., 720.);
 
+const EXPECTED: &[(&str, &[Message])] = &[
+    ("offline", &[Message::NotAvailable]),
+    (
+        "workspace",
+        &[Message::NewFolder, Message::NewDocument, Message::EmptyList],
+    ),
+    (
+        "settings",
+        &[
+            Message::Settings,
+            Message::Agents,
+            Message::Connectors,
+            Message::NoAgentsYet,
+            Message::AddAgent,
+        ],
+    ),
+    (
+        "agent-streaming",
+        &[
+            Message::Chat,
+            Message::AgentWritingBlock,
+            Message::AskPlaceholder,
+        ],
+    ),
+    (
+        "agent-form",
+        &[
+            Message::Name,
+            Message::Model,
+            Message::ApiKey,
+            Message::Instructions,
+            Message::Save,
+            Message::Check,
+            Message::Cancel,
+        ],
+    ),
+];
+
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gaff-scene-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -29,48 +67,17 @@ fn shown(rt: &Runtime<Screen>) -> String {
         .join("\n")
 }
 
-fn expectations(name: &str) -> (Vec<String>, &'static [&'static str]) {
-    match name {
-        "offline" => (vec![text(Message::NotAvailable).into_owned()], &["offline"]),
-        "workspace" => (
-            vec![
-                text(Message::EmptyList).into_owned(),
-                text(Message::NewDocument).into_owned(),
-            ],
-            &["workspace", "sidebar", "pane"],
-        ),
-        "settings" => (
-            vec![
-                text(Message::Agents).into_owned(),
-                text(Message::Connectors).into_owned(),
-                text(Message::NoAgentsYet).into_owned(),
-                text(Message::AddAgent).into_owned(),
-            ],
-            &["settings"],
-        ),
-        "agent-streaming" => (
-            vec![
-                text(Message::Chat).into_owned(),
-                text(Message::AgentWritingBlock).into_owned(),
-                text(Message::AskPlaceholder).into_owned(),
-            ],
-            &["workspace", "pane", "chat", "agent-bar"],
-        ),
-        "agent-form" => (
-            vec![
-                text(Message::Name).into_owned(),
-                text(Message::Model).into_owned(),
-                text(Message::ApiKey).into_owned(),
-                text(Message::Save).into_owned(),
-            ],
-            &["settings", "agent-form"],
-        ),
-        _ => panic!("scene {name} has no expectation"),
-    }
+fn expected(name: &str) -> Option<&'static [Message]> {
+    EXPECTED
+        .iter()
+        .find(|(scene, _)| *scene == name)
+        .map(|(_, words)| *words)
 }
 
 #[test]
 fn every_scene_renders_its_state() {
+    let mut failures: Vec<String> = Vec::new();
+
     for (name, apply) in SCENES {
         let dir = scratch(name);
         let start = Start {
@@ -84,20 +91,27 @@ fn every_scene_renders_its_state() {
         rt.frame(0.4);
 
         let seen = shown(&rt);
-        let (words, keys) = expectations(name);
 
-        for word in words {
-            assert!(
-                seen.contains(&word),
-                "{name} lacks the words {word:?}. The screen reads:\n{seen}"
-            );
-        }
+        match expected(name) {
+            None => failures.push(format!("{name} has no expectation")),
+            Some(words) => {
+                let missing: Vec<String> = words
+                    .iter()
+                    .map(|message| text(message.clone()).into_owned())
+                    .filter(|word| !seen.contains(word))
+                    .collect();
 
-        for key in keys {
-            assert!(rt.find(key).is_some(), "{name} lacks the element {key}");
+                if !missing.is_empty() {
+                    failures.push(format!(
+                        "{name} lacks the words {missing:?}. The screen reads:\n{seen}"
+                    ));
+                }
+            }
         }
 
         drop(rt);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }

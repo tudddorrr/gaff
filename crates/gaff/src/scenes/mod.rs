@@ -25,6 +25,8 @@ const CONSOLE: &str = "https://opencode.ai/console";
 const USER: &str = "0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11";
 const AGENT: &str = "6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b";
 const DOCUMENT: &str = "7c2b1e5d-8f3a-4b6c-9d0e-2f3a4b5c6d7e";
+// Epoch milliseconds never reach u64::MAX, so the run stays live while the scene stands.
+const LIVE_RUN_UNTIL: u64 = u64::MAX;
 
 fn offline(s: &mut Screen) {
     // first_run may have started requests against a server published in the data directory.
@@ -131,7 +133,7 @@ fn agent_streaming(s: &mut Screen) {
         progress: Some("insert_markdown".to_string()),
         place: None,
     }];
-    s.run_until = Some(u64::MAX);
+    s.run_until = Some(LIVE_RUN_UNTIL);
     s.live = Live::Open;
 }
 

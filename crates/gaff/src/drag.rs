@@ -2,19 +2,19 @@ use std::time::Duration;
 
 use crate::screen::Screen;
 use crate::theme;
-use crate::tree::{Child, Drag, Drop, Line, Row};
+use crate::tree::{Child, Drag, Drop, Line, Row, same_kind};
 
-// The share of a row at each end that means "before" or "after" rather than "inside".
-const EDGE: f64 = 0.25;
+// The share of a folder row at each end that reorders instead of landing inside.
+const EDGE: f64 = 1. / 3.;
 // How long a carried row rests on a closed folder before it opens.
 pub const DWELL: Duration = Duration::from_millis(550);
 
-/// A closed folder a carried row rests on. The wake that opens it carries the moment it opens,
-/// so a pointer that moves on before then opens nothing.
+/// A closed folder a carried row rests on. The poll sets `opens` on its first pass and opens the
+/// folder once the frame clock reaches that moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dwell {
     pub folder: crate::ids::FolderId,
-    // None until the first poll after the pointer comes to rest.
+    // The frame time when the poll opens the folder, set on the first poll after the pointer rests.
     pub opens: Option<f64>,
 }
 
@@ -23,43 +23,34 @@ impl Screen {
         let tall = theme::ROW_HEIGHT as f64;
         let edge = tall * EDGE;
 
-        if let Row::Folder(id) = row {
-            if self.carrying_folder() {
-                if inside < edge {
-                    return Drop::Before(row.clone());
-                }
+        let Row::Folder(id) = row else {
+            return match inside < tall / 2. {
+                true => Drop::Before(row.clone()),
+                false => Drop::After(row.clone()),
+            };
+        };
 
-                if inside > tall - edge {
-                    return Drop::After(row.clone());
-                }
-
-                return Drop::Inside(id.clone());
+        if self.carrying_folder() {
+            if inside < edge {
+                return Drop::Before(row.clone());
             }
 
-            // The foot of a folder row is the first place inside it, so a last child can reach the top.
-            if inside > tall - edge
-                && self.is_expanded(id)
-                && let Some(first) = self.children(Some(id)).first()
-            {
-                return Drop::Before(first.row());
+            if inside > tall - edge {
+                return Drop::After(row.clone());
             }
 
             return Drop::Inside(id.clone());
         }
 
-        if inside < edge {
-            return Drop::Before(row.clone());
+        // The foot of a folder row is the first place inside it, so a last child can reach the top.
+        if inside > tall - edge
+            && self.is_expanded(id)
+            && let Some(first) = self.children(Some(id)).first()
+        {
+            return Drop::Before(first.row());
         }
 
-        if inside > tall - edge {
-            return Drop::After(row.clone());
-        }
-
-        if inside < tall / 2. {
-            Drop::Before(row.clone())
-        } else {
-            Drop::After(row.clone())
-        }
+        Drop::Inside(id.clone())
     }
 
     /// Where the drop line hangs, and the level it stands for.
@@ -103,7 +94,7 @@ impl Screen {
     }
 
     pub fn carrying_folder(&self) -> bool {
-        matches!(self.drag.as_ref(), Some(drag) if matches!(drag.row, Row::Folder(_)))
+        matches!(self.carried(), Some(Row::Folder(_)))
     }
 
     /// A press takes hold of a row. Nothing carries yet: the carry begins with the pointer's first
@@ -130,23 +121,16 @@ impl Screen {
     /// A row under the pointer says where the carried row would land. With nothing carried the
     /// pointer says nothing, so a row at rest costs one early return.
     pub fn aim(&mut self, row: &Row, inside: f64) {
-        self.carry_now();
-
-        let Some(drag) = self.drag.clone() else {
-            return;
-        };
         let drop = self.band(row, inside);
-        let landed = self.settle(&drag.row, drop);
-
-        self.rested(landed.as_ref());
-        self.drag = Some(Drag {
-            row: drag.row,
-            drop: landed,
-        });
+        self.aim_drop(drop);
     }
 
     /// A target that is not a row: the head of the level, or the foot of the whole tree.
     pub fn aim_past(&mut self, drop: Drop) {
+        self.aim_drop(drop);
+    }
+
+    fn aim_drop(&mut self, drop: Drop) {
         self.carry_now();
 
         let Some(drag) = self.drag.clone() else {
@@ -196,13 +180,8 @@ impl Screen {
         }
 
         // A landing that would leave the row where it already is draws nothing.
-        if let Drop::Inside(folder) = &drop {
-            let inside = self.children(Some(folder));
-            let last = inside.last().map(Child::row);
-
-            if last.as_ref() == Some(&carried.clone()) {
-                return None;
-            }
+        if self.lands_in_place(carried, &drop) {
+            return None;
         }
 
         // A document never stands above a folder, so an aim at a folder's head slides below it.
@@ -214,19 +193,70 @@ impl Screen {
         }
 
         if let Row::Folder(id) = carried {
+            let blocked = self.folders_under(id);
+
             if let Drop::Inside(into) = &drop
-                && self.folders_under(id).contains(into)
+                && blocked.contains(into)
             {
                 return None;
             }
 
-            if matches!(&drop, Drop::Before(one) | Drop::After(one) if !matches!(one, Row::Folder(_)))
-            {
-                return None;
+            match &drop {
+                Drop::Before(Row::Folder(one)) | Drop::After(Row::Folder(one))
+                    if blocked.contains(one) =>
+                {
+                    return None;
+                }
+                Drop::Before(one) | Drop::After(one) if !matches!(one, Row::Folder(_)) => {
+                    return None;
+                }
+                _ => {}
             }
         }
 
         Some(drop)
+    }
+
+    // Whether the drop leaves the carried row in the place it already holds.
+    fn lands_in_place(&self, carried: &Row, drop: &Drop) -> bool {
+        match drop {
+            Drop::Inside(folder) => self
+                .children(Some(folder))
+                .into_iter()
+                .rfind(|child| same_kind(child, carried))
+                .is_some_and(|child| &child.row() == carried),
+            Drop::Before(target) | Drop::After(target) => {
+                let parent = self.parent_of(target);
+
+                if parent != self.parent_of(carried) {
+                    return false;
+                }
+
+                let line: Vec<Row> = self
+                    .children(parent.as_ref())
+                    .into_iter()
+                    .filter(|child| same_kind(child, carried))
+                    .map(|child| child.row())
+                    .collect();
+                let Some(at) = line.iter().position(|row| row == carried) else {
+                    return false;
+                };
+
+                if matches!(drop, Drop::Before(_)) {
+                    line.get(at + 1) == Some(target)
+                } else {
+                    at > 0 && &line[at - 1] == target
+                }
+            }
+            Drop::Root => {
+                self.parent_of(carried).is_none()
+                    && self
+                        .children(None)
+                        .into_iter()
+                        .rfind(|child| same_kind(child, carried))
+                        .is_some_and(|child| &child.row() == carried)
+            }
+        }
     }
 
     /// A release anywhere ends a carry. The pointer letting go says where the row goes.
@@ -242,48 +272,22 @@ impl Screen {
     }
 
     // The row goes where the indicator sat, in one request.
-    pub fn finish_drag(&mut self, drag: Drag) {
+    fn finish_drag(&mut self, drag: Drag) {
         let Some(drop) = drag.drop else {
             return;
         };
         let moved = drag.row;
-        let blocked = match &moved {
-            Row::Folder(id) => self.folders_under(id),
-            Row::Document(_) => Vec::new(),
-        };
-
-        if let Drop::Inside(folder) = &drop
-            && blocked.contains(folder)
-        {
-            return;
-        }
 
         let (parent, position) = match &drop {
             Drop::Root => (None, self.foot(&moved, None)),
             Drop::Inside(folder) => (Some(folder.clone()), self.foot(&moved, Some(folder))),
-            Drop::Before(_) | Drop::After(_) => {
-                let target = match &drop {
-                    Drop::Before(row) | Drop::After(row) => row.clone(),
-                    _ => unreachable!(),
-                };
-
-                if target == moved {
-                    return;
-                }
-
-                let parent = self.parent_of(&target);
-
-                if let Some(parent) = &parent
-                    && blocked.contains(parent)
-                {
-                    return;
-                }
-
+            Drop::Before(target) | Drop::After(target) => {
+                let parent = self.parent_of(target);
                 let siblings = self.children(parent.as_ref());
                 let placed = if matches!(drop, Drop::Before(_)) {
-                    self.place_before(&siblings, &target)
+                    self.place_before(&siblings, target)
                 } else {
-                    self.place_after(&siblings, &target)
+                    self.place_after(&siblings, target)
                 };
                 let Some(placed) = placed else {
                     return;
@@ -294,5 +298,144 @@ impl Screen {
         };
 
         self.place(&moved, parent, position);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use rune::Env;
+
+    use super::*;
+    use crate::http::{Document, Folder};
+    use crate::ids::{DocumentId, FolderId};
+    use crate::startup::Start;
+
+    fn screen(name: &str) -> (rune::Runtime<Screen>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("gaff-drag-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("a scratch dir");
+        let start = Start {
+            server: None,
+            user: None,
+            data_dir: dir.clone(),
+        };
+
+        (
+            crate::ui::app(start).headless_runtime((1280., 720.), Env::new(true, 1.0)),
+            dir,
+        )
+    }
+
+    fn folder(id: &str, parent: Option<&str>, position: f64) -> Folder {
+        Folder {
+            id: FolderId::new(id),
+            parent_id: parent.map(FolderId::new),
+            name: id.to_string(),
+            position,
+        }
+    }
+
+    fn document(id: &str, parent: Option<&str>, position: f64) -> Document {
+        Document {
+            id: DocumentId::new(id),
+            title: id.to_string(),
+            folder_id: parent.map(FolderId::new),
+            position,
+        }
+    }
+
+    #[test]
+    fn a_folder_never_aims_beside_a_folder_it_holds() {
+        let (mut rt, dir) = screen("subtree");
+        let s = &mut rt.state;
+        s.folders = vec![
+            folder("outer", None, 1.),
+            folder("inner", Some("outer"), 1.),
+            folder("other", None, 2.),
+        ];
+        s.expanded.push(FolderId::new("outer"));
+
+        let outer = Row::Folder(FolderId::new("outer"));
+        let inner = Row::Folder(FolderId::new("inner"));
+        let other = Row::Folder(FolderId::new("other"));
+
+        assert_eq!(s.settle(&outer, Drop::Before(inner.clone())), None);
+        assert_eq!(s.settle(&outer, Drop::After(inner)), None);
+        assert_eq!(s.settle(&outer, Drop::Inside(FolderId::new("outer"))), None);
+        assert_eq!(
+            s.settle(&other, Drop::Before(outer.clone())),
+            Some(Drop::Before(outer))
+        );
+
+        drop(rt);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_drop_beside_its_own_neighbour_draws_nothing() {
+        let (mut rt, dir) = screen("noop");
+        let s = &mut rt.state;
+        s.documents = vec![
+            document("one", None, 1.),
+            document("two", None, 2.),
+            document("three", None, 3.),
+        ];
+
+        let one = Row::Document(DocumentId::new("one"));
+        let two = Row::Document(DocumentId::new("two"));
+        let three = Row::Document(DocumentId::new("three"));
+
+        assert_eq!(s.settle(&one, Drop::Before(two.clone())), None);
+        assert_eq!(s.settle(&two, Drop::After(one.clone())), None);
+        assert_eq!(s.settle(&three, Drop::Root), None);
+        assert_eq!(
+            s.settle(&one, Drop::After(two.clone())),
+            Some(Drop::After(two))
+        );
+        assert_eq!(
+            s.settle(&three, Drop::After(one.clone())),
+            Some(Drop::After(one.clone()))
+        );
+        assert_eq!(s.settle(&one, Drop::Root), Some(Drop::Root));
+
+        drop(rt);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_band_follows_the_documented_thirds() {
+        let (mut rt, dir) = screen("band");
+        let s = &mut rt.state;
+        s.folders = vec![folder("outer", None, 1.), folder("target", None, 2.)];
+        s.documents = vec![document("doc", None, 1.)];
+
+        let outer = Row::Folder(FolderId::new("outer"));
+        let target = Row::Folder(FolderId::new("target"));
+        let doc = Row::Document(DocumentId::new("doc"));
+        let tall = theme::ROW_HEIGHT as f64;
+
+        s.holding = Some(outer);
+        assert_eq!(
+            s.band(&target, tall / 3. - 1.),
+            Drop::Before(target.clone())
+        );
+        assert_eq!(
+            s.band(&target, tall / 2.),
+            Drop::Inside(FolderId::new("target"))
+        );
+        assert_eq!(
+            s.band(&target, tall - tall / 3. + 1.),
+            Drop::After(target.clone())
+        );
+
+        s.holding = Some(doc.clone());
+        assert_eq!(s.band(&target, 1.), Drop::Inside(FolderId::new("target")));
+        assert_eq!(s.band(&doc, tall / 2. - 1.), Drop::Before(doc.clone()));
+        assert_eq!(s.band(&doc, tall / 2.), Drop::After(doc.clone()));
+
+        drop(rt);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
