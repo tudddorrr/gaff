@@ -7,20 +7,7 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space, stroke};
 use crate::ui::markdown::{self, Block};
 
-use super::{MARK_COLUMNS, block_icon, label, mark_icon, mark_label};
-
-// The element key a mark's button carries.
-fn mark_key(mark: Mark) -> &'static str {
-    match mark {
-        Mark::Bold => "mark-bold",
-        Mark::Italic => "mark-italic",
-        Mark::Underline => "mark-underline",
-        Mark::Strike => "mark-strike",
-        Mark::Code => "mark-code",
-        Mark::Link => "mark-link",
-        Mark::Clear => "mark-clear",
-    }
-}
+use super::{MARK_COLUMNS, block_icon, icon_button, label, mark_meta};
 
 // The keycaps the tooltip draws for a mark's chord, with the modifier glyphs Rune draws itself.
 fn mark_keys(mark: Mark) -> Vec<HelpKey> {
@@ -31,12 +18,9 @@ fn mark_keys(mark: Mark) -> Vec<HelpKey> {
     chord
         .keycaps_on(KeyPlatform::current())
         .into_iter()
-        .map(|cap| match cap.as_str() {
-            "⌘" => HelpKey::cmd(),
-            "⇧" => HelpKey::shift(),
-            "⌥" => HelpKey::option(),
-            "⌃" => HelpKey::ctrl(),
-            _ => HelpKey::text(cap),
+        .map(|cap| match HelpKey::modifier_icon(&cap) {
+            Some(icon) => HelpKey::icon(icon, cap),
+            None => HelpKey::text(cap),
         })
         .collect()
 }
@@ -44,7 +28,7 @@ fn mark_keys(mark: Mark) -> Vec<HelpKey> {
 // The card a selection opens: where it turns the lines into another block, and the marks it can
 // put on the words. Hovering the block row opens the list of blocks beside the card, and the card
 // stands while the list does.
-pub(super) fn selection_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<Vec<El>> {
+pub(super) fn selection_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<(El, Option<El>)> {
     if s.menu_closed || !s.menu_ready {
         return None;
     }
@@ -111,29 +95,31 @@ pub(super) fn selection_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option
             (pinned_x, pinned_y)
         }
     };
-    let mut cards = vec![card(s, k, "selection-menu", x, y, false)];
+    let menu = card(s, k, "selection-menu", x, y, false);
+    let blocks = match s.menu_blocks {
+        true => {
+            let tall = menu_height(true);
+            let beside = x + width + space::SM;
+            let beside_left = match beside + width + space::SM > across {
+                true => (x - width - space::SM).max(space::SM),
+                false => beside,
+            };
+            // The list is tall, so its top stays inside the window while the card sits by the words.
+            let floor = (down - tall - space::SM).max(theme::TOPBAR + space::SM);
+            let below = y.clamp(theme::TOPBAR + space::SM, floor);
 
-    if s.menu_blocks {
-        let tall = menu_height(true);
-        let beside = x + width + space::SM;
-        let beside_left = match beside + width + space::SM > across {
-            true => (x - width - space::SM).max(space::SM),
-            false => beside,
-        };
-        // The list is tall, so its top stays inside the window while the card sits by the words.
-        let floor = (down - tall - space::SM).max(theme::TOPBAR + space::SM);
-        let below = y.clamp(theme::TOPBAR + space::SM, floor);
+            Some(
+                card(s, k, "block-menu", beside_left, below, true).on_hover_change(
+                    |s: &mut Screen, inside: bool, _: &mut rune::Tx| {
+                        s.set_menu_hover(None, Some(inside));
+                    },
+                ),
+            )
+        }
+        false => None,
+    };
 
-        cards.push(
-            card(s, k, "block-menu", beside_left, below, true).on_hover_change(
-                |s: &mut Screen, inside: bool, _: &mut rune::Tx| {
-                    s.set_menu_hover(None, Some(inside));
-                },
-            ),
-        );
-    }
-
-    Some(cards)
+    Some((menu, blocks))
 }
 
 // The rows the formatting marks take in their four-column grid, with the air between them.
@@ -141,6 +127,20 @@ fn mark_grid_height() -> f32 {
     let rows = Mark::ALL.len().div_ceil(MARK_COLUMNS) as f32;
 
     rows * theme::ROW_HEIGHT + (rows - 1.0) * space::SM
+}
+
+// The left edge of one mark's button in the four-column grid, for the link prompt that opens from
+// it.
+pub(super) fn mark_cell_x(menu_x: f32, mark: Mark) -> f32 {
+    let content = theme::MENU - 2.0 * space::MD;
+    let cell = (content - (MARK_COLUMNS as f32 - 1.0) * space::SM) / MARK_COLUMNS as f32;
+    let column = Mark::ALL
+        .iter()
+        .position(|candidate| *candidate == mark)
+        .unwrap_or(0)
+        % MARK_COLUMNS;
+
+    menu_x + space::MD + column as f32 * (cell + space::SM) + (cell - theme::ROW_HEIGHT) / 2.0
 }
 
 // The height a menu takes, so a card wraps what it holds and a menu placed above a selection or
@@ -221,7 +221,8 @@ fn card(s: &Screen, k: &Kit, key: &str, x: f32, y: f32, blocks: bool) -> El {
             let marks: Vec<El> = Mark::ALL
                 .into_iter()
                 .map(|mark| {
-                    let named = words::text(mark_label(mark)).into_owned();
+                    let meta = mark_meta(mark);
+                    let named = words::text(meta.label).into_owned();
                     let keys = mark_keys(mark);
                     // A mark the selection carries stands in the accent, as Notion's does, so the
                     // menu says at a glance which marks shape the words.
@@ -231,25 +232,18 @@ fn card(s: &Screen, k: &Kit, key: &str, x: f32, y: f32, blocks: bool) -> El {
                         (false, true) => k.c.icon_base,
                         (false, false) => k.c.icon_muted,
                     };
-                    let mut button = row()
-                        .key(mark_key(mark))
-                        .role("button")
-                        .label(named.clone())
-                        .help(named)
-                        .size(theme::ROW_HEIGHT, theme::ROW_HEIGHT)
-                        .center()
-                        .radius(k.radius.md)
-                        .cursor(rune::Cursor::Pointer)
-                        // A press in the menu leaves the keyboard in the document, so the
-                        // selection and the words that follow it stay put.
-                        .focusable(false)
-                        .fill(match engaged {
-                            true => k.c.hover,
-                            false => rune::Color::TRANSPARENT,
-                        })
-                        .hover_fill(k.c.hover)
-                        .press_fill(k.c.pressed)
-                        .on_press(move |s: &mut Screen, tx: &mut rune::Tx| {
+                    let fill = match engaged {
+                        true => k.c.hover,
+                        false => rune::Color::TRANSPARENT,
+                    };
+                    let mut button = icon_button(
+                        k,
+                        meta.key,
+                        meta.icon,
+                        named,
+                        ink,
+                        fill,
+                        move |s: &mut Screen, tx: &mut rune::Tx| {
                             if s.linking.is_some() {
                                 return;
                             }
@@ -265,12 +259,8 @@ fn card(s: &Screen, k: &Kit, key: &str, x: f32, y: f32, blocks: bool) -> El {
                                 Mark::Clear => s.clear_formatting(),
                                 _ => s.toggle_mark(mark),
                             }
-                        })
-                        .child(
-                            icon(mark_icon(mark), theme::font::MD)
-                                .color(ink)
-                                .a11y_hidden(),
-                        );
+                        },
+                    );
 
                     if !keys.is_empty() {
                         button = button.help_keys(keys);
@@ -337,7 +327,7 @@ pub(super) fn block_row(
         .selected(picked)
         .on_select(move |s: &mut Screen, _: &mut rune::Tx| press(s))
         .build(k)
-        .key(format!("pick-{}", block.key()))
+        .key(format!("pick-{}", block.name()))
 }
 
 fn el_separator(k: &Kit) -> El {

@@ -47,10 +47,7 @@ pub fn block_draw(kind: Block, text: &str, k: &Kit) -> BlockDraw {
                 inline(text, 0, k, &mut out);
             }
         }
-        Block::Code => {
-            out.spans.push(Span::new(0, text.len()).mono());
-        }
-        Block::Table => {
+        Block::Code | Block::Table => {
             out.spans.push(Span::new(0, text.len()).mono());
         }
         _ => {

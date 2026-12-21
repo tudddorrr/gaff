@@ -1,7 +1,4 @@
-//! The two menus that stand over the document: the one a selection opens, and the one a typed
-//! slash opens. Both are drawn at the place the pointer or the caret says.
-
-use rune::{Cx, El, row, text};
+use rune::{Cx, El, icon, row, text};
 use rune_kit::Kit;
 
 use crate::icons as marks;
@@ -65,30 +62,76 @@ pub fn block_icon(block: Block) -> &'static rune::Icon {
     }
 }
 
-/// The icon a mark goes by in the selection menu.
-pub fn mark_icon(mark: Mark) -> &'static rune::Icon {
+pub(super) struct MarkMeta {
+    pub key: &'static str,
+    pub icon: &'static rune::Icon,
+    pub label: Message,
+}
+
+pub(super) fn mark_meta(mark: Mark) -> MarkMeta {
     match mark {
-        Mark::Bold => &marks::BOLD,
-        Mark::Italic => &marks::ITALIC,
-        Mark::Underline => &marks::UNDERLINE,
-        Mark::Strike => &marks::STRIKE,
-        Mark::Code => &marks::CODE,
-        Mark::Link => &marks::LINK,
-        Mark::Clear => &marks::CLEAR,
+        Mark::Bold => MarkMeta {
+            key: "mark-bold",
+            icon: &marks::BOLD,
+            label: Message::Bold,
+        },
+        Mark::Italic => MarkMeta {
+            key: "mark-italic",
+            icon: &marks::ITALIC,
+            label: Message::Italic,
+        },
+        Mark::Underline => MarkMeta {
+            key: "mark-underline",
+            icon: &marks::UNDERLINE,
+            label: Message::Underline,
+        },
+        Mark::Strike => MarkMeta {
+            key: "mark-strike",
+            icon: &marks::STRIKE,
+            label: Message::Strikethrough,
+        },
+        Mark::Code => MarkMeta {
+            key: "mark-code",
+            icon: &marks::CODE,
+            label: Message::Code,
+        },
+        Mark::Link => MarkMeta {
+            key: "mark-link",
+            icon: &marks::LINK,
+            label: Message::Link,
+        },
+        Mark::Clear => MarkMeta {
+            key: "mark-clear",
+            icon: &marks::CLEAR,
+            label: Message::ClearFormatting,
+        },
     }
 }
 
-/// The words a mark goes by in the selection menu.
-pub fn mark_label(mark: Mark) -> Message {
-    match mark {
-        Mark::Bold => Message::Bold,
-        Mark::Italic => Message::Italic,
-        Mark::Underline => Message::Underline,
-        Mark::Strike => Message::Strikethrough,
-        Mark::Code => Message::Code,
-        Mark::Link => Message::Link,
-        Mark::Clear => Message::ClearFormatting,
-    }
+pub(super) fn icon_button(
+    k: &Kit,
+    key: &str,
+    glyph: &'static rune::Icon,
+    label: String,
+    ink: rune::Color,
+    fill: rune::Color,
+    press: impl Fn(&mut Screen, &mut rune::Tx) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .size(theme::ROW_HEIGHT, theme::ROW_HEIGHT)
+        .center()
+        .radius(k.radius.md)
+        .cursor(rune::Cursor::Pointer)
+        .focusable(false)
+        .fill(fill)
+        .hover_fill(k.c.hover)
+        .press_fill(k.c.pressed)
+        .on_press(press)
+        .child(icon(glyph, theme::font::MD).color(ink).a11y_hidden())
 }
 
 /// The menus and the placeholder, as layers over the window: each is placed from a window point
@@ -100,11 +143,14 @@ pub fn overlays(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Vec<El> {
         out.push(names);
     }
 
-    let mut cards = selection::selection_menu(s, k, cx);
+    let blocks = match selection::selection_menu(s, k, cx) {
+        Some((menu, blocks)) => {
+            out.push(menu);
 
-    if let Some(cards) = cards.as_mut() {
-        out.push(cards.remove(0));
-    }
+            blocks
+        }
+        None => None,
+    };
 
     if let Some(menu) = slash::slash_menu(s, k, cx) {
         out.push(menu);
@@ -119,8 +165,8 @@ pub fn overlays(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Vec<El> {
     }
 
     // The block list sits over the link popover when both stand.
-    if let Some(cards) = cards {
-        out.extend(cards);
+    if let Some(menu) = blocks {
+        out.push(menu);
     }
 
     if let Some(hint) = slash::placeholder(s, k, cx) {

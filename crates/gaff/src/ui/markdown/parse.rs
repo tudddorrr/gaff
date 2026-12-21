@@ -9,13 +9,7 @@ pub fn remark_block(kind: Block, text: &str) -> Option<(Block, String, usize)> {
         _ => {}
     }
 
-    let mark = mark_len(text);
-
-    if mark == 0 {
-        return None;
-    }
-
-    let next = Block::of_line(text);
+    let (next, mark) = prefix(text)?;
 
     if next == kind {
         return None;
@@ -24,21 +18,26 @@ pub fn remark_block(kind: Block, text: &str) -> Option<(Block, String, usize)> {
     Some((next, text[mark..].to_string(), mark))
 }
 
-/// How much of a line its block mark takes, so a typed mark can be told from words.
-pub fn mark_len(line: &str) -> usize {
+// The kind a line's typed mark asks for and how many bytes the mark takes.
+pub(super) fn prefix(line: &str) -> Option<(Block, usize)> {
     if let Some((hashes, _, _)) = heading(line) {
-        return hashes + 1;
+        return Some((Block::Heading(hashes), hashes + 1));
+    }
+
+    if let Some(len) = quote_mark(line) {
+        return Some((Block::Quote, len));
     }
 
     if let Some(len) = list_mark(line) {
-        return len;
+        let kind = match line[..len].starts_with(|c: char| c.is_ascii_digit()) {
+            true => Block::Numbered,
+            false => Block::Bullet,
+        };
+
+        return Some((kind, len));
     }
 
-    quote_mark(line).unwrap_or(0)
-}
-
-pub(super) fn is_fence(line: &str) -> bool {
-    line.trim_start().starts_with("```")
+    None
 }
 
 // The `>` a quote opens with, and the space after it.

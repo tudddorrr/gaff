@@ -11,10 +11,8 @@ use super::{hits, label};
 
 // The list a typed slash opens, under the line the caret stands on.
 pub(super) fn slash_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
-    s.slash.as_ref()?;
-
-    let query = s.slash_query();
     let slash = s.slash.as_ref()?;
+    let query = s.slash_query();
     let at = cx.caret(&Screen::block_key(&slash.block))?;
     let (across, down) = cx.window_size();
     let found = hits(query);
@@ -38,7 +36,7 @@ pub(super) fn slash_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El>
                     .color(k.c.text_faint),
             ),
         false => {
-            let current = s.slash.as_ref().map_or(0, |slash| slash.pick);
+            let current = slash.pick;
 
             col()
                 .key("slash-rows")
@@ -79,8 +77,6 @@ pub(super) fn placeholder(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
 
     let block = s.empty_block()?;
     let at = cx.caret(&s.focused_key()?)?;
-    // The name draws at the size the block's words will take, so the line it names is the line
-    // that is coming.
     // The name draws in the line height the field gives that size, so its box is the caret's box.
     let size = match block {
         Block::Heading(level) => markdown::heading_size(level),

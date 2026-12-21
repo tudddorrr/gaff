@@ -18,18 +18,24 @@ fn covers(drawn: &BlockDraw, text: &str, word: &str) -> bool {
 // A heading steps down under the document's own title, so the two never read alike.
 #[test]
 fn a_heading_steps_down_under_the_title() {
-    let title = font::XXXXL;
-    let mut last = title;
+    let expected = [
+        font::XXXL,
+        font::XXL,
+        font::XL,
+        font::LG,
+        font::MD,
+        font::SM,
+    ];
 
-    for level in 1..=6 {
-        let size = heading_size(level);
-
-        assert!(
-            size < last,
-            "heading {level} draws at {size}, no smaller than the step above"
+    for (level, size) in (1..=6).zip(expected) {
+        assert_eq!(
+            heading_size(level),
+            size,
+            "heading {level} drew at the wrong step"
         );
-        last = size;
     }
+
+    assert!(heading_size(1) < font::XXXXL);
 }
 
 // The menus stop at four headings: one deeper reads smaller than the body and is no block a
@@ -99,6 +105,12 @@ fn a_mark_covers_its_own_words() {
         "italic is not drawn slanted"
     );
     assert!(covers(&drawn, body, "code"), "code is not drawn as code");
+    assert_eq!(
+        drawn.spans.len(),
+        3,
+        "the marks drew something else: {:?}",
+        drawn.spans
+    );
 }
 
 // An empty heading draws a zero-width space at its size, so the line measures tall and the
@@ -107,40 +119,52 @@ fn a_mark_covers_its_own_words() {
 fn an_empty_heading_keeps_a_glyph_at_its_own_size() {
     let drawn = block_draw(Block::Heading(1), " ", &k());
 
-    assert_eq!(drawn.shown.len(), 1, "an empty heading drew no glyph");
+    assert_eq!(
+        drawn.shown,
+        vec![(0..1, "\u{200b}".to_string())],
+        "an empty heading drew the wrong glyph"
+    );
     assert!(drawn.hidden.is_empty(), "an empty heading hid its space");
+    assert_eq!(drawn.spans.len(), 1, "an empty heading drew something else");
     assert!(
-        drawn
-            .spans
-            .iter()
-            .any(|span| span.size == Some(heading_size(1))),
+        drawn.spans.iter().any(|span| span.start == 0
+            && span.end == 1
+            && span.weight == Some(600.0)
+            && span.size == Some(heading_size(1))),
         "an empty heading drew at no size"
     );
+    assert!(drawn.strikes.is_empty());
+    assert!(drawn.links.is_empty());
 
     let worded = block_draw(Block::Heading(1), "Title", &k());
 
+    assert!(worded.shown.is_empty(), "a worded heading showed a glyph");
     assert!(worded.hidden.is_empty());
+    assert_eq!(worded.spans.len(), 1);
     assert!(
         worded
             .spans
             .iter()
-            .any(|span| span.size == Some(heading_size(1)))
+            .any(|span| span.start == 0 && span.end == 5 && span.size == Some(heading_size(1)))
     );
 }
 
 // A mark stays inside the text it draws, so a span never reaches past the field.
 #[test]
 fn no_span_reaches_past_the_text() {
-    let body = "Some **bold** and `code` and a [link](https://example.com)";
-
-    for drawn in [
-        block_draw(Block::Text, body, &k()),
-        block_draw(Block::Code, "let x = 1;", &k()),
+    for (kind, text) in [
+        (
+            Block::Text,
+            "Some **bold** and `code` and a [link](https://example.com)",
+        ),
+        (Block::Code, "let x = 1;"),
     ] {
+        let drawn = block_draw(kind, text, &k());
+
         for span in &drawn.spans {
             assert!(span.start <= span.end, "a span runs backwards");
             assert!(
-                (span.end as usize) <= body.len(),
+                (span.end as usize) <= text.len(),
                 "a span reaches past the text"
             );
         }
@@ -182,6 +206,11 @@ fn a_mark_wraps_and_unwraps_the_selection() {
 
     assert_eq!(back, "alpha beta");
     assert_eq!(&back[a..b], "beta");
+
+    // A selection with air around it wraps only the words.
+    let (text, a, b) = toggle_mark("one two", 3, 8, "*", "*");
+    assert_eq!(text, "one *two*");
+    assert_eq!(&text[a..b], "two");
 }
 
 // Italic inside bold is its own mark, so the two never take each other off.
@@ -230,11 +259,6 @@ fn bold_and_italic_nest_in_star_runs() {
         drawn.spans
     );
     assert!(!block_read(Block::Text, mixed, &k).shown.contains('*'));
-
-    // A selection with air around it wraps only the words.
-    let (text, a, b) = toggle_mark("one two", 3, 8, "*", "*");
-    assert_eq!(text, "one *two*");
-    assert_eq!(&text[a..b], "two");
 }
 
 // Strikethrough and underline each land on their words and keep their marks out.
@@ -291,23 +315,49 @@ fn headings_five_and_six_keep_their_names() {
 // Clearing formatting keeps literal stars and underscores that were never marks.
 #[test]
 fn clearing_keeps_literal_characters() {
-    let (plain, _, _) = clear_marks("my_variable_name and 2 * 3 * 4", 0, 28);
-    assert_eq!(plain, "my_variable_name and 2 * 3 * 4");
+    let body = "my_variable_name and 2 * 3 * 4";
+    let (plain, _, _) = clear_marks(body, 0, body.len());
+    assert_eq!(plain, body);
 
-    let (bold, _, _) = clear_marks("**bold** stays", 0, 15);
+    let body = "**bold** stays";
+    let (bold, _, _) = clear_marks(body, 0, body.len());
     assert_eq!(bold, "bold stays");
 }
 
 // A mark nests inside another one.
 #[test]
 fn a_strike_shows_inside_an_underline() {
-    let drawn = block_draw(Block::Text, "<u>~~no~~</u>", &k());
+    let body = "<u>~~no~~</u>";
+    let drawn = block_draw(Block::Text, body, &k());
 
-    assert_eq!(drawn.strikes.len(), 1);
+    assert_eq!(drawn.strikes, vec![5..7]);
     assert!(
-        drawn.spans.iter().any(|span| span.underline.is_some()),
-        "the underline missed its words"
+        drawn
+            .spans
+            .iter()
+            .any(|span| span.start == 3 && span.end == 9 && span.underline.is_some()),
+        "the underline missed its words: {:?}",
+        drawn.spans
     );
+
+    let read = block_read(Block::Text, body, &k());
+
+    assert_eq!(read.shown, "no");
+    assert_eq!(read.strikes, vec![0..2]);
+    assert!(
+        read.spans
+            .iter()
+            .any(|span| span.start == 0 && span.end == 2 && span.underline.is_some()),
+        "the read underline missed its words: {:?}",
+        read.spans
+    );
+}
+
+// A mark inside code or a link's address is no mark the selection carries.
+#[test]
+fn a_mark_inside_code_or_a_link_address_does_not_count() {
+    assert!(!carries_mark("`<u>no</u>`", 4, 6, "<u>", "</u>"));
+    assert!(!carries_mark("[x](<u>u</u>)", 7, 8, "<u>", "</u>"));
 }
 
 // Clear formatting takes off the marks around and inside the selection, and keeps the words.
