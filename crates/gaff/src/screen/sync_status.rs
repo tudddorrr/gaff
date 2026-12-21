@@ -1,7 +1,6 @@
 use super::*;
 
-/// One document as it stood before or after an operation across blocks, so undo can put back
-/// every block the operation took.
+/// One document before or after a cross-block operation, so undo can put back every block.
 #[derive(Clone)]
 pub(super) struct DocumentSnapshot {
     blocks: Vec<LiveBlock>,
@@ -26,12 +25,8 @@ pub struct Status {
     pub detail: Option<Message>,
 }
 
-// The step a run reports, as the code it puts in awareness. A code this build does not know
-// reads as thinking, so a newer run never stands silent here. A write step names its place
-// when the run reports one.
-pub(super) fn progress_message(code: &str, place: Option<&Place>) -> Message {
-    let _ = place;
-
+// The step a run reports as the code in awareness; an unknown code reads as thinking.
+pub(super) fn progress_message(code: &str) -> Message {
     match code {
         "insert_markdown" => Message::AgentWritingBlock,
         "replace_region" => Message::AgentRewritingBlock,
@@ -193,8 +188,7 @@ impl Screen {
         self.history_redo.clear();
     }
 
-    /// Records the change the frame made into the one history, coalescing a typing run until a
-    /// space or line end closes it.
+    /// Records the frame's change into the one history, coalescing a typing run.
     pub(crate) fn sync_history(&mut self) {
         let current = self.document_snapshot();
         let Some(previous) = self.history_tracked.clone() else {

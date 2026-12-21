@@ -53,8 +53,7 @@ impl Screen {
         self.adding = !self.adding;
     }
 
-    /// Adds a row of the service the person chose, then opens its dialog, so the boxes stand at
-    /// once.
+    /// Adds a row of the service and opens its dialog at once.
     pub fn add_connector(&mut self, source: Source) {
         let Some(base) = self.base.clone() else {
             return;
@@ -95,6 +94,7 @@ impl Screen {
             return;
         };
 
+        self.edit_gen += 1;
         self.edit = Some(Edit::new(connector, service));
     }
 
@@ -108,13 +108,13 @@ impl Screen {
         self.notice = Some(Notice {
             at: Where::Form,
             text: text::text(Message::NeedApiKey).into_owned(),
+            retry: None,
         });
     }
 
     pub fn cancel_edit(&mut self) {
-        // A row whose dialog is called off without a name was never wanted, so it goes.
+        // A row stored without a name was never saved, so cancel removes it.
         if let Some(edit) = self.edit.take()
-            && edit.name.text.trim().is_empty()
             && self
                 .connectors
                 .iter()
@@ -144,6 +144,8 @@ impl Screen {
 
         let values = edit.values();
         let id = edit.id.clone();
+        let guard = id.clone();
+        let generation = self.edit_gen;
         let screen = self.handle();
 
         sync::runtime().spawn(async move {
@@ -151,10 +153,16 @@ impl Screen {
                 sync::ask(async move { http::connector::save(&base, &id, &name, &values).await })
                     .await;
 
-            screen.update_if(|s, _| {
+            screen.update_if(move |s, _| {
+                if s.edit_gen != generation || s.edit.as_ref().map(|open| &open.id) != Some(&guard)
+                {
+                    return false;
+                }
+
                 match saved {
                     Ok(connector) => {
                         s.edit = None;
+                        s.edit_gen += 1;
 
                         match s.connectors.iter_mut().find(|one| one.id == connector.id) {
                             Some(held) => *held = connector,
@@ -185,6 +193,8 @@ impl Screen {
 
         let values = edit.values();
         let id = edit.id.clone();
+        let guard = id.clone();
+        let generation = self.edit_gen;
         let screen = self.handle();
 
         sync::runtime().spawn(async move {
@@ -192,6 +202,11 @@ impl Screen {
                 sync::ask(async move { http::connector::test(&base, &id, &values).await }).await;
 
             screen.update_if(move |s, _| {
+                if s.edit_gen != generation || s.edit.as_ref().map(|open| &open.id) != Some(&guard)
+                {
+                    return false;
+                }
+
                 if let Some(open) = s.edit.as_mut() {
                     open.checking = false;
                     open.result = Some(answer);

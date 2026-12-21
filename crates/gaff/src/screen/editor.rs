@@ -23,7 +23,6 @@ impl Screen {
         format!("b{nanos:x}-{}", self.next_block)
     }
 
-    /// The block the caret stands in.
     pub fn focused(&self) -> Option<&LiveBlock> {
         let id = self.focused_block.as_ref()?;
 
@@ -44,7 +43,6 @@ impl Screen {
         self.blocks.get_mut(at)
     }
 
-    /// The field a block's editor binds to.
     pub fn edit_mut(&mut self, id: &str) -> &mut TextEdit {
         if self.blocks.is_empty() {
             let fresh = self.fresh_block();
@@ -61,7 +59,6 @@ impl Screen {
         &mut self.blocks[at].edit
     }
 
-    /// The element key the block's field carries.
     pub fn block_key(id: &str) -> String {
         format!("block-{id}")
     }
@@ -77,8 +74,7 @@ impl Screen {
         }
     }
 
-    /// Lets only this block keep the focus flag its field mirrors, so a block the keyboard left
-    /// draws as read text and no earlier field takes the keyboard back.
+    /// Keeps only this block's focus flag, so no earlier field takes the keyboard back.
     pub fn only_block_focus(&mut self, id: &str) {
         for block in &mut self.blocks {
             if block.id != id {
@@ -87,8 +83,7 @@ impl Screen {
         }
     }
 
-    /// Puts the keyboard in one block at a byte offset, which is where a press landed on its
-    /// read text.
+    /// Puts the keyboard in one block at a byte offset.
     pub fn edit_block_at(&mut self, id: &str, at: usize) {
         self.focus_block(id, at);
     }
@@ -99,18 +94,17 @@ impl Screen {
             block.edit.set_caret(caret.min(block.edit.text.len()));
         }
 
+        self.title.focused = false;
         self.focused_block = Some(id.to_string());
         self.pending_focus = Some(id.to_string());
     }
 
-    /// Whether the caret's block sits inside a code block.
     pub fn in_code_block(&self) -> bool {
         self.focused()
             .is_some_and(|block| block.kind == Block::Code)
     }
 
-    // The blocks a selection covers: every block a selection in the read text touches, else the
-    // block the keyboard stands in.
+    // The blocks the selection covers, else the focused block.
     pub(super) fn selected_blocks(&self) -> Vec<String> {
         if !self.chosen.is_empty() {
             let mut ids = Vec::new();
@@ -140,8 +134,7 @@ impl Screen {
         kinds.all(|kind| kind == first).then_some(first)
     }
 
-    /// The kind of the first block the selection touches, so a menu draws its icon beside
-    /// Multiple types.
+    /// The kind of the first block the selection touches.
     pub fn selection_lead(&self) -> Block {
         self.selected_blocks()
             .first()
@@ -189,8 +182,7 @@ impl Screen {
         !before && !after
     }
 
-    /// Removes the text a selection across blocks covers, or replaces it with `insert`, and
-    /// leaves the caret at the join. Answers whether it changed anything.
+    /// Replaces a cross-block selection with `insert`, leaving the caret at the join.
     pub fn replace_selection(&mut self, insert: &str, tx: &mut rune::Tx) -> bool {
         if self.chosen.is_empty() {
             return false;
@@ -331,8 +323,7 @@ impl Screen {
                 continue;
             }
 
-            // The words left after a selection that ends mid-block belong to the same line as
-            // the words it left before it began, so they join the kept first block.
+            // Words left after a mid-block selection join the kept first block.
             if first_kept {
                 if let Some(kept) = next_blocks.iter_mut().find(|block| block.id == first_id) {
                     let mut joined = kept.edit.text.clone();
@@ -417,8 +408,7 @@ impl Screen {
         }
     }
 
-    /// Backspace in an empty block takes the block off and leaves a text block behind. Answers
-    /// whether the key was consumed.
+    /// Drops an empty block to text. Answers whether the key was consumed.
     pub fn drop_empty_block(&mut self) -> bool {
         if self.empty_block().is_none() {
             return false;
@@ -434,8 +424,7 @@ impl Screen {
         true
     }
 
-    /// Enter splits the focused block at the caret: what follows starts a new block under it, a
-    /// list item continuing its list and everything else starting as text.
+    /// Splits the focused block at the caret; list items continue their list.
     pub fn split_block(&mut self, id: &str) {
         let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
             return;
@@ -479,8 +468,7 @@ impl Screen {
         self.pending_focus = Some(new_id);
     }
 
-    /// Backspace at the head of a block joins it to the one above and puts the caret at the join.
-    /// After a kind that cannot join, it only steps up into that block's end.
+    /// Joins a block at its start to the one above, or steps up into a kind that cannot join.
     pub fn backspace_at_start(&mut self, id: &str) -> bool {
         let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
             return false;
@@ -599,8 +587,7 @@ impl Screen {
             && self.title.text == self.title_name
             && name != self.title_name
         {
-            // A name that lands while the field holds the keyboard keeps it, and the whole name
-            // stays taken, so the next keystroke replaces it.
+            // A name that lands while the field holds the keyboard keeps it, all taken.
             let typing = self.title.focused;
 
             self.title = TextEdit::new(&name);
@@ -616,8 +603,7 @@ impl Screen {
         }
     }
 
-    /// Saves the title's name, which is the name the tree, the tab and the search read. Called
-    /// when the keyboard leaves the title field, and on Enter.
+    /// Saves the title's name when the keyboard leaves the field or on Enter.
     pub fn commit_title(&mut self) {
         let Some(id) = self.open.clone() else {
             return;
@@ -636,11 +622,20 @@ impl Screen {
             return;
         }
 
+        if self.base.is_none() {
+            return;
+        }
+
+        self.send_title_rename(id, name);
+    }
+
+    pub(super) fn send_title_rename(&mut self, id: DocumentId, name: String) {
         let Some(base) = self.base.clone() else {
             return;
         };
         let screen = self.handle();
         let typed = name.clone();
+        let retry = Retry::TitleRename(id.clone(), name.clone());
 
         self.title_sent = Some(name.clone());
 
@@ -659,10 +654,12 @@ impl Screen {
                         s.title_name = name;
                         s.title_sent = None;
                         s.fresh = None;
+                        s.dismiss_notice(&retry);
                         s.refresh();
                     }
                     Err(error) => {
-                        s.fail(error);
+                        s.title_sent = None;
+                        s.fail_request(retry, error);
                     }
                 }
 
@@ -671,8 +668,7 @@ impl Screen {
         });
     }
 
-    /// Escape in the title takes back a document that was never named. The title holding the name
-    /// the row came with is what "never named" means now.
+    /// Escape in the title takes back a document that was never named.
     pub fn cancel_title(&mut self) {
         let Some(id) = self.open.clone() else {
             return;
@@ -685,7 +681,6 @@ impl Screen {
             return;
         }
 
-        self.open = None;
         self.delete_document(id);
     }
 }

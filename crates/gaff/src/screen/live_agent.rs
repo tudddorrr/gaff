@@ -1,8 +1,7 @@
 use super::sync_status::progress_message;
 use super::*;
 
-// How long one reported step stands in the panel before the next takes its place, so a step
-// that lasts a blink still reads as a step.
+// How long one reported step stands in the panel before the next takes its place.
 const STATUS_HOLD: f64 = 0.65;
 // How long the bar's step text rolls from the old step to the new one.
 const STATUS_ROLL: f64 = 0.42;
@@ -104,8 +103,7 @@ pub struct AgentMark {
     pub(super) opacity: f32,
 }
 
-// Moves the mark with the active write step, or holds it half a second and fades it over
-// the fade time before clearing it.
+// Moves the mark with the active write step, or holds then fades it out.
 pub(super) fn tick_mark(
     mark: &mut Option<AgentMark>,
     active: Option<(usize, Option<String>)>,
@@ -173,9 +171,7 @@ pub(super) fn tick_mark(
     }
 }
 
-/// One block as the pane edits it: its kind, an id that survives edits, and its own text field.
-/// A kind this build does not draw keeps its room name in `raw_kind`, so pushing it back does
-/// not turn it into text.
+/// One block as the pane edits it; `raw_kind` keeps a kind this build cannot draw.
 #[derive(Clone)]
 pub struct LiveBlock {
     pub id: String,
@@ -188,24 +184,52 @@ pub struct LiveBlock {
 }
 
 impl LiveBlock {
-    pub(super) fn from_stored(stored: &StoredBlock) -> LiveBlock {
-        let kind = Block::from_name(&stored.kind).unwrap_or(Block::Text);
+    pub(super) fn is_heading(kind: Block) -> bool {
+        matches!(kind, Block::Heading(_))
+    }
 
-        LiveBlock {
-            id: stored.id.clone(),
-            kind,
-            raw_kind: match Block::from_name(&stored.kind) {
-                Some(_) => None,
-                None => Some(stored.kind.clone()),
-            },
-            edit: match Block::from_name(&stored.kind) {
-                Some(Block::Heading(_)) if stored.text.is_empty() => TextEdit::new(" "),
-                _ => TextEdit::new(&stored.text),
-            },
-            region: stored.region.clone(),
-            owner: stored.owner.clone(),
-            alt: stored.alt.clone(),
+    pub(super) fn holds_heading_space(kind: Block, text: &str) -> bool {
+        Self::is_heading(kind) && text.is_empty()
+    }
+
+    pub(super) fn apply_stored(&mut self, stored: &StoredBlock) {
+        let parsed = Block::from_name(&stored.kind);
+
+        self.kind = parsed.unwrap_or(Block::Text);
+        self.raw_kind = match parsed {
+            Some(_) => None,
+            None => Some(stored.kind.clone()),
+        };
+        self.region = stored.region.clone();
+        self.owner = stored.owner.clone();
+        self.alt = stored.alt.clone();
+
+        let next = match Self::holds_heading_space(self.kind, &stored.text) {
+            true => " ".to_string(),
+            false => stored.text.clone(),
+        };
+
+        if self.edit.text != next {
+            let held = self.edit.focus;
+
+            self.edit.replace_text(next.clone());
+            self.edit.set_caret(held.min(next.len()));
         }
+    }
+
+    pub(super) fn from_stored(stored: &StoredBlock) -> LiveBlock {
+        let mut block = LiveBlock {
+            id: stored.id.clone(),
+            kind: Block::Text,
+            raw_kind: None,
+            edit: TextEdit::default(),
+            region: None,
+            owner: None,
+            alt: None,
+        };
+
+        block.apply_stored(stored);
+        block
     }
 
     pub(super) fn stored(&self) -> StoredBlock {
@@ -223,9 +247,7 @@ impl LiveBlock {
     }
 }
 
-/// One block's stretch of its own text that a selection across blocks covers, in the block's
-/// bytes. A selection made in the read text is kept this way, so the menus can shape and mark
-/// every block it touches.
+/// One block's stretch of text covered by a cross-block selection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chosen {
     pub block: String,
@@ -241,27 +263,19 @@ fn now_ms() -> u64 {
 }
 
 impl Screen {
-    /// The agent working in the room and the step it is on, when a run stands in the room.
-    /// An unknown step reads as thinking, since the run is there either way.
+    /// The agent working in the room and the step it is on.
     pub fn agent_progress(&self) -> Option<(String, Message)> {
         let peer = self.agent_peer()?;
 
-        Some((
-            self.peer_name(peer),
-            progress_message(peer.code(), peer.place.as_ref()),
-        ))
+        Some((self.peer_name(peer), progress_message(peer.code())))
     }
 
-    /// The step the panel shows, held from the queue `tick_status` keeps. None before the
-    /// first tick of a run.
+    /// The step the panel shows, from the queue `tick_status` keeps.
     pub fn agent_status(&self) -> Option<Message> {
-        self.status_shown
-            .as_ref()
-            .map(|(code, place, _)| progress_message(code, place.as_ref()))
+        self.shown_message()
     }
 
-    /// Whether the wash marks this block. Every block of the region being written takes the
-    /// mark, so the wash covers the whole region as it grows.
+    /// Whether the wash marks this block.
     pub fn agent_marks_block(&self, index: usize) -> bool {
         let Some(mark) = &self.agent_mark else {
             return false;
@@ -279,7 +293,7 @@ impl Screen {
     // The region the shown step marks, or none when the shown step changes no block.
     pub(super) fn active_mark(&self) -> Option<(usize, Option<String>)> {
         let (code, line) = match &self.status_shown {
-            Some((code, _, line)) => (code.as_str(), *line),
+            Some((code, line)) => (code.as_str(), *line),
             None => {
                 let peer = self.agent_peer()?;
 
@@ -320,7 +334,15 @@ impl Screen {
     pub(super) fn shown_message(&self) -> Option<Message> {
         self.status_shown
             .as_ref()
-            .map(|(code, place, _)| progress_message(code, place.as_ref()))
+            .map(|(code, _)| progress_message(code))
+    }
+
+    pub fn status_wake(&self, seconds: f64) -> Option<Duration> {
+        self.status_pending().then(|| {
+            let left = (self.status_since + STATUS_HOLD - seconds).max(0.0);
+
+            Duration::from_secs_f64(left)
+        })
     }
 
     pub fn status_roll_wake(&self) -> Option<Duration> {
@@ -329,11 +351,9 @@ impl Screen {
         rolling.then(|| Duration::from_millis(16))
     }
 
-    /// Takes every step that arrived since the last tick into the panel's queue, and advances
-    /// the shown step once its hold ends. Returns whether the shown step changed.
+    /// Queues arrived steps and advances the shown step once its hold ends.
     pub fn tick_status(&mut self, seconds: f64) -> bool {
-        // Every agent state that arrived since the last tick, in order. A step overwritten
-        // before this tick still arrives here, so none is skipped.
+        // Every agent state since the last tick, in order.
         let before = self.shown_message();
         let arrived: Vec<Peer> = self
             .replica
@@ -361,13 +381,11 @@ impl Screen {
             return changed;
         }
 
-        let mut items: Vec<(String, Option<Place>, Option<usize>)> = arrived
+        let mut items: Vec<(String, Option<usize>)> = arrived
             .iter()
             .map(|peer| match peer.progress.as_deref() {
-                Some(code) if !code.is_empty() => {
-                    (code.to_string(), peer.place.clone(), peer.block)
-                }
-                _ => ("thinking".to_string(), None, None),
+                Some(code) if !code.is_empty() => (code.to_string(), peer.block),
+                _ => ("thinking".to_string(), None),
             })
             .collect();
 
@@ -376,10 +394,8 @@ impl Screen {
             && let Some(peer) = self.agent_peer()
         {
             items.push(match peer.progress.as_deref() {
-                Some(code) if !code.is_empty() => {
-                    (code.to_string(), peer.place.clone(), peer.block)
-                }
-                _ => ("thinking".to_string(), None, None),
+                Some(code) if !code.is_empty() => (code.to_string(), peer.block),
+                _ => ("thinking".to_string(), None),
             });
         }
 
@@ -456,8 +472,7 @@ impl Screen {
         changed
     }
 
-    /// The agent name, step, and slide progress of the bottom bar. The bar stays through its
-    /// slide down after the agent leaves, with the last step it held.
+    /// The bottom bar's name, step and slide progress, kept through its slide down.
     pub fn agent_bar(&self) -> Option<(String, Message, f32)> {
         let view = self.agent_bar_view.as_ref()?;
 

@@ -15,6 +15,12 @@ impl Screen {
     pub fn open_document(&mut self, document: DocumentId) {
         self.selected = Some(Row::Document(document.clone()));
 
+        if self.open.as_ref() == Some(&document) {
+            self.remember_view();
+
+            return;
+        }
+
         if !self.tabs.contains(&document) {
             self.tabs.push(document.clone());
         }
@@ -101,11 +107,15 @@ impl Screen {
                             s.expand(parent);
                         }
 
-                        s.fresh = Some(Row::Folder(folder.id.clone()));
-                        s.start_rename(&Row::Folder(folder.id));
+                        let row = Row::Folder(folder.id.clone());
+
+                        s.folders.push(folder);
+                        s.fresh = Some(row.clone());
+                        s.start_rename(&row);
+                        s.dismiss_notice(&Retry::NewFolder(parent.clone()));
                         s.refresh();
                     }
-                    Err(error) => s.fail(error),
+                    Err(error) => s.fail_request(Retry::NewFolder(parent), error),
                 }
 
                 true
@@ -136,12 +146,12 @@ impl Screen {
 
                         s.open_document(document.id.clone());
                         s.fresh = Some(Row::Document(document.id.clone()));
-                        // The name a document is made with is a placeholder, so the first
-                        // keystroke takes it, as a row's own name field does.
+                        // A document's placeholder name is taken by the first keystroke.
                         s.focus_title = true;
+                        s.dismiss_notice(&Retry::NewDocument(folder.clone()));
                         s.refresh();
                     }
-                    Err(error) => s.fail(error),
+                    Err(error) => s.fail_request(Retry::NewDocument(folder), error),
                 }
 
                 true
@@ -151,7 +161,7 @@ impl Screen {
 
     // The field opens on the name, all of it taken, so the first keystroke replaces it.
     pub fn start_rename(&mut self, row: &Row) {
-        if self.renaming.as_ref() == Some(row) {
+        if !self.has_row(row) || self.renaming.as_ref() == Some(row) {
             return;
         }
 
@@ -178,13 +188,7 @@ impl Screen {
         // The row was never named, so it was never wanted.
         match fresh {
             Row::Folder(id) => self.delete_folder(id),
-            Row::Document(id) => {
-                if self.open.as_ref() == Some(&id) {
-                    self.open = None;
-                }
-
-                self.delete_document(id);
-            }
+            Row::Document(id) => self.delete_document(id),
         }
     }
 
@@ -200,13 +204,22 @@ impl Screen {
             return;
         }
 
+        if self.base.is_none() {
+            return;
+        }
+
+        // A row renamed here is no longer fresh, so Escape later leaves it where it is.
+        self.fresh = None;
+        self.send_rename(row, name, false);
+    }
+
+    pub(super) fn send_rename(&mut self, row: Row, name: String, retried: bool) {
         let Some(base) = self.base.clone() else {
             return;
         };
-        // A row renamed here is no longer fresh, so Escape later leaves it where it is.
-        self.fresh = None;
         let screen = self.handle();
         let typed = name.clone();
+        let retry = Retry::Rename(row.clone(), name);
 
         sync::runtime().spawn(async move {
             let result = sync::ask(async move {
@@ -221,8 +234,23 @@ impl Screen {
 
             screen.update_if(move |s, _| {
                 match result {
-                    Ok(()) => s.refresh(),
-                    Err(error) => s.fail(error),
+                    Ok(()) => {
+                        s.dismiss_notice(&retry);
+                        s.refresh();
+                    }
+                    Err(error) => {
+                        let stale = matches!(
+                            &error,
+                            http::Error::Refused(code) if code.starts_with("no_such_")
+                        );
+
+                        if retried && stale {
+                            s.dismiss_notice(&retry);
+                            s.refresh();
+                        } else {
+                            s.fail_request(retry, error);
+                        }
+                    }
                 }
 
                 true
@@ -257,24 +285,8 @@ impl Screen {
 
                 self.delete_connector(id.clone());
             }
-            Act::Row(Row::Folder(id)) => {
-                let gone = self.open.clone().is_some_and(|document| {
-                    self.documents_in(id).contains(&Row::Document(document))
-                });
-
-                if gone {
-                    self.open = None;
-                }
-
-                self.delete_folder(id.clone());
-            }
-            Act::Row(Row::Document(id)) => {
-                if self.open.as_ref() == Some(id) {
-                    self.open = None;
-                }
-
-                self.delete_document(id.clone());
-            }
+            Act::Row(Row::Folder(id)) => self.delete_folder(id.clone()),
+            Act::Row(Row::Document(id)) => self.delete_document(id.clone()),
         }
     }
 
@@ -283,14 +295,18 @@ impl Screen {
             return;
         };
         let screen = self.handle();
+        let retry = Retry::DeleteFolder(id.clone());
 
         sync::runtime().spawn(async move {
             let removed = sync::ask(async move { http::folders::delete(&base, &id).await }).await;
 
-            screen.update_if(|s, _| {
+            screen.update_if(move |s, _| {
                 match removed {
-                    Ok(()) => s.refresh(),
-                    Err(error) => s.fail(error),
+                    Ok(()) => {
+                        s.dismiss_notice(&retry);
+                        s.refresh();
+                    }
+                    Err(error) => s.fail_request(retry, error),
                 }
 
                 true
@@ -302,11 +318,13 @@ impl Screen {
         let Some(base) = self.base.clone() else {
             return;
         };
+        let retry = Retry::DeleteDocument(id.clone());
 
         self.tabs.retain(|one| one != &id);
 
         if self.open.as_ref() == Some(&id) {
             self.open = self.tabs.last().cloned();
+            self.remember_view();
             self.connect();
         }
 
@@ -315,10 +333,13 @@ impl Screen {
         sync::runtime().spawn(async move {
             let removed = sync::ask(async move { http::documents::delete(&base, &id).await }).await;
 
-            screen.update_if(|s, _| {
+            screen.update_if(move |s, _| {
                 match removed {
-                    Ok(()) => s.refresh(),
-                    Err(error) => s.fail(error),
+                    Ok(()) => {
+                        s.dismiss_notice(&retry);
+                        s.refresh();
+                    }
+                    Err(error) => s.fail_request(retry, error),
                 }
 
                 true

@@ -8,6 +8,8 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 use crate::tree::Row;
 
+pub(super) const FIELD_KEY: &str = "palette-search";
+
 /// One line of the palette: the document, and the folders that hold it.
 pub struct Hit {
     pub document: DocumentId,
@@ -77,7 +79,7 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
         .child(icon(&marks::SEARCH, theme::font::MD).color(k.c.text_muted))
         .child(
             text_input(&s.search, k.ty.ui)
-                .key("palette-search")
+                .key(FIELD_KEY)
                 .label(words::text(Message::SearchDocuments).into_owned())
                 .grow(1.0)
                 .shrink()

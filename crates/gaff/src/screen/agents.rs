@@ -36,6 +36,7 @@ impl Screen {
     pub fn start_agent(&mut self, provider: &str) {
         self.adding = false;
         self.field_error.clear();
+        self.form_gen += 1;
         self.form = Some(Form::new(provider));
         self.load_models(provider);
     }
@@ -49,6 +50,7 @@ impl Screen {
         let provider = form.provider.clone();
 
         self.field_error.clear();
+        self.form_gen += 1;
         self.form = Some(form);
         self.load_models(&provider);
         self.load_key(id.clone());
@@ -60,7 +62,7 @@ impl Screen {
             return;
         };
         let screen = self.handle();
-
+        let generation = self.form_gen;
         let asked = id.clone();
 
         sync::runtime().spawn(async move {
@@ -70,6 +72,9 @@ impl Screen {
                 let Ok(key) = key else {
                     return false;
                 };
+                if s.form_gen != generation {
+                    return false;
+                }
                 let Some(form) = s.form.as_mut() else {
                     return false;
                 };
@@ -89,6 +94,7 @@ impl Screen {
     }
 
     pub fn close_form(&mut self) {
+        self.form_gen += 1;
         self.form = None;
         self.field_error.clear();
     }
@@ -106,8 +112,7 @@ impl Screen {
             .unwrap_or_default()
     }
 
-    // The catalog lists the levels a model takes, not the one it takes by default. So a chosen
-    // model opens on no level and the run sends none.
+    // A chosen model opens on no level, so the run sends the model's own default.
     pub fn pick_model(&mut self, id: &str) {
         if let Some(form) = self.form.as_mut() {
             form.model = id.to_string();
@@ -222,6 +227,8 @@ impl Screen {
         }
 
         let screen = self.handle();
+        let generation = self.form_gen;
+        let guard = id.clone();
 
         sync::runtime().spawn(async move {
             let key = (!key.is_empty()).then_some(key);
@@ -231,6 +238,12 @@ impl Screen {
             .await;
 
             screen.update_if(move |s, _| {
+                if s.form_gen != generation
+                    || s.form.as_ref().and_then(|form| form.id.as_ref()) != guard.as_ref()
+                {
+                    return false;
+                }
+
                 if let Some(form) = s.form.as_mut() {
                     form.checking = false;
                     form.result = Some(answer);
@@ -264,8 +277,7 @@ impl Screen {
         let id = form.id.clone();
         let holds = key.is_empty() && self.holds_key(&id);
 
-        // A run needs a name, a model and a key, so the form shows what stands missing and sends
-        // nothing until it stands.
+        // The form shows what stands missing and sends nothing until it stands.
         for (field, missing) in [
             (Field::Name, name.is_empty()),
             (Field::Model, model.is_empty()),
@@ -281,6 +293,8 @@ impl Screen {
         }
 
         let screen = self.handle();
+        let generation = self.form_gen;
+        let guard = id.clone();
 
         sync::runtime().spawn(async move {
             let saved = sync::ask(async move {
@@ -300,10 +314,17 @@ impl Screen {
             })
             .await;
 
-            screen.update_if(|s, _| {
+            screen.update_if(move |s, _| {
+                if s.form_gen != generation
+                    || s.form.as_ref().and_then(|form| form.id.as_ref()) != guard.as_ref()
+                {
+                    return false;
+                }
+
                 match saved {
                     Ok(agent) => {
                         s.form = None;
+                        s.form_gen += 1;
                         s.field_error.clear();
 
                         match s.agents.iter_mut().find(|one| one.id == agent.id) {
