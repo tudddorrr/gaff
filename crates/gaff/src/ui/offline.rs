@@ -7,17 +7,16 @@ use crate::theme::space;
 
 /// The window before a server answers: where it looked, and what it found.
 pub fn screen(status: &Status, k: &Kit) -> El {
-    let detail = status
-        .detail
-        .clone()
-        .map(|message| words::text(message).into_owned())
-        .unwrap_or_default();
-    let mut children = vec![
-        text(detail)
-            .font(k.ty.ui)
-            .color(k.c.text_muted)
-            .max_lines(3),
-    ];
+    let mut children = Vec::new();
+
+    if let Some(message) = &status.detail {
+        children.push(
+            text(words::text(message.clone()).into_owned())
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .max_lines(3),
+        );
+    }
 
     if let Some(address) = &status.address {
         children.push(

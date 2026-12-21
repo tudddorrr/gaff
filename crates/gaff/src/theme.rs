@@ -34,13 +34,10 @@ pub mod stroke {
 // shorter than the step between rows, so the list has air without the hit area growing.
 pub const ROW_HEIGHT: f32 = 28.;
 
-// The air between two rows.
 pub const ROW_GAP: f32 = 4.;
 
-// The window's own bar, across the top: a tab or the search sits in it, 8 above and 8 below.
 pub const TOPBAR: f32 = 44.;
 
-// A readable column of text. The document and the settings form each take one.
 pub const DOC: f32 = 720.;
 
 // The narrowest the floating agent bar goes, beside its half-pane minimum.
@@ -71,10 +68,8 @@ pub mod block {
 // line, so this sets the air inside a heading as well as between two lines of body text.
 pub const LINE: f32 = 1.75;
 
-// A tab's name stops here, so three open documents never squeeze the bar; the rest elides.
 pub const TAB: f32 = 160.;
 
-// The search palette: a field over a list, floating 120 below the window's top edge.
 pub const PALETTE: f32 = 560.;
 pub const PALETTE_TOP: f32 = 120.;
 pub const PALETTE_INPUT: f32 = 48.;
@@ -96,8 +91,7 @@ pub const CHAT: f32 = 320.;
 // width when a drag takes them down.
 pub const PANEL_FLOOR: f32 = 240.;
 
-// The strip at the top of a pane. The sidebar's header and the pane's bar share it, so a mark,
-// a title and the switcher stand on one line.
+// The strip across the document's top edge, where the other people in the room stand.
 pub const BAR_HEIGHT: f32 = 32.;
 
 // The edge a drag finds and the eye does not.
@@ -109,8 +103,10 @@ pub const PANEL_MAX: f32 = 640.;
 // The column an agent's name holds in its row, so every model starts on the same line.
 pub const AGENT: f32 = 104.;
 
-// The settings form, and the card a delete confirm draws: a column wide enough for a sentence.
+// The settings page's column, wide enough for a sentence in a field.
 pub const FORM: f32 = 480.;
+
+// The delete confirm card and the link prompt over the document.
 pub const DIALOG: f32 = 320.;
 
 // A dialog that holds fields: wide enough for a key and the label over it.
@@ -134,18 +130,23 @@ pub fn kit(dark: bool) -> Kit {
     kit
 }
 
+pub fn body_style(k: &Kit) -> rune::TextStyle {
+    rune::TextStyle {
+        size: font::SM,
+        line_height: font::SM * LINE,
+        ..k.ty.ui
+    }
+}
+
 // The kit the document's own fields read: body text at 14 on a 24.5 line with no field padding,
 // since the document's column sets its own air. The rest of the app's text areas keep the kit's
 // control size and padding.
 pub fn doc_kit() -> Kit {
     let mut kit = kit(true);
+    let style = body_style(&kit);
 
     kit.metrics.text_area = Some(rune_kit::TextAreaMetrics {
-        style: rune::TextStyle {
-            size: font::SM,
-            line_height: font::SM * LINE,
-            ..kit.ty.ui
-        },
+        style,
         padding: 0.0,
     });
 
@@ -182,13 +183,17 @@ mod tests {
     #[test]
     fn the_tree_and_the_pane_read() {
         let k = kit(true);
+        let pressed = rune_kit::over(k.c.pressed, k.c.page);
 
         for (name, ink, under) in [
-            ("a row", k.c.text_base, k.c.layer_01),
-            ("a caption", k.c.text_faint, k.c.layer_01),
-            ("the pane", k.c.text_base, k.c.page),
+            ("a row", k.c.text_base, k.c.page),
+            ("a row in force", k.c.text_base, pressed),
+            ("a chat line", k.c.text_base, k.c.bg_base),
+            ("a caption", k.c.text_faint, k.c.page),
+            ("a caption on the card", k.c.text_faint, k.c.bg_base),
+            ("a caption in force", k.c.text_faint, pressed),
         ] {
-            let ratio = contrast(ink, under);
+            let ratio = contrast(rune_kit::over(ink, under), under);
 
             assert!(ratio >= 4.5, "{name} reads {ratio:.2}:1");
         }
