@@ -1,20 +1,21 @@
 import type { FastifyInstance } from 'fastify'
-import type { Source } from '../../connectors/sources.ts'
 import type { Deps } from '../deps.ts'
-import { SERVICES } from '../../connectors/sources.ts'
+import { SERVICES, knownSource } from '../../connectors/sources.ts'
 import { Connector } from '../../db/entities/Connector.ts'
+import { connectorOf } from '../find.ts'
 import { nextFree } from '../names.ts'
-import { NOT_FOUND, Refusal, body, pathId, required } from '../reply.ts'
+import { BAD_REQUEST, Refusal, body, pathId, required } from '../reply.ts'
 import { connectorView } from '../views.ts'
 
 export function register(app: FastifyInstance, deps: Deps) {
   app.patch('/connectors/:id', async (request) => {
     const id = pathId<'Connector'>((request.params as { id: string }).id, 'no_such_connector')
     const scoped = deps.em.fork()
-    const connector = await scoped.findOne(Connector, { id })
+    const connector = await connectorOf(scoped, id)
+    const source = knownSource(connector.source)
 
-    if (connector === null) {
-      throw new Refusal(NOT_FOUND, 'no_such_connector')
+    if (source === null) {
+      throw new Refusal(BAD_REQUEST, 'unknown_source', { source: connector.source })
     }
 
     const fields = body(request.body)
@@ -27,7 +28,7 @@ export function register(app: FastifyInstance, deps: Deps) {
 
     // A box a service does not ask for is dropped, so a row never holds a field no dialog shows.
     if (typeof fields.values === 'object' && fields.values !== null) {
-      const asked = SERVICES[connector.source as Source].fields.map((field) => field.name)
+      const asked = SERVICES[source].fields.map((field) => field.name)
       const given = fields.values as Record<string, unknown>
       const values: Record<string, string> = {}
 
