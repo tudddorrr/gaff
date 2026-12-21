@@ -17,6 +17,8 @@ pnpm -C server typecheck
 pnpm -C server test
 pnpm -C server build
 
+sh scripts/file-size.sh
+
 cargo fmt --all --check
 
 # mbx gives clippy its own check lane, so test runs beside it.
