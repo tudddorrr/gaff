@@ -163,3 +163,6 @@ fn agent_form(s: &mut Screen) {
         effort_open: false,
     });
 }
+
+#[cfg(test)]
+mod tests;

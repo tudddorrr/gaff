@@ -1,17 +1,17 @@
 ---
 name: demo
-description: Record a user flow of the app headlessly and open the video. Use when a change alters what a user sees or does, and only once the change has stopped moving.
+description: Record a user flow as video, or a serverless screen state as a PNG, headlessly. Use when a change alters what a user sees or does, and only once the change has stopped moving.
 ---
 
 # Demo
 
-A video of the flow beats a description of it. This skill runs one flow test, keeps every screen the app shows, stitches them into a video, and opens the gallery.
+A video of the flow beats a description of it. This skill has two modes: flows run one flow test against the real server, keep every screen the app shows, stitch them into a video, and open the gallery; scenes apply one serverless `Screen` state and render it to a PNG through the app's Rune CLI.
 
 ## Run it once, when the work has stopped moving
 
 Run the recording after `/review` has come back and you have applied what you accept. Not before: a recording made while a screen still moves is thrown away by the next edit.
 
-To look at a flow while working, run `sh .agents/skills/demo/shot.sh <suite>` and read the PNGs it prints. The gallery is for the end of the work, not for looking.
+To look at a flow while working, run `sh .agents/skills/demo/shot.sh <suite>` and read the PNGs it prints. To look at a serverless state, run `sh .agents/skills/demo/shot.sh scene <name>` and read the PNG it prints. The gallery is for the end of the work, not for looking.
 
 ## Compare what plays one role
 
@@ -21,9 +21,23 @@ After a follow-up, judge it yourself. Record again when the follow-up changes wh
 
 Do not run it at all when the change has nothing to watch. Say so in one line.
 
+## Scenes are one state
+
+Scenes live in `crates/gaff/src/scenes/`. Each entry names a serverless `Screen` state and renders without a server. Use a scene when the screen can be built from `Screen` state and no HTTP exchange is needed. Use a flow when the change needs the real server, assertions, or video.
+
+```
+sh .agents/skills/demo/shot.sh scene workspace       # one scene, prints the PNG path
+sh .agents/skills/demo/shot.sh scene all             # every scene in the table
+cargo run -q -p gaff -- --list-scenes                # names from the table
+cargo run -q -p gaff -- --scene offline --snap out.png --tree tree.json --size 1280x720
+cargo run -q -p gaff -- --scene workspace --script script.json
+```
+
+`shot.sh scene` renders at 1280x720 and writes PNGs to `target/demo/scenes`, or to `GAFF_DEMO_OUT`. The Rune CLI also accepts `--tree`, `--script`, `--at` and `--settle` for deeper checks. Scenes do not record video.
+
 ## The flow is the test
 
-Flows live in suites under `crates/gaff/tests/flows/`: one file per product area, holding one or more flows. Name the file after what a user does, not after the subsystem: `connect_to_server.rs`, then `write_a_document.rs`, `share_a_document.rs`, `ask_the_agent.rs`. `discovery.rs` was a bad example of this, so do not copy it. The suite files share one test binary, `main.rs`, so a check links the client once. Shared helpers sit in `tests/flows/support/mod.rs`.
+Flows run against the real server and prove an outcome a person can see. Flows live in suites under `crates/gaff/tests/flows/`: one file per product area, holding one or more flows. Name the file after what a user does, not after the subsystem: `connect_to_server.rs`, then `write_a_document.rs`, `share_a_document.rs`, `ask_the_agent.rs`. `discovery.rs` was a bad example of this, so do not copy it. The suite files share one test binary, `main.rs`, so a check links the client once. Shared helpers sit in `tests/flows/support/mod.rs`.
 
 ```
 sh .agents/skills/demo/record.sh write_a_document           # videos, no gallery
