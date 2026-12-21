@@ -28,11 +28,16 @@ pub fn load(dir: &Path) -> View {
 }
 
 pub fn save(dir: &Path, view: &View) {
-    let Ok(text) = serde_json::to_string(view) else {
-        return;
-    };
+    let path = dir.join(FILE);
+    let temp = dir.join(format!("{FILE}.tmp"));
+    let write = serde_json::to_string(view)
+        .map_err(std::io::Error::other)
+        .and_then(|text| fs::write(&temp, text))
+        .and_then(|()| fs::rename(&temp, &path));
 
-    let _ = fs::write(dir.join(FILE), text);
+    if let Err(error) = write {
+        eprintln!("gaff could not save {}: {error}", path.display());
+    }
 }
 
 #[cfg(test)]

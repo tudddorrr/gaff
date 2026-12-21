@@ -150,8 +150,6 @@ pub async fn test(
         model,
         key,
     };
-    // The gateway may take a while to send one token, so the check waits longer than a page
-    // request does.
     let request = client()
         .post(format!("{base}/agent-check"))
         .timeout(PATIENCE)
@@ -197,10 +195,6 @@ enum Answered {
     },
     Refused {
         refused: Refusal,
-    },
-    Unreachable {
-        #[allow(dead_code)]
-        unreachable: bool,
     },
 }
 

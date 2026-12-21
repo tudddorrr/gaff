@@ -24,7 +24,7 @@ impl fmt::Display for InvalidId {
 impl std::error::Error for InvalidId {}
 
 impl<K: Kind> Id<K> {
-    pub fn new(raw: impl Into<String>) -> Self {
+    fn new(raw: impl Into<String>) -> Self {
         Self {
             raw: raw.into(),
             kind: PhantomData,

@@ -126,11 +126,9 @@ impl Replica {
 
     /// Every agent state that arrived since the last call, in the order they arrived.
     pub fn take_steps(&self) -> Vec<Peer> {
-        self.steps
-            .lock()
-            .unwrap_or_else(|held| held.into_inner())
-            .drain(..)
-            .collect()
+        let mut steps = hold(&self.steps);
+
+        steps.drain(..).collect()
     }
 
     /// Every block the room holds, in the order the document shows them.
@@ -196,12 +194,12 @@ impl Replica {
     }
 
     pub fn live(&self) -> Live {
-        *self.live.lock().unwrap_or_else(|held| held.into_inner())
+        *hold(&self.live)
     }
 
     /// The other people and agents in the room, in name order.
     pub fn peers(&self) -> Vec<Peer> {
-        let held = self.peers.lock().unwrap_or_else(|held| held.into_inner());
+        let held = hold(&self.peers);
         let mut all: Vec<Peer> = held.values().filter_map(|seen| seen.peer.clone()).collect();
 
         all.sort_by(|one, other| one.name.cmp(&other.name));
@@ -218,7 +216,7 @@ impl Replica {
             progress: None,
             place: None,
         };
-        let mut me = self.me.lock().unwrap_or_else(|held| held.into_inner());
+        let mut me = hold(&self.me);
 
         if me.as_ref().is_some_and(|(said, _)| *said == next) {
             return;
@@ -234,22 +232,28 @@ impl Replica {
             .send(Sent::Aware(awareness(self.client, clock, &state_of(&next))));
     }
 
-    // Drops every peer, so a freshly opened socket starts from what the room answers.
+    // Drops every peer the room may no longer hold, while keeping each clock so a reconnect does
+    // not repeat a step the panel already took.
     pub(super) fn forget_peers(&self) {
-        let mut peers = self.peers.lock().unwrap_or_else(|held| held.into_inner());
+        let mut peers = hold(&self.peers);
+        let mut changed = false;
 
-        if peers.is_empty() {
-            return;
+        for seen in peers.values_mut() {
+            if seen.peer.take().is_some() {
+                changed = true;
+            }
         }
 
-        peers.clear();
         drop(peers);
-        (self.waker)();
+
+        if changed {
+            (self.waker)();
+        }
     }
 
     // What the room is told on every fresh socket, so a window that reconnects is still here.
     pub(super) fn say_again(&self) -> Option<Vec<u8>> {
-        let mut me = self.me.lock().unwrap_or_else(|held| held.into_inner());
+        let mut me = hold(&self.me);
         let (state, clock) = me.as_mut()?;
 
         *clock += 1;
@@ -275,8 +279,8 @@ impl Replica {
                     progress: state.progress,
                     place: state.place,
                 }),
-                // A removal says null. A state another app put there names no `gaff`, so it says
-                // nothing about this room and is left out.
+                // A removal carries null. Another app writes states with no `gaff` key, so the
+                // client skips them.
                 Some(Wrapped { gaff: None }) => continue,
                 None => None,
             };
@@ -284,23 +288,26 @@ impl Replica {
             heard.push((client, clock, peer));
         }
 
-        let mut peers = self.peers.lock().unwrap_or_else(|held| held.into_inner());
+        let mut peers = hold(&self.peers);
 
         for (client, clock, peer) in heard {
             if client == self.client {
                 continue;
             }
 
-            let fresh = peers.get(&client).is_none_or(|seen| seen.clock < clock);
+            let seen = peers.get(&client);
+            let fresh = seen.is_none_or(|seen| seen.clock < clock);
+            let restored = peer.is_some()
+                && seen.is_some_and(|seen| seen.clock == clock && seen.peer.is_none());
 
-            if fresh {
-                if let Some(peer) = &peer
+            if fresh || restored {
+                if fresh
+                    && let Some(peer) = &peer
                     && peer.agent
                 {
-                    self.steps
-                        .lock()
-                        .unwrap_or_else(|held| held.into_inner())
-                        .push_back(peer.clone());
+                    let mut steps = hold(&self.steps);
+
+                    steps.push_back(peer.clone());
                 }
 
                 peers.insert(client, Seen { clock, peer });
@@ -314,7 +321,7 @@ impl Replica {
     }
 
     pub(super) fn set_live(&self, now: Live) {
-        let mut held = self.live.lock().unwrap_or_else(|held| held.into_inner());
+        let mut held = hold(&self.live);
         let changed = *held != now;
 
         *held = now;
@@ -362,6 +369,10 @@ impl Replica {
     }
 }
 
+fn hold<T>(lock: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(|held| held.into_inner())
+}
+
 // One stored block as the room reads it back, or none for an entry that is not one.
 fn stored<T: ReadTxn>(txn: &T, item: Out) -> Option<StoredBlock> {
     let Out::YMap(map) = item else {
@@ -395,24 +406,38 @@ fn stored<T: ReadTxn>(txn: &T, item: Out) -> Option<StoredBlock> {
 
 // Puts one block's fields on its map, changing only what differs.
 fn fill(txn: &mut TransactionMut, map: &MapRef, want: &StoredBlock) {
-    map.insert(txn, "id", want.id.as_str());
-    map.insert(txn, "kind", want.kind.as_str());
+    set_word(txn, map, "id", &want.id);
+    set_word(txn, map, "kind", &want.kind);
 
     let text: TextRef = map.get_or_init(txn, "text");
     set_text(txn, &text, &want.text);
 
-    let mut put = |key: &str, value: &Option<String>| match value {
-        Some(found) => {
-            map.insert(txn, key, found.as_str());
+    set_optional(txn, map, "region", want.region.as_deref());
+    set_optional(txn, map, "owner", want.owner.as_deref());
+    set_optional(txn, map, "alt", want.alt.as_deref());
+}
+
+fn set_word(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &str) {
+    if let Some(Out::Any(yrs::Any::String(current))) = map.get(txn, key)
+        && &*current == value
+    {
+        return;
+    }
+
+    map.insert(txn, key, value);
+}
+
+fn set_optional(txn: &mut TransactionMut, map: &MapRef, key: &str, value: Option<&str>) {
+    match (map.get(txn, key), value) {
+        (Some(Out::Any(yrs::Any::String(current))), Some(next)) if &*current == next => {}
+        (None, None) => {}
+        (_, Some(next)) => {
+            map.insert(txn, key, next);
         }
-        None => {
+        (_, None) => {
             map.remove(txn, key);
         }
-    };
-
-    put("region", &want.region);
-    put("owner", &want.owner);
-    put("alt", &want.alt);
+    }
 }
 
 // Writes a block's text as the small change between what it held and what it holds now.
@@ -427,8 +452,8 @@ fn set_text(txn: &mut TransactionMut, text: &TextRef, next: &str) {
     let after = units(next);
     let prefix = common_prefix(&before, &after);
     let suffix = common_suffix(&before, &after, prefix);
-    let removed = len(&current) - prefix - suffix;
-    let inserted = slice(&after, prefix, len(next) - suffix);
+    let removed = before.len() as u32 - prefix - suffix;
+    let inserted = slice(&after, prefix, after.len() as u32 - suffix);
 
     if removed > 0 {
         text.remove_range(txn, prefix, removed);
@@ -460,10 +485,6 @@ pub(super) fn awareness(client: u64, clock: u64, json: &str) -> Vec<u8> {
 
 fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
-}
-
-fn len(text: &str) -> u32 {
-    text.encode_utf16().count() as u32
 }
 
 fn common_prefix(left: &[u16], right: &[u16]) -> u32 {
