@@ -33,18 +33,18 @@ cargo run -q -p gaff -- --scene offline --snap out.png --tree tree.json --size 1
 cargo run -q -p gaff -- --scene workspace --script script.json
 ```
 
-`shot.sh scene` renders at 1280x720 and writes PNGs to `target/demo/scenes`, or to `GAFF_DEMO_OUT`. The Rune CLI also accepts `--tree`, `--script`, `--at` and `--settle` for deeper checks. Scenes do not record video.
+`shot.sh scene` renders at 1280x720 and writes PNGs to `target/demo/scenes`, or to `GAFF_DEMO_OUT`. The Rune CLI also accepts `--tree`, `--script`, `--at` and `--settle` for deeper checks. Scenes do not record video. Every scene's expected words and keys live in `crates/gaff/src/scenes/tests.rs`, whose test walks the whole table in one run. Scenes do not appear in the gallery. The gallery holds flow videos only.
 
 ## The flow is the test
 
-Flows run against the real server and prove an outcome a person can see. Flows live in suites under `crates/gaff/tests/flows/`: one file per product area, holding one or more flows. Name the file after what a user does, not after the subsystem: `connect_to_server.rs`, then `write_a_document.rs`, `share_a_document.rs`, `ask_the_agent.rs`. `discovery.rs` was a bad example of this, so do not copy it. The suite files share one test binary, `main.rs`, so a check links the client once. Shared helpers sit in `tests/flows/support/mod.rs`.
+Flows run against the real server and prove an outcome a person can see. Flows live in suites under `crates/gaff/tests/flows/`: one file per product area, holding one or more flows. Name the file after what a user does, not after the subsystem: `connect_to_server.rs`, `type_in_a_document.rs`, `edit_together.rs`, `ask_the_agent.rs`. The suite files share one test binary, `main.rs`, so a check links the client once. Shared helpers sit in `tests/flows/support/mod.rs`.
 
 ```
-sh .agents/skills/demo/record.sh write_a_document           # videos, no gallery
-sh .agents/skills/demo/record.sh write_a_document typing    # one flow of one suite
-sh .agents/skills/demo/shot.sh write_a_document             # PNGs to read, no video
-sh .agents/skills/demo/demo.sh write_a_document             # videos, then the gallery
-sh .agents/skills/demo/demo.sh                              # every suite
+sh .agents/skills/demo/record.sh type_in_a_document                            # videos, no gallery
+sh .agents/skills/demo/record.sh type_in_a_document reopen_keeps_the_text     # one flow of one suite
+sh .agents/skills/demo/shot.sh type_in_a_document                              # PNGs to read, no video
+sh .agents/skills/demo/demo.sh type_in_a_document                              # videos, then the gallery
+sh .agents/skills/demo/demo.sh                                                 # every suite
 ```
 
 Each suite runs with `GAFF_DEMO_DIR` set, and every flow becomes one video. The test harness in `tests/flows/support` renders the screen after every click, key, drag and animation step, and writes a PNG only when the screen differs from the last one. `record.sh` stitches those PNGs into one video per flow: a new state holds for 600 ms, a step of an animation plays at 10 frames a second, and a long wait is cut at 1.5 s. A flow therefore reads at a human pace and still shows what moved.
