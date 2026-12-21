@@ -244,7 +244,7 @@ test('a message and its answers land in the room, and the block refreshes in pla
 
   const sources = await app.orm.em
     .fork()
-    .find(AgentEditSource, { document: documentId, editId: regionIn(blocks) })
+    .find(AgentEditSource, { document: documentId, regionId: regionIn(blocks) })
 
   assert.equal(sources.length, 1)
   assert.equal(sources[0]?.summary, '# From the ticket')
