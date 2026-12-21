@@ -8,8 +8,8 @@ rust-version.workspace = true
 [dependencies]
 futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
-rune = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "28e38b6431dd759c6eaafda1fa07c16e3e191af0", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "ce9aca86feb3d476b805ef89f632b07b7cb919e2" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "ce9aca86feb3d476b805ef89f632b07b7cb919e2", default-features = false, features = ["menu", "shell-layout"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }

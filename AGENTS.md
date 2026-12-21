@@ -10,7 +10,7 @@ Explain concepts as if the reader has not written Rust or Rune - use plain langu
 
 | Layer | Choice |
 |---|---|
-| Client | Rust, Rune (pinned to `28e38b6`) |
+| Client | Rust, Rune (pinned to `ce9aca8`) |
 | Server | TypeScript on Node 26, Fastify, Hocuspocus |
 | Sync | Yjs rooms, `yrs` in Rust, one binary protocol |
 | Data | SQLite through `node:sqlite`, MikroORM v7 with `NodeSqliteDialect` |
