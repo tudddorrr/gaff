@@ -57,6 +57,7 @@ jobs:
           components: rustfmt, clippy
       - uses: jdx/mr-boxington-action@v1
       - run: pnpm -C server install --frozen-lockfile
+      - run: sh scripts/file-size.sh
       - run: cargo fmt --all --check
       - run: mbx clippy -p gaff --all-targets -- -D warnings
       - run: mbx test -p gaff

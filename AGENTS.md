@@ -68,7 +68,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - A refusal is a code, never a sentence. The server sends `{ error: { code, params } }` and the client words it.
 - `ui::guardrails::ui_names_no_raw_value` fails on a raw value outside `theme.rs` and on a literal outside `text.rs`. Fix the call site, not the test.
 - Comments only for a gotcha, a required order, or a fact that lives in another file. In Rust, `///` sits on a type, a function or a method, and `//` sits on a constant, a field and a note inside a body. In TypeScript, `//` only: `///` there is a directive.
-- A part that plays a role twice takes one size and one edge. `the_settings_rail_keeps_the_window_s_one_size_and_one_line` fails when a title, a row or a field drifts from its twin.
+- A part that plays a role twice takes one size and one edge. `the_window_s_titles_share_one_size_and_the_chat_title_sits_in_its_card` fails when a title, a row or a field drifts from its twin.
 - User-facing text states what is true. Developer instructions appear only in debug builds.
 - Commit subject only, lowercase, imperative, 72 characters maximum.
 
@@ -92,7 +92,6 @@ pnpm -C server build
 pnpm -C server db:create --name <slug>
 pnpm -C server db:up
 
-sh scripts/dev.sh
 sh .agents/skills/demo/demo.sh [suite] [flow]       # record flows, open the gallery
 sh .agents/skills/demo/record.sh [suite] [flow]     # record flows, print video paths
 sh .agents/skills/demo/shot.sh [suite] [flow]       # record flows, print PNG paths
@@ -108,7 +107,7 @@ docker build -f docker/Dockerfile -t gaff:dev .
 docker compose -f docker/compose.example.yaml up
 ```
 
-Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. It installs node deps, fetches crates, and writes `server/.env` with a data directory of the worktree's own. A worktree also gets `GAFF_DB` pointing at the primary checkout's `data/app.db`, so every checkout opens one database: an agent, a connector or a document made in one reaches all of them, and nothing is copied back. The first share leaves a timestamped copy of that file beside it, and a worktree that kept a database of its own before says where the file sits. Two servers may hold the file at once, and SQLite makes the second writer wait up to five seconds. A branch that rewrites a table changes the schema under every other checkout, so merge it before opening them. Each worktree builds into its own `target`, so a check never waits on another worktree's build. When `mbx` is installed, setup runs `mbx setup --yes` so plain Cargo shares compiled crates across every checkout from a cache in the user's cache directory, and the cache prunes itself. A checkout without `mbx` builds with plain Cargo. CI restores the same cache through `jdx/mr-boxington-action@v1`, saving on pushes to `main` and restoring on pull requests. Dev and test compile the dependencies twice and cannot share them, because the test profile carries no debug info.
+Worktrees: Orca runs `scripts/setup.sh` from `orca.yaml`. CI lives in `.github/workflows/ci.yml`. A worktree gets `GAFF_DB` pointing at the primary checkout's `data/app.db`, so every checkout opens one database: an agent, a connector or a document made in one reaches all of them, and nothing is copied back. The first share leaves a timestamped copy of that file beside it, and a worktree that kept a database of its own before says where the file sits. Two servers may hold the file at once, and SQLite makes the second writer wait up to five seconds. A branch that rewrites a table changes the schema under every other checkout, so merge it before opening them. Each worktree builds into its own `target`, so a check never waits on another worktree's build.
 
 ## Verify before reporting
 
@@ -124,7 +123,7 @@ After `/review` and its fixes, when the change alters what a user sees or does, 
 
 ```
 DESIGN.md                      the visual identity, as tokens and the rules that hold them
-crates/gaff/src/theme.rs       tokens, gaff_theme(), use_palette()
+crates/gaff/src/theme.rs       sizes, kit() and doc_kit(), no colours
 crates/gaff/src/icons.rs       every mark the window draws, from Tabler
 crates/gaff/src/text.rs        the words the client shows
 crates/gaff/src/screen/       Screen state and the requests that change it

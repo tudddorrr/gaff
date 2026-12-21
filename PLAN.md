@@ -14,7 +14,7 @@ Split the server by where it runs. The flat tree holds until now; do the move he
 
 ```
 server/src/
-  db/        ORM wiring, naming, ids, and all ten entities in one place
+  db/        ORM wiring, naming, ids, and all eleven entities in one place
   core/      used by both roles: sync rooms, ACL checks, revisions
   local/     runs on the user's machine: docs, agents, sources, publish
   remote/    runs on a server others reach: auth, tenancy, replication
@@ -26,7 +26,7 @@ server/src/
 
 `local/` never imports `remote/` and the reverse holds too. That boundary is what lets the remote bundle exclude the AI SDK and every connector, so the container exposed to the internet holds no model keys and no provider tokens.
 
-Entities all live in `db/` rather than inside a role, because the shared ORM wiring would otherwise have to import from `local/` and `remote/`, which inverts the dependency. The boundary is enforced by what each entrypoint registers: `remote.ts` leaves out `Folder`, `Agent`, `ExternalResource`, and the two edit-source tables, so a stray query against them fails instead of silently working. It also leaves out `GET /agents/:id/key`, which returns a model key in clear text. One schema for both for now: the remote database still carries those tables, empty.
+Entities all live in `db/` rather than inside a role, because the shared ORM wiring would otherwise have to import from `local/` and `remote/`, which inverts the dependency. The boundary is enforced by what each entrypoint registers: `remote.ts` leaves out `Folder`, `Agent`, `Connector`, `ExternalResource`, and the two edit-source tables, so a stray query against them fails instead of silently working. It also leaves out `GET /agents/:id/key`, which returns a model key in clear text. One schema for both for now: the remote database still carries those tables, empty.
 
 - Local user becomes a member on first sign-in; existing documents keep their ids.
 - Sign in with GitHub and Google. Self-hosted instances use usernames, passwords, and one-time invite links, with no email.
@@ -43,7 +43,7 @@ Done when: two devices signed in as different people open the same document.
 - History panel: revisions from `document_update`, block and word diff computed on the client with `similar`.
 - Audit events for document, member, source, and agent actions, uploaded only for shared documents.
 
-Done when: two browsers edit and comment on one document, and the panel shows who changed what.
+Done when: two devices edit and comment on one document, and the panel shows who changed what.
 
 ## 5. Packaging
 

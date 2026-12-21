@@ -1,14 +1,14 @@
 ---
 version: alpha
 name: Gaff
-description: One window on a markdown document. Dark, three panels wide, one hue.
+description: One window on a markdown document. Dark, two rooms and a chat card, one hue.
 ---
 
 ## Overview
 
-A dark window split in three: a folder tree at the left, the document in the middle, the chat at the right edge. The window keeps its dark ground whatever the system's appearance says, because a person writes here for an hour at a time. Ink on charcoal, hairline edges, no ornament. The type is Rune's, the spacing is a 4 px grid, and the only bright thing on screen is the accent.
+A dark window with two rooms and a chat card: a folder tree at the left, the document in the middle, the chat card on the right edge. The window keeps its dark ground whatever the system's appearance says, because a person writes here for an hour at a time. Ink on charcoal, hairline edges, no ornament. The type is Rune's, the spacing is a 4 px grid, and the only bright thing on screen is the accent.
 
-The window stays quiet because a person writes here for an hour at a time. Nothing moves that they did not move, and colour carries meaning and never decoration. The accent says where the live thing is: the caret, the link, the agent, the folder a carried row would land in. Red speaks once, on Delete.
+The window stays quiet because a person writes here for an hour at a time. Nothing moves that they did not move, and colour carries meaning and never decoration. The accent says where the live thing is: the caret, the link, the agent, the folder a carried row would land in. Red marks Delete in the confirm, a refusal and a failure.
 
 The palette and the type are Rune's: `rune::tok` for the pane, `rune_kit::Kit::neutral` for the components. `crates/gaff/src/theme.rs` names the sizes the code uses and no colour at all, and `ui_names_no_raw_value` fails when a view writes a number where a token belongs.
 
@@ -16,15 +16,18 @@ The palette and the type are Rune's: `rune::tok` for the pane, `rune_kit::Kit::n
 
 One hue, a blue deep enough to sit inside a dark window. Everything else is a grey of the same charcoal family, so a mark in the accent is the only bright point on screen. Rune's neutral kit resolves them, and the window names the token rather than the hex.
 
-- **bg_accent:** the accent. A link, an agent's name, the line that says where a carried row lands.
+- **bg_accent:** the fill of a submit button such as Save.
 - **submit_fg on bg_accent:** the one fill that carries a word, on Save.
 - **page:** the window and the pane. The default ground.
+- **bg_base:** the chat card, the tab in force, a held or hovered bar mark, a menu and the palette.
 - **layer_01:** a surface lifted off the page, such as the delete confirm.
 - **pressed:** the row in force, and the folder a carried row would land in.
 - **border_base:** the one edge a panel draws, and the line under the pane bar.
 - **text_base:** body and labels. Not white, so a white glyph still leads.
+- **text_muted:** a tab not in force, a chat line's writer, and a secondary mark or label.
 - **text_faint:** a caption, a marker, the placeholder.
-- **danger:** Delete in a confirm, the line that says a document will not open, and the line that says a service refused a key.
+- **text_accent:** an agent's name, a link's words, the drop marker and a mark the selection carries.
+- **danger:** Delete in a confirm, a refusal, and a failure.
 - **success:** what a check answered. The one green in the window, and the only place it is used.
 - **scrim:** behind the confirm card, which dims the window while it stands.
 
@@ -64,7 +67,7 @@ typography:
 
 ## Layout
 
-Three panels in a row, each with its own edge. The tree starts at 240 px and the chat at 320, and either stops at the same floor, 240. The pane takes what is left, and a drag on a divider sets both widths.
+Two rooms in a row, with the chat as a card on the right. The tree starts at 240 px and the chat at 320, and either stops at the same floor, 240. The pane takes what is left, and a drag on a divider sets both widths.
 
 Every length is a multiple of 4, except the 2 px half step and the two strokes. One level of the tree steps in 16 px, which is the kit sidebar's own indent, so a child's mark lands under the name above it. A row is 28 px with 4 between rows, and the first line of the tree is one row tall, so the brand and the makers stand in the tree's own rhythm.
 
@@ -81,7 +84,7 @@ spacing:
   row-gap: 4px
   bar: 32px
   topbar: 44px
-  doc: 680px
+  doc: 720px
   tab: 160px
   palette: 560px
   palette-top: 120px
@@ -95,7 +98,7 @@ spacing:
 
 ## Elevation & Depth
 
-Depth is one step of surface value, not a shadow: `page`, then `layer_01` for the card that stands over it. Panels divide with a hairline, so the window reads as three rooms.
+Depth is one step of surface value, not a shadow: `page`, then `layer_01` for the card that stands over it. The sidebar draws one hairline, so the window reads as two rooms with a card on the right.
 
 A menu is the platform's, so it takes the system's shadow and edge. A confirm card takes the kit's scrim behind it, and the scrim is the only place the window dims.
 
@@ -176,7 +179,7 @@ components:
     padding: 0px 12px
     rounded: '{rounded.sm}'
   tab-in-force:
-    backgroundColor: '{colors.card}'
+    backgroundColor: '{colors.bg-base}'
     textColor: '{colors.text-base}'
   chat-card:
     backgroundColor: '{colors.bg-base}'
