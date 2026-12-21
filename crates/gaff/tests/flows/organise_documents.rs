@@ -8,7 +8,7 @@ use gaff::http;
 use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
-use rune::Key;
+use rune::{Key, PopupEntry};
 
 #[test]
 fn a_document_in_a_folder_sits_under_it() {
@@ -59,6 +59,44 @@ fn a_document_in_a_folder_sits_under_it() {
         !labels.contains("Plan")
     });
     assert!(labels.contains("Work"), "{labels}");
+
+    drop(server);
+}
+
+#[test]
+fn right_clicking_a_document_opens_its_menu() {
+    shows("Right-clicking a document opens Rename and Delete at the pointer.");
+
+    let dir = temp_dir("organise-document-menu");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = published(&dir);
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    tree_eventually(&mut test, "the document in the tree", |labels| {
+        labels.contains("Plan")
+    });
+
+    support::right_click(&mut test, "Plan");
+    test.sync_and_update();
+
+    let menu = test.popup_menu().expect("a document's menu");
+    let ids: Vec<&str> = menu
+        .entries()
+        .iter()
+        .filter_map(|entry| match entry {
+            PopupEntry::Item(item) => Some(item.id()),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(ids, ["rename", "delete"]);
 
     drop(server);
 }
