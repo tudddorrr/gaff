@@ -75,15 +75,40 @@ impl Child {
     }
 }
 
-fn same_kind(child: &Child, row: &Row) -> bool {
+pub(crate) fn same_kind(child: &Child, row: &Row) -> bool {
     matches!(
         (child, row),
         (Child::Folder(_), Row::Folder(_)) | (Child::Document(_), Row::Document(_))
     )
 }
 
+// A place beside the target among the rows of its own kind.
+fn place_beside(siblings: &[Child], target: &Row, after: bool) -> Option<f64> {
+    // Folders and documents keep separate sequences, so only the same kind counts.
+    let line: Vec<&Child> = siblings
+        .iter()
+        .filter(|child| same_kind(child, target))
+        .collect();
+    let at = line.iter().position(|child| &child.row() == target)?;
+    let own = line.get(at)?.position();
+
+    if after {
+        let next = line.get(at + 1).map(|child| child.position());
+
+        return Some(match next {
+            Some(next) => (own + next) / 2.,
+            None => own + 1.,
+        });
+    }
+
+    match at.checked_sub(1).map(|before| line[before].position()) {
+        Some(previous) => Some((previous + own) / 2.),
+        None => Some(own - 1.),
+    }
+}
+
 impl Screen {
-    /// The rows of one level: folders by name, then documents in the order a drag leaves them.
+    /// The rows of one level: folders in position order, then documents in position order.
     pub fn children(&self, parent: Option<&FolderId>) -> Vec<Child> {
         let mut block: Vec<Child> = self
             .folders
@@ -92,7 +117,7 @@ impl Screen {
             .map(|folder| Child::Folder(folder.clone()))
             .collect();
 
-        // Folders keep their own order and stay above the documents of the level.
+        // Folders stay above the documents of the level.
         block.sort_by(|one, other| one.position().total_cmp(&other.position()));
 
         let mut loose: Vec<Child> = self
@@ -148,31 +173,11 @@ impl Screen {
 
     /// How many folders hold this row.
     pub fn depth_of(&self, wanted: &Row) -> usize {
-        fn walk(
-            screen: &Screen,
-            parent: Option<&FolderId>,
-            depth: usize,
-            wanted: &Row,
-        ) -> Option<usize> {
-            for child in screen.children(parent) {
-                let row = child.row();
-
-                if &row == wanted {
-                    return Some(depth);
-                }
-
-                if let Child::Folder(folder) = &child
-                    && screen.is_expanded(&folder.id)
-                    && let Some(found) = walk(screen, Some(&folder.id), depth + 1, wanted)
-                {
-                    return Some(found);
-                }
-            }
-
-            None
-        }
-
-        walk(self, None, 0, wanted).unwrap_or_default()
+        self.rows()
+            .into_iter()
+            .find(|(child, _)| &child.row() == wanted)
+            .map(|(_, depth)| depth)
+            .unwrap_or_default()
     }
 
     /// The last row a row draws: itself, or the last row of all it holds.
@@ -217,35 +222,19 @@ impl Screen {
 
     /// The row drawn just above this one, whatever its level.
     pub fn previous_row(&self, wanted: &Row) -> Option<Row> {
-        fn walk(
-            screen: &Screen,
-            parent: Option<&FolderId>,
-            previous: &mut Option<Row>,
-            wanted: &Row,
-        ) -> Option<Option<Row>> {
-            for child in screen.children(parent) {
-                let row = child.row();
-
-                if &row == wanted {
-                    return Some(previous.clone());
-                }
-
-                *previous = Some(row.clone());
-
-                if let Child::Folder(folder) = &child
-                    && screen.is_expanded(&folder.id)
-                    && let Some(found) = walk(screen, Some(&folder.id), previous, wanted)
-                {
-                    return Some(found);
-                }
-            }
-
-            None
-        }
-
         let mut previous = None;
 
-        walk(self, None, &mut previous, wanted).unwrap_or(None)
+        for (child, _) in self.rows() {
+            let row = child.row();
+
+            if &row == wanted {
+                return previous;
+            }
+
+            previous = Some(row);
+        }
+
+        None
     }
 
     pub fn parent_of(&self, row: &Row) -> Option<FolderId> {
@@ -322,34 +311,11 @@ impl Screen {
     }
 
     pub fn place_before(&self, siblings: &[Child], target: &Row) -> Option<f64> {
-        // Folders and documents keep separate sequences, so only the same kind counts.
-        let line: Vec<&Child> = siblings
-            .iter()
-            .filter(|child| same_kind(child, target))
-            .collect();
-        let at = line.iter().position(|child| &child.row() == target)?;
-        let next = line.get(at)?.position();
-
-        Some(
-            match at.checked_sub(1).map(|before| line[before].position()) {
-                Some(previous) => (previous + next) / 2.,
-                None => next - 1.,
-            },
-        )
+        place_beside(siblings, target, false)
     }
 
     pub fn place_after(&self, siblings: &[Child], target: &Row) -> Option<f64> {
-        let line: Vec<&Child> = siblings
-            .iter()
-            .filter(|child| same_kind(child, target))
-            .collect();
-        let at = line.iter().position(|child| &child.row() == target)?;
-        let previous = line.get(at)?.position();
-
-        Some(match line.get(at + 1).map(|child| child.position()) {
-            Some(next) => (previous + next) / 2.,
-            None => previous + 1.,
-        })
+        place_beside(siblings, target, true)
     }
 
     pub fn place(&mut self, row: &Row, parent: Option<FolderId>, position: f64) {

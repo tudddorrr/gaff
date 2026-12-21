@@ -5,7 +5,7 @@ use rune::{Key, KeyEvent, Mods, PointerButton, Runtime};
 
 use crate::screen::Screen;
 
-/// Receives each changed frame and the last hold when the window closes.
+/// The window hands every captured frame to `frame` and calls `finish` when it closes.
 pub trait Recorder {
     fn frame(&mut self, width: u32, height: u32, rgba: &[u8], polled: bool);
     fn finish(&mut self);
@@ -50,20 +50,17 @@ impl Window {
         self.recorder = Some(Box::new(recorder));
     }
 
-    // Renders only when a recorder is attached and the screen differs from the last frame.
+    // Renders only when a recorder is attached.
     pub fn capture(&mut self, polled: bool) {
-        if self.recorder.is_none() {
+        let Some(recorder) = self.recorder.as_mut() else {
             return;
-        }
+        };
 
         // The root carries the whole window, so its pixels are the screen the person sees.
         let Some(pixels) = self.inner.capture_subtree_pixels("window").ok() else {
             return;
         };
         let Some((width, height, rgba)) = pixels.to_rgba() else {
-            return;
-        };
-        let Some(recorder) = self.recorder.as_mut() else {
             return;
         };
 
