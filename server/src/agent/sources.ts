@@ -31,7 +31,7 @@ export async function recordSource(
     id: newId<'AgentEditSource'>(),
     document: scoped.getReference(Document, edit.document),
     ownerId: edit.owner,
-    editId: edit.region,
+    regionId: edit.region,
     // The region id names the edit, so the anchor stays empty until a relative position is stored.
     anchor: new Uint8Array(),
     summary: line.slice(0, SUMMARY_CHARS),
@@ -62,7 +62,7 @@ export async function sourcesOf(
     .fork()
     .find(
       AgentEditSource,
-      { document, editId: region },
+      { document, regionId: region },
       { orderBy: { createdAt: 'desc' }, populate: ['refs'] },
     )
 

@@ -275,8 +275,8 @@ export function toMarkdown(blocks: StoredBlock[]): string {
   return out
 }
 
-function bareId(id: string): string {
-  return id.replace(/^b_/, '').replaceAll('-', '')
+export function bareId(id: string): string {
+  return id.replace(/^b_/, '').replaceAll('-', '').toLowerCase()
 }
 
 // A short handle from each block's stored id, lengthened past 8 characters when two blocks share
@@ -365,23 +365,6 @@ export function writeBlocks(doc: Y.Doc, blocks: StoredBlock[]): void {
   })
 }
 
-// The blocks a region spans, as the range the array holds them at.
-export function regionRange(blocks: StoredBlock[], region: string): [number, number] | null {
-  const first = blocks.findIndex((block) => block.region === region)
-
-  if (first === -1) return null
-
-  let last = first
-
-  while (last + 1 < blocks.length && blocks[last + 1]!.region === region) {
-    last += 1
-  }
-
-  return [first, last - first + 1]
-}
-
-// A document written before blocks existed: its text becomes blocks once, and the text goes, so
-// no second copy of the words is left in the room.
 function tidyBlocks(doc: Y.Doc, origin?: unknown): void {
   const array = doc.getArray(BLOCKS)
   const work: { item: Y.Map<unknown>; text: string; stored: Y.Text | null }[] = []

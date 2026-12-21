@@ -36,6 +36,14 @@ export async function listAgents(em: EntityManager, owner: UserId): Promise<Agen
   return (await order(em, owner)).map(agentView)
 }
 
+export async function agentOf(
+  em: EntityManager,
+  owner: UserId,
+  id: AgentId,
+): Promise<Agent | null> {
+  return em.fork().findOne(Agent, { id, ownerId: owner })
+}
+
 // The key as stored, for the device's own page. Every other answer leaves it out.
 export async function agentKey(
   em: EntityManager,

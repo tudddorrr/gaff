@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { DocumentId, FolderId, UserId } from '../src/db/ids.ts'
+import { client } from './support.ts'
 
 process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-docs-'))
 process.env.GAFF_PORT = '0'
@@ -21,18 +22,7 @@ after(async () => {
   await app.stop()
 })
 
-type Answer = { status: number; body: Record<string, unknown> }
-
-async function call(method: string, path: string, payload?: unknown): Promise<Answer> {
-  const response = await fetch(`${app.url}${path}`, {
-    method,
-    headers: payload === undefined ? {} : { 'content-type': 'application/json' },
-    body: payload === undefined ? undefined : JSON.stringify(payload),
-  })
-  const text = await response.text()
-
-  return { status: response.status, body: text === '' ? {} : JSON.parse(text) }
-}
+const call = client(app)
 
 async function newFolder(name: string, parentId?: string): Promise<FolderId> {
   const { status, body } = await call('POST', '/folders', { name, parentId })
@@ -158,6 +148,18 @@ test('a document lands in a folder, moves, and renames', async () => {
   assert.equal(missing.status, 404)
 })
 
+test('documents list in position order', async () => {
+  const folder = await newFolder('order')
+  const zeta = await newDocument('Zeta', folder)
+  const alpha = await newDocument('Alpha', folder)
+  const listed = await call('GET', '/documents')
+  const ids = (listed.body.documents as { id: string; folderId: string | null }[])
+    .filter((one) => one.folderId === folder)
+    .map((one) => one.id)
+
+  assert.deepEqual(ids, [zeta, alpha])
+})
+
 test('deleting a document takes its updates and comments', async () => {
   const document = await newDocument('Short lived')
   const em = app.orm.em.fork()
@@ -189,7 +191,7 @@ test('deleting a document takes its updates and comments', async () => {
   assert.equal((await call('DELETE', `/documents/${document}`)).status, 404)
 })
 
-test('deleting a folder takes its folders and says how many documents go', async () => {
+test('deleting a folder takes its folders and documents', async () => {
   const outer = await newFolder('whole')
   const inner = await newFolder('part', outer)
   await newDocument('Inside', inner)

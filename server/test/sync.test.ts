@@ -1,11 +1,11 @@
-import { HocuspocusProvider } from '@hocuspocus/provider'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import * as Y from 'yjs'
-import type { DocumentId, UserId } from '../src/db/ids.ts'
+import type { DocumentId } from '../src/db/ids.ts'
+import { replica as openRoom, seedDocument, sleep, synced, waitFor } from './support.ts'
 
 process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-sync-'))
 process.env.GAFF_PORT = '0'
@@ -14,21 +14,11 @@ const { start } = await import('../src/boot.ts')
 const { Document } = await import('../src/db/entities/Document.ts')
 const { DocumentUpdate } = await import('../src/db/entities/DocumentUpdate.ts')
 const { newId } = await import('../src/db/ids.ts')
-const { token } = await import('../src/sync/token.ts')
 const { FLUSH_MS } = await import('../src/sync/log.ts')
+const { BLOCKS, blockMap, readBlocks, toMarkdown } = await import('../src/sync/blocks.ts')
 
 type App = Awaited<ReturnType<typeof start>>
-type Replica = {
-  provider: HocuspocusProvider
-  doc: Y.Doc
-  markdown: () => string
-  firstText: () => Y.Text
-  close: () => void
-}
-
-const { BLOCKS, blockMap, readBlocks, toMarkdown } = await import('../src/sync/blocks.ts')
-const WAIT_MS = 5000
-const PATIENCE_MS = 20
+type Replica = ReturnType<typeof openRoom> & { firstText: () => Y.Text }
 const PAST_FLUSH_MS = FLUSH_MS + 500
 
 let app: App = await start()
@@ -37,53 +27,19 @@ after(async () => {
   await app.stop()
 })
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-async function waitFor(what: string, check: () => boolean | Promise<boolean>) {
-  const deadline = Date.now() + WAIT_MS
-
-  while (Date.now() < deadline) {
-    if (await check()) {
-      return
-    }
-
-    await sleep(PATIENCE_MS)
-  }
-
-  throw new Error(`timed out waiting for ${what}`)
-}
-
 async function seed() {
-  const id = newId<'Document'>()
-  const now = new Date()
-
-  await app.orm.em.fork().insert(Document, {
-    id,
-    title: 'Sync spike',
-    position: 1,
-    ownerId: newId<'User'>(),
-    createdAt: now,
-    updatedAt: now,
-  })
-
-  return id
+  return seedDocument(app.orm.em)
 }
 
 function replica(document: DocumentId, actor: string): Replica {
-  const doc = new Y.Doc()
-  const provider = new HocuspocusProvider({
-    url: app.url.replace(/^http/, 'ws'),
-    name: document,
-    token: token(actor as UserId, 'user'),
-    document: doc,
-  })
+  const room = openRoom(app, document, actor)
 
   const firstText = () => {
-    const found = readBlocks(doc)[0]
+    const found = readBlocks(room.doc)[0]
 
     assert.ok(found, 'no block yet')
 
-    const map = doc
+    const map = room.doc
       .getArray(BLOCKS)
       .toArray()
       .find((item) => item instanceof Y.Map && item.get('id') === found.id)
@@ -92,20 +48,7 @@ function replica(document: DocumentId, actor: string): Replica {
     return map.get('text') as Y.Text
   }
 
-  return {
-    provider,
-    doc,
-    markdown: () => toMarkdown(readBlocks(doc)),
-    firstText,
-    close: () => {
-      provider.destroy()
-      doc.destroy()
-    },
-  }
-}
-
-async function synced(replica: Replica) {
-  await waitFor('a synced replica', () => replica.provider.synced)
+  return { ...room, firstText }
 }
 
 function failed(replica: Replica): Promise<string> {
