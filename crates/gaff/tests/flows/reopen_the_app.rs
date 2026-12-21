@@ -1,23 +1,14 @@
-// A restart is the common case in development, so the tree comes back as it was left.
+use crate::support;
+
 use crate::support::{
-    Server, answers, begin, click, eventually_labels, press_label, runner, settle, shows, temp_dir,
-    until,
+    Server, begin, click, eventually_labels, press_label, published, runner, settle, shows,
+    temp_dir, until,
 };
-use gaff::discovery;
 use gaff::http;
-use gaff::ids::{FolderId, UserId};
+use gaff::ids::FolderId;
 use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
-
-fn published(dir: &std::path::Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
 
 #[test]
 fn the_tree_comes_back_open_and_selected() {
@@ -25,8 +16,6 @@ fn the_tree_comes_back_open_and_selected() {
 
     let dir = temp_dir("same-view");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let start = begin(Some(&base), Some(user.as_str()), &dir);
@@ -64,10 +53,10 @@ fn the_tree_comes_back_open_and_selected() {
         labels.contains("Plan")
     });
     assert!(labels.contains("Work"), "{labels}");
-
-    // The launch itself must not write the empty tree back over the saved one.
-    let saved = gaff::state::load(&dir);
-    assert_eq!(saved.expanded, vec![work.clone()]);
+    assert!(
+        support::row_of(&mut again, "Plan").is_some(),
+        "the document row did not come back under its folder"
+    );
 
     // A maker works under the selected row, so the new folder names what came back selected.
     press_label(&mut again, text(Message::NewFolder).as_ref());

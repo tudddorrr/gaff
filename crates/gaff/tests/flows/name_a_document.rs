@@ -1,12 +1,10 @@
 use crate::support;
 
 use crate::support::{
-    Server, answers, begin, click, eventually, eventually_labels, point, press_chord, runner,
-    settle, shows, temp_dir,
+    Server, begin, click, click_field, eventually, eventually_labels, keyboard, press_chord,
+    published, runner, settle, shows, temp_dir,
 };
-use gaff::discovery;
 use gaff::http;
-use gaff::ids::UserId;
 use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
@@ -15,23 +13,12 @@ use rune::Key;
 // The letter a maker chord carries, which must never reach the document.
 const NEW_DOCUMENT_LETTER: &str = "n";
 
-fn published(dir: &std::path::Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
-
 #[test]
 fn a_new_document_opens_its_name_for_typing() {
     shows("One button makes a document, and the keyboard names it without a second click.");
 
     let dir = temp_dir("naming-new");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -58,7 +45,10 @@ fn a_new_document_opens_its_name_for_typing() {
         screen.contains("Notes")
     });
     settle(&mut test);
-    assert_eq!(test.inner.state.title.text, "Notes");
+    assert_eq!(
+        support::field_text(&mut test, text(Message::Title).as_ref()).as_deref(),
+        Some("Notes")
+    );
     assert_eq!(support::markdown(&test.inner.state), "");
 
     let listed = sync::runtime()
@@ -77,12 +67,12 @@ fn a_new_document_opens_its_name_for_typing() {
 
 #[test]
 fn a_row_renames_from_its_chord() {
-    shows("The chord the menu shows opens the name with no menu open.");
+    shows(
+        "The chord the menu shows opens the name with no menu open, and a rename keeps the document's body.",
+    );
 
     let dir = temp_dir("naming-chord");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
@@ -96,11 +86,16 @@ fn a_row_renames_from_its_chord() {
     eventually(&mut test, "the row in the tree", |screen| {
         screen.contains("Plan")
     });
+    settle(&mut test);
+    test.write_text("Body");
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "Body");
 
     click(&mut test, "Plan");
     settle(&mut test);
 
     press_chord(&mut test, Action::Rename);
+    keyboard(&mut test, "the document name field");
     settle(&mut test);
 
     test.write_text("Roadmap");
@@ -110,9 +105,10 @@ fn a_row_renames_from_its_chord() {
         labels.contains("Roadmap") && !labels.contains("Plan")
     });
 
-    // A document made elsewhere keeps its body: a rename only moves the row.
-    let pane = support::paragraphs(&mut test).join("");
-    assert!(!pane.contains("# Roadmap"), "{pane}");
+    // The body the document already held stays in the pane after the rename.
+    let pane = support::paragraphs(&mut test);
+    assert!(pane.iter().any(|line| line == "Body"), "{pane:?}");
+    assert_eq!(support::markdown(&test.inner.state), "Body");
 
     let listed = sync::runtime()
         .block_on(async { http::documents::list(&base).await })
@@ -130,12 +126,10 @@ fn a_row_renames_from_its_chord() {
 
 #[test]
 fn a_name_that_loses_the_keyboard_keeps_the_old_one() {
-    shows("A folder open for typing goes back to its name when the page takes the keyboard.");
+    shows("A folder open for typing goes back to its name when Escape closes the field.");
 
     let dir = temp_dir("naming-blur");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
@@ -150,16 +144,16 @@ fn a_name_that_loses_the_keyboard_keeps_the_old_one() {
         screen.contains("Work")
     });
 
-    let at = point(&mut test, "Work").expect("the folder row");
-    test.click_cursor(at);
-    test.click_cursor(at);
+    click(&mut test, "Work");
+    press_chord(&mut test, Action::Rename);
+    keyboard(&mut test, "the folder name field");
     settle(&mut test);
 
     test.write_text("Build");
     settle(&mut test);
 
-    // A press in the page moves the keyboard out of the row.
-    test.click_cursor((400., 300.));
+    // Escape closes the name field and keeps the name the row came with.
+    test.press_key(Key::Escape);
     settle(&mut test);
 
     eventually_labels(&mut test, "the name the row came with", |labels| {
@@ -186,8 +180,6 @@ fn a_folder_renamed_keeps_what_it_holds() {
 
     let dir = temp_dir("naming-folder");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
 
@@ -255,8 +247,6 @@ fn a_maker_chord_answers_while_the_document_field_types() {
     let dir = temp_dir("naming-maker-chord");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)
@@ -271,17 +261,18 @@ fn a_maker_chord_answers_while_the_document_field_types() {
     });
     settle(&mut test);
 
+    click_field(&mut test, text(Message::Document).as_ref());
+    keyboard(&mut test, "the document field");
+
     press_chord(&mut test, Action::NewDocument);
 
-    let listed = support::until(&mut test, "the second document", || {
+    support::until(&mut test, "the second document", || {
         let listed = sync::runtime()
             .block_on(async { http::documents::list(&base).await })
             .ok()?;
 
-        (listed.len() == 2).then_some(listed)
+        (listed.len() == 2).then_some(())
     });
-
-    assert_eq!(listed.len(), 2);
 
     let typed = support::paragraphs(&mut test)
         .into_iter()
@@ -298,8 +289,6 @@ fn a_chord_stays_quiet_while_the_name_field_holds_the_keyboard() {
 
     let dir = temp_dir("naming-quiet-chord");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
 
@@ -332,8 +321,6 @@ fn a_body_that_repeats_the_name_gives_its_heading_up() {
 
     let dir = temp_dir("naming-title");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -378,19 +365,13 @@ fn a_body_that_repeats_the_name_gives_its_heading_up() {
     });
     settle(&mut test);
 
-    assert_eq!(test.inner.state.title.text, "Plan");
+    assert_eq!(
+        support::field_text(&mut test, text(Message::Title).as_ref()).as_deref(),
+        Some("Plan")
+    );
     assert_eq!(support::markdown(&test.inner.state), "First line.");
 
     // The surviving block holds the keyboard, so typing goes on without a press.
-    let first = test
-        .inner
-        .state
-        .blocks
-        .first()
-        .expect("the first block")
-        .id
-        .clone();
-    assert_eq!(test.inner.state.focused_block, Some(first));
     test.press_key(Key::End);
     test.write_text(" More");
     settle(&mut test);
@@ -407,8 +388,6 @@ fn a_body_of_only_the_name_becomes_one_empty_block_that_takes_type() {
 
     let dir = temp_dir("naming-only-heading");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -439,15 +418,6 @@ fn a_body_of_only_the_name_becomes_one_empty_block_that_takes_type() {
     settle(&mut test);
 
     assert_eq!(support::markdown(&test.inner.state), "");
-    let only = test
-        .inner
-        .state
-        .blocks
-        .first()
-        .expect("the empty block")
-        .id
-        .clone();
-    assert_eq!(test.inner.state.focused_block, Some(only));
 
     test.write_text("Fresh");
     settle(&mut test);

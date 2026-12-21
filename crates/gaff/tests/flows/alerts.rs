@@ -1,49 +1,14 @@
 use crate::support;
 
-// What a failure says, and where it says it: the surface the person was using.
-use std::path::Path;
-use std::time::{Duration, Instant};
-
 use crate::support::{
-    Server, Window, answers, begin, click, eventually, press_chord, press_label, runner, shows,
-    temp_dir,
+    Server, begin, click, eventually, eventually_key, press_chord, press_label, published, runner,
+    shows, temp_dir,
 };
-use gaff::discovery;
 use gaff::http;
-use gaff::ids::UserId;
 use gaff::keys::Action;
 use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
-
-fn published(dir: &Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
-
-// Waits until the callout keyed `key` shows, then answers the words on screen.
-fn shown(test: &mut Window, key: &str, what: &str) -> String {
-    let deadline = Instant::now() + Duration::from_secs(15);
-
-    loop {
-        if test.inner.find(key).is_some() {
-            return support::screen(test);
-        }
-
-        if Instant::now() > deadline {
-            panic!(
-                "{what} never showed. The screen reads:\n{}",
-                support::screen(test)
-            );
-        }
-
-        test.poll_n(Duration::from_millis(20), 5);
-    }
-}
 
 #[test]
 fn the_tree_says_a_row_is_gone_and_retry_takes_the_line_away() {
@@ -53,8 +18,6 @@ fn the_tree_says_a_row_is_gone_and_retry_takes_the_line_away() {
 
     let dir = temp_dir("alerts-tree");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let document = sync::runtime().block_on(async {
@@ -82,7 +45,7 @@ fn the_tree_says_a_row_is_gone_and_retry_takes_the_line_away() {
     test.write_text("Renamed");
     test.press_key(Key::Enter);
 
-    let seen = shown(&mut test, "notice", "the toast");
+    let seen = eventually_key(&mut test, "notice", "the toast");
     assert!(
         seen.contains(text(Message::NoDocument).as_ref()),
         "the line does not say the row is gone:\n{seen}"
@@ -98,15 +61,13 @@ fn the_tree_says_a_row_is_gone_and_retry_takes_the_line_away() {
 }
 
 #[test]
-fn the_chat_says_the_agent_is_not_set_up_where_the_person_asked() {
+fn the_chat_with_no_agent_points_to_the_agent_page() {
     shows(
-        "An ask with no agent set up answers in the chat itself, over the field the person used.",
+        "With no agent set up, the chat says so instead of offering a field, and its link opens the agent page.",
     );
 
     let dir = temp_dir("alerts-chat");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
@@ -150,8 +111,6 @@ fn the_form_says_what_a_new_agent_still_needs_above_save() {
     let dir = temp_dir("alerts-form");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -178,18 +137,29 @@ fn the_form_says_what_a_new_agent_still_needs_above_save() {
 
     press_label(&mut test, text(Message::Save).as_ref());
 
-    let seen = eventually(&mut test, "the words under the name", |screen| {
+    eventually(&mut test, "the words under the name", |screen| {
         screen.contains(text(Message::Required).as_ref())
     });
-    assert!(seen.contains(text(Message::Required).as_ref()), "{seen}");
 
-    // The line stands under a box and nowhere else: it is a child of that field's group.
-    let in_field = test
-        .inner
-        .elements()
-        .into_iter()
-        .any(|info| info.key.as_deref() == Some("field-error"));
-    assert!(in_field, "the words do not stand under a field");
+    // The line stands under the name field and inside its column.
+    let required =
+        support::box_of(&mut test, text(Message::Required).as_ref()).expect("the required line");
+    let field =
+        support::field_box(&mut test, text(Message::Name).as_ref()).expect("the name field");
+
+    assert!(
+        required.1 > field.1 && required.1 < field.1 + 80.0,
+        "the required line stands at {} over the field at {}",
+        required.1,
+        field.1
+    );
+    assert!(
+        required.0 >= field.0 - 16.0 && required.0 <= field.0 + field.2,
+        "the required line stands at {} across a field from {} to {}",
+        required.0,
+        field.0,
+        field.0 + field.2
+    );
 
     // The line fades in, so the flow lets it arrive before the recording takes its last frame.
     support::poll_some(&mut test);

@@ -3,30 +3,13 @@ use crate::support;
 use std::time::Duration;
 
 use crate::support::{
-    Band, Server, answers, begin, drag, eventually_labels, runner, shows, temp_dir,
-    tree_eventually, until,
+    Band, EMPTY_ROOM, ROW_HEIGHT, Server, begin, drag, drag_to, eventually_labels, order,
+    published, runner, shows, temp_dir, tree_eventually, until, when,
 };
-use gaff::discovery;
 use gaff::http;
-use gaff::ids::{DocumentId, FolderId, UserId};
+use gaff::ids::{DocumentId, FolderId};
 use gaff::sync;
-
-// The stored order of one level, by title.
-fn order(base: &str, parent: Option<&FolderId>) -> Vec<String> {
-    let base = base.to_string();
-    let stored = sync::runtime()
-        .block_on(async { http::documents::list(&base).await })
-        .expect("the document list");
-    let mut rows: Vec<(f64, String)> = stored
-        .iter()
-        .filter(|one| one.folder_id.as_ref() == parent)
-        .map(|one| (one.position, one.title.clone()))
-        .collect();
-
-    rows.sort_by(|one, other| one.0.total_cmp(&other.0));
-
-    rows.into_iter().map(|(_, title)| title).collect()
-}
+use gaff::text::{Message, text};
 
 fn settled(test: &mut support::Window, base: &str, parent: Option<&FolderId>, want: &[&str]) {
     let want: Vec<String> = want.iter().map(|title| title.to_string()).collect();
@@ -36,23 +19,12 @@ fn settled(test: &mut support::Window, base: &str, parent: Option<&FolderId>, wa
     });
 }
 
-fn published(dir: &std::path::Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
-
 #[test]
 fn dragging_a_document_above_another_reorders_the_tree() {
     shows("Drag one document onto the line above another, and the tree keeps the new order.");
 
     let dir = temp_dir("reorder-drag");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let (first, second) = sync::runtime().block_on(async {
@@ -72,13 +44,7 @@ fn dragging_a_document_above_another_reorders_the_tree() {
         labels.contains("Alpha") && labels.contains("Beta")
     });
 
-    let start = support::point(&mut test, "Beta").expect("the second row");
-    let landing = support::point(&mut test, "Alpha").expect("the first row");
-
-    test.press_cursor(start);
-    test.move_cursor((landing.0, landing.1 - 9.));
-    support::settle(&mut test);
-    test.release_cursor((landing.0, landing.1 - 9.));
+    drag(&mut test, "Beta", "Alpha", Band::Top);
 
     let listed = eventually_labels(&mut test, "the new order", |labels| {
         match (labels.find("Beta"), labels.find("Alpha")) {
@@ -102,20 +68,6 @@ fn dragging_a_document_above_another_reorders_the_tree() {
         (at(&second)? < at(&first)?).then_some(())
     });
 
-    let stored = sync::runtime()
-        .block_on(async { http::documents::list(&base).await })
-        .expect("the document list");
-    let at = |id: &DocumentId| {
-        stored
-            .iter()
-            .find(|one| &one.id == id)
-            .map(|one| one.position)
-            .unwrap_or_default()
-    };
-
-    // The list route answers by title, so the order lives in the positions.
-    assert!(at(&second) < at(&first));
-
     drop(server);
 }
 
@@ -125,8 +77,6 @@ fn dragging_below_the_last_row_puts_a_document_at_the_end() {
 
     let dir = temp_dir("reorder-tail");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let (first, second) = sync::runtime().block_on(async {
@@ -146,13 +96,9 @@ fn dragging_below_the_last_row_puts_a_document_at_the_end() {
         labels.contains("Alpha") && labels.contains("Beta")
     });
 
-    let start = support::point(&mut test, "Alpha").expect("the first row");
     let tail = support::point(&mut test, "Beta").expect("the last row");
 
-    test.press_cursor(start);
-    test.move_cursor((tail.0, tail.1 + 20.));
-    support::settle(&mut test);
-    test.release_cursor((tail.0, tail.1 + 20.));
+    drag_to(&mut test, "Alpha", (tail.0, tail.1 + ROW_HEIGHT));
 
     until(&mut test, "the stored order", || {
         let stored = sync::runtime()
@@ -178,8 +124,6 @@ fn dragging_a_document_onto_a_folder_puts_it_inside() {
     let dir = temp_dir("reorder-inside");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     let (folder, document): (FolderId, DocumentId) = sync::runtime().block_on(async {
         let work = http::folders::create(&base, "Work", None)
@@ -198,13 +142,7 @@ fn dragging_a_document_onto_a_folder_puts_it_inside() {
         labels.contains("Work") && labels.contains("Plan")
     });
 
-    let start = support::point(&mut test, "Plan").expect("the document row");
-    let landing = support::point(&mut test, "Work").expect("the folder row");
-
-    test.press_cursor(start);
-    test.move_cursor(landing);
-    support::settle(&mut test);
-    test.release_cursor(landing);
+    drag(&mut test, "Plan", "Work", Band::Middle);
 
     until(&mut test, "the document inside the folder", || {
         let stored = sync::runtime()
@@ -234,8 +172,6 @@ fn a_press_that_does_not_travel_opens_the_document() {
     let dir = temp_dir("reorder-click");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
         http::documents::create(&base, "Alpha", None)
@@ -253,10 +189,13 @@ fn a_press_that_does_not_travel_opens_the_document() {
     test.release_cursor(at);
 
     // The pane holds the document, and its file is the one row in the tree.
-    let labels = tree_eventually(&mut test, "no rename, no move", |labels| {
-        labels.contains("Alpha")
+    when(&mut test, "the document in the pane", |test| {
+        (support::field_text(test, text(Message::Title).as_ref()).as_deref() == Some("Alpha"))
+            .then_some(())
     });
+    let labels = support::tree_labels(&mut test).join("\n");
 
+    assert!(labels.contains("Alpha"), "{labels}");
     assert!(!labels.contains("Untitled"), "{labels}");
     assert_eq!(order(&base, None), ["Alpha"]);
 
@@ -269,8 +208,6 @@ fn a_row_dropped_on_itself_changes_nothing() {
 
     let dir = temp_dir("reorder-self");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
@@ -304,8 +241,6 @@ fn a_document_dropped_on_a_closed_folder_lands_inside_it() {
 
     let dir = temp_dir("reorder-closed");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let (work, _) = sync::runtime().block_on(async {
@@ -350,8 +285,6 @@ fn dropping_above_a_folder_lifts_a_document_to_the_root() {
     let dir = temp_dir("reorder-lift");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     let (work, _) = sync::runtime().block_on(async {
         let folder = http::folders::create(&base, "Work", None)
@@ -392,8 +325,6 @@ fn the_last_row_drags_to_the_top() {
     let dir = temp_dir("reorder-last-first");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
         for title in ["Alpha", "Beta", "Gamma"] {
@@ -421,8 +352,6 @@ fn a_drag_out_of_the_tree_changes_nothing() {
     let dir = temp_dir("reorder-away");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
         http::documents::create(&base, "Alpha", None)
@@ -439,10 +368,7 @@ fn a_drag_out_of_the_tree_changes_nothing() {
         labels.contains("Alpha") && labels.contains("Beta")
     });
 
-    let start = support::point(&mut test, "Beta").expect("the row");
-    test.press_cursor(start);
-    test.move_cursor((700., 400.));
-    test.release_cursor((700., 400.));
+    drag_to(&mut test, "Beta", EMPTY_ROOM);
 
     settled(&mut test, &base, None, &["Alpha", "Beta"]);
 
@@ -455,8 +381,6 @@ fn two_drags_in_a_row_both_land() {
 
     let dir = temp_dir("reorder-twice");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
