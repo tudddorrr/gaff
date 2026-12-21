@@ -328,10 +328,27 @@ mod tests {
         )
     }
 
+    const OUTER: &str = "00000000-0000-4000-8000-000000000001";
+    const INNER: &str = "00000000-0000-4000-8000-000000000002";
+    const OTHER: &str = "00000000-0000-4000-8000-000000000003";
+    const ONE: &str = "00000000-0000-4000-8000-000000000004";
+    const TWO: &str = "00000000-0000-4000-8000-000000000005";
+    const THREE: &str = "00000000-0000-4000-8000-000000000006";
+    const DOC: &str = "00000000-0000-4000-8000-000000000007";
+    const TARGET: &str = "00000000-0000-4000-8000-000000000008";
+
+    fn folder_id(raw: &str) -> FolderId {
+        raw.parse().expect("a folder id")
+    }
+
+    fn document_id(raw: &str) -> DocumentId {
+        raw.parse().expect("a document id")
+    }
+
     fn folder(id: &str, parent: Option<&str>, position: f64) -> Folder {
         Folder {
-            id: FolderId::new(id),
-            parent_id: parent.map(FolderId::new),
+            id: folder_id(id),
+            parent_id: parent.map(folder_id),
             name: id.to_string(),
             position,
         }
@@ -339,9 +356,9 @@ mod tests {
 
     fn document(id: &str, parent: Option<&str>, position: f64) -> Document {
         Document {
-            id: DocumentId::new(id),
+            id: document_id(id),
             title: id.to_string(),
-            folder_id: parent.map(FolderId::new),
+            folder_id: parent.map(folder_id),
             position,
         }
     }
@@ -351,19 +368,19 @@ mod tests {
         let (mut rt, dir) = screen("subtree");
         let s = &mut rt.state;
         s.folders = vec![
-            folder("outer", None, 1.),
-            folder("inner", Some("outer"), 1.),
-            folder("other", None, 2.),
+            folder(OUTER, None, 1.),
+            folder(INNER, Some(OUTER), 1.),
+            folder(OTHER, None, 2.),
         ];
-        s.expanded.push(FolderId::new("outer"));
+        s.expanded.push(folder_id(OUTER));
 
-        let outer = Row::Folder(FolderId::new("outer"));
-        let inner = Row::Folder(FolderId::new("inner"));
-        let other = Row::Folder(FolderId::new("other"));
+        let outer = Row::Folder(folder_id(OUTER));
+        let inner = Row::Folder(folder_id(INNER));
+        let other = Row::Folder(folder_id(OTHER));
 
         assert_eq!(s.settle(&outer, Drop::Before(inner.clone())), None);
         assert_eq!(s.settle(&outer, Drop::After(inner)), None);
-        assert_eq!(s.settle(&outer, Drop::Inside(FolderId::new("outer"))), None);
+        assert_eq!(s.settle(&outer, Drop::Inside(folder_id(OUTER))), None);
         assert_eq!(
             s.settle(&other, Drop::Before(outer.clone())),
             Some(Drop::Before(outer))
@@ -378,14 +395,14 @@ mod tests {
         let (mut rt, dir) = screen("noop");
         let s = &mut rt.state;
         s.documents = vec![
-            document("one", None, 1.),
-            document("two", None, 2.),
-            document("three", None, 3.),
+            document(ONE, None, 1.),
+            document(TWO, None, 2.),
+            document(THREE, None, 3.),
         ];
 
-        let one = Row::Document(DocumentId::new("one"));
-        let two = Row::Document(DocumentId::new("two"));
-        let three = Row::Document(DocumentId::new("three"));
+        let one = Row::Document(document_id(ONE));
+        let two = Row::Document(document_id(TWO));
+        let three = Row::Document(document_id(THREE));
 
         assert_eq!(s.settle(&one, Drop::Before(two.clone())), None);
         assert_eq!(s.settle(&two, Drop::After(one.clone())), None);
@@ -408,12 +425,12 @@ mod tests {
     fn a_folder_band_follows_the_documented_thirds() {
         let (mut rt, dir) = screen("band");
         let s = &mut rt.state;
-        s.folders = vec![folder("outer", None, 1.), folder("target", None, 2.)];
-        s.documents = vec![document("doc", None, 1.)];
+        s.folders = vec![folder(OUTER, None, 1.), folder(TARGET, None, 2.)];
+        s.documents = vec![document(DOC, None, 1.)];
 
-        let outer = Row::Folder(FolderId::new("outer"));
-        let target = Row::Folder(FolderId::new("target"));
-        let doc = Row::Document(DocumentId::new("doc"));
+        let outer = Row::Folder(folder_id(OUTER));
+        let target = Row::Folder(folder_id(TARGET));
+        let doc = Row::Document(document_id(DOC));
         let tall = theme::ROW_HEIGHT as f64;
 
         s.holding = Some(outer);
@@ -421,17 +438,14 @@ mod tests {
             s.band(&target, tall / 3. - 1.),
             Drop::Before(target.clone())
         );
-        assert_eq!(
-            s.band(&target, tall / 2.),
-            Drop::Inside(FolderId::new("target"))
-        );
+        assert_eq!(s.band(&target, tall / 2.), Drop::Inside(folder_id(TARGET)));
         assert_eq!(
             s.band(&target, tall - tall / 3. + 1.),
             Drop::After(target.clone())
         );
 
         s.holding = Some(doc.clone());
-        assert_eq!(s.band(&target, 1.), Drop::Inside(FolderId::new("target")));
+        assert_eq!(s.band(&target, 1.), Drop::Inside(folder_id(TARGET)));
         assert_eq!(s.band(&doc, tall / 2. - 1.), Drop::Before(doc.clone()));
         assert_eq!(s.band(&doc, tall / 2.), Drop::After(doc.clone()));
 
