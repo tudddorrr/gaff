@@ -1,5 +1,4 @@
 # <path> <ceiling>: line ceilings for files above 800. Ceilings only go down.
 # Refresh with scripts/file-size.sh --update-exceptions.
 crates/gaff/src/sync.rs 1167
-crates/gaff/src/ui/blocks.rs 953
 crates/gaff/src/ui/settings.rs 1573

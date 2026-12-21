@@ -1,0 +1,131 @@
+use rune::{Key, KeyEvent};
+
+use crate::keys;
+use crate::screen::Screen;
+
+/// The keys a block's field takes before the field sees them: the slash menu's keys, a split at
+/// Enter, joining at Backspace at a block's head, and movement between blocks at their edges.
+/// Answers whether the key was consumed.
+pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> bool {
+    if keys::undo(event) {
+        if s.undo_document(tx) {
+            tx.instant();
+        }
+
+        return true;
+    }
+
+    if keys::redo(event) {
+        if s.redo_document(tx) {
+            tx.instant();
+        }
+
+        return true;
+    }
+
+    if event.is_command('a')
+        && s.slash.is_none()
+        && let Some(block) = s.focused()
+        && block.id == id
+    {
+        let len = block.edit.text.len();
+        let (from, to) = (
+            block.edit.anchor.min(block.edit.focus),
+            block.edit.anchor.max(block.edit.focus),
+        );
+        let whole = from == 0 && to == len;
+
+        if let Some(list) = s.list_key(id)
+            && !(whole && s.list_single(id))
+        {
+            tx.select_all_text(list);
+
+            return true;
+        }
+
+        if whole {
+            tx.select_all_text("blocks");
+
+            return true;
+        }
+    }
+
+    if s.slash.as_ref().is_some_and(|slash| slash.block == id) {
+        match event.key {
+            Key::Down => {
+                s.slash_step(1);
+
+                return true;
+            }
+            Key::Up => {
+                s.slash_step(-1);
+
+                return true;
+            }
+            Key::Enter => {
+                s.slash_pick();
+
+                return true;
+            }
+            Key::Escape => {
+                s.slash = None;
+
+                return true;
+            }
+            _ => {}
+        }
+    }
+
+    if let Key::Text(typed) = &event.key
+        && typed == "/"
+        && s.slash_opens(id)
+    {
+        s.open_slash(id);
+    }
+
+    if event.key == Key::Backspace {
+        if s.drop_empty_block() {
+            return true;
+        }
+
+        if s.backspace_at_start(id) {
+            tx.instant();
+
+            return true;
+        }
+
+        return false;
+    }
+
+    // Enter splits the block. Inside code it stays a plain newline, and with shift held it does
+    // too, so a block can hold its own lines.
+    if event.key == Key::Enter && !event.mods.shift && !s.in_code_block() {
+        s.split_block(id);
+        // The block under the caret swaps to a field at once, without fading in.
+        tx.instant();
+
+        return true;
+    }
+
+    if event.key == Key::Up && s.caret_first_line(id) {
+        let moved = s.move_focus(id, -1);
+
+        if moved {
+            tx.instant();
+        }
+
+        return moved;
+    }
+
+    if event.key == Key::Down && s.caret_last_line(id) {
+        let moved = s.move_focus(id, 1);
+
+        if moved {
+            tx.instant();
+        }
+
+        return moved;
+    }
+
+    false
+}
