@@ -2,11 +2,10 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::support::{Server, answers, temp_dir};
+use crate::support::{SERVER, Server, answers, shows, temp_dir};
 use gaff::ids::{DocumentId, UserId};
 use gaff::sync::Sync;
 
-const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server");
 const ALEX: &str = "0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11";
 const SAM: &str = "6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b";
 const PATIENCE: Duration = Duration::from_secs(15);
@@ -57,6 +56,10 @@ async fn eventually(what: &str, check: impl Fn() -> bool) {
 
 #[tokio::test]
 async fn two_people_edit_one_document_and_the_text_survives_a_restart() {
+    shows(
+        "Two replicas edit one document, both see the text, and an edit after a server restart lands on both.",
+    );
+
     let dir = temp_dir("sync");
     let server = Server::spawn_as_is(&dir);
 
@@ -104,6 +107,8 @@ async fn two_people_edit_one_document_and_the_text_survives_a_restart() {
 // they are working.
 #[tokio::test]
 async fn two_people_see_where_each_other_works() {
+    shows("Two replicas in one room announce where each person works, and neither lists itself.");
+
     let dir = temp_dir("sync-presence");
     let server = Server::spawn_as_is(&dir);
 

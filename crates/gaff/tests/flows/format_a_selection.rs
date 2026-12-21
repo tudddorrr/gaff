@@ -1,45 +1,19 @@
 use crate::support;
 
-use std::path::Path;
-
 use crate::support::{
-    Server, answers, begin, eventually, press_label, runner, settle, shows, temp_dir,
+    EMPTY_ROOM, Server, begin, drag_between, eventually, press_label, read_boxes, runner, seed,
+    settle, shows, temp_dir,
 };
-use gaff::discovery;
-use gaff::http;
-use gaff::ids::UserId;
 use gaff::screen::Mark;
-use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
 
-fn seed(dir: &Path) -> (String, UserId) {
-    let published = discovery::resolve(None, dir).expect("the server published itself");
-    let base = published.http.clone();
-    let user = published.user.clone().expect("a published user");
-
-    sync::runtime().block_on(async {
-        http::folders::create(&base, "Work", None)
-            .await
-            .expect("a new folder");
-        http::documents::create(&base, "Plan", None)
-            .await
-            .expect("a new document");
-    });
-
-    (base, user)
-}
-
 #[test]
 fn a_selection_opens_the_menu_that_marks_and_shapes_it() {
-    shows(
-        "A selection opens a menu: a mark wraps the words, and a press again takes the mark off.",
-    );
+    shows("A selection opens a menu, and a mark wraps the selected words.");
 
     let dir = temp_dir("editor-menu");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -78,15 +52,13 @@ fn a_selection_opens_the_menu_that_marks_and_shapes_it() {
 }
 
 #[test]
-fn the_formatting_marks_shape_the_selection_in_every_block() {
+fn the_formatting_marks_shape_the_selection() {
     shows(
-        "Bold, italic, underline, strikethrough, code, link and clear formatting each shape the selected words, from the menu or the keyboard.",
+        "Bold, italic, underline and strikethrough shape the selected words from the menu or their chords, and clear formatting takes them off.",
     );
 
     let dir = temp_dir("editor-marks");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -110,7 +82,7 @@ fn the_formatting_marks_shape_the_selection_in_every_block() {
 
     settle(&mut test);
     // Out of the blocks, so every block draws as text the pointer can drag across.
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     let boxes = read_boxes(&mut test);
@@ -127,12 +99,7 @@ fn the_formatting_marks_shape_the_selection_in_every_block() {
         screen.contains(text(Message::Bold).as_ref())
     });
     let menu_x = |test: &mut support::Window| {
-        test.inner
-            .elements()
-            .into_iter()
-            .find(|info| info.key.as_deref() == Some("menu-turn"))
-            .map(|info| info.rect[0])
-            .expect("the menu")
+        support::label_box(test, text(Message::TextBlock).as_ref()).expect("the menu head")[0]
     };
     let placed = menu_x(&mut test);
     let bold: rune::Chord = "mod+b".parse().expect("the bold chord");
@@ -163,7 +130,7 @@ fn the_formatting_marks_shape_the_selection_in_every_block() {
     assert!(test.inner.state.marked(Mark::Bold));
     assert!(test.inner.state.marked(Mark::Italic));
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     // Underline and strikethrough from the menu.
@@ -176,28 +143,11 @@ fn the_formatting_marks_shape_the_selection_in_every_block() {
         support::point_by_label(&mut test, text(Message::Bold).as_ref()).expect("the bold button");
     test.move_cursor(at);
 
-    let mut tip = None;
-
-    for _ in 0..12 {
-        test.poll(
-            std::time::Duration::from_millis(20),
-            std::time::Duration::from_millis(150),
-        );
-
-        if let Some(shown) = test.inner.help_tooltip() {
-            tip = Some(shown.0.to_string());
-
-            break;
-        }
-    }
-
-    let tip = tip.expect("the mark's tooltip");
-    assert!(tip.starts_with("Bold"), "the tooltip read {tip:?}");
-    assert!(
-        tip.len() > "Bold".len(),
-        "the tooltip lost its chord: {tip:?}"
-    );
-    test.move_cursor((700.0, 600.0));
+    let caps = bold.keycaps_on(rune::KeyPlatform::current());
+    let expected = format!("{} {}", text(Message::Bold), caps.join(" "));
+    let tip = support::tooltip(&mut test, "the bold mark's tooltip");
+    assert_eq!(tip, expected, "the tooltip lost its chord: {tip:?}");
+    test.move_cursor(EMPTY_ROOM);
 
     press_label(&mut test, text(Message::Underline).as_ref());
     settle(&mut test);
@@ -212,103 +162,7 @@ fn the_formatting_marks_shape_the_selection_in_every_block() {
     assert!(test.inner.state.marked(Mark::Strike));
     assert!(!test.inner.state.marked(Mark::Bold));
 
-    test.click_cursor((700.0, 600.0));
-    settle(&mut test);
-
-    pick(&mut test, &boxes, 2);
-    eventually(&mut test, "the menu over the selection", |screen| {
-        screen.contains(text(Message::Link).as_ref())
-    });
-    // Hover the block row so the block list stands beside the menu.
-    let head = support::point_by_label(&mut test, text(Message::TextBlock).as_ref())
-        .expect("the block row");
-    test.move_cursor(head);
-    settle(&mut test);
-    assert!(
-        !support::boxes_by_key(&mut test, "block-menu").is_empty(),
-        "the block list did not open beside the menu"
-    );
-
-    let link_button = support::boxes_by_key(&mut test, "mark-link")
-        .into_iter()
-        .next()
-        .expect("the link button");
-    press_label(&mut test, text(Message::Link).as_ref());
-    eventually(&mut test, "the link prompt", |screen| {
-        screen.contains(text(Message::Apply).as_ref())
-    });
-
-    // The address box hangs under the link mark with its left edge on the button's own edge.
-    let prompt = support::boxes_by_key(&mut test, "link-menu")
-        .into_iter()
-        .next()
-        .expect("the link popover");
-    let menu = support::boxes_by_key(&mut test, "selection-menu")
-        .into_iter()
-        .next()
-        .expect("the formatting menu");
-
-    assert!(
-        (prompt.0 - link_button.0).abs() < 1.0,
-        "the link box did not line up with its button: {prompt:?} against {link_button:?}"
-    );
-    assert!(
-        prompt.1 >= link_button.1 + link_button.3
-            && prompt.1 <= link_button.1 + link_button.3 + 16.0,
-        "the link box did not hang under its mark: {prompt:?} against {link_button:?}"
-    );
-    assert!(
-        prompt.1 < menu.1 + menu.3 && menu.1 + menu.3 - prompt.1 >= 4.0,
-        "the link box did not overlap the formatting menu: {prompt:?} against {menu:?}"
-    );
-    let order: Vec<String> = test
-        .inner
-        .elements()
-        .into_iter()
-        .filter_map(|info| info.key)
-        .filter(|key| key == "selection-menu" || key == "link-menu" || key == "block-menu")
-        .collect();
-
-    assert!(
-        order.iter().position(|key| key == "block-menu")
-            > order.iter().position(|key| key == "link-menu"),
-        "the block list fell under the link box: {order:?}"
-    );
-
-    // Cancel closes only the address box; the formatting menu stays.
-    test.press_key(Key::Escape);
-    settle(&mut test);
-    assert!(
-        support::boxes_by_key(&mut test, "link-menu").is_empty(),
-        "Escape left the link box standing"
-    );
-    assert!(
-        !support::boxes_by_key(&mut test, "selection-menu").is_empty(),
-        "Cancel closed the formatting menu too"
-    );
-
-    // The menu still opens the prompt for the words it kept.
-    press_label(&mut test, text(Message::Link).as_ref());
-    eventually(&mut test, "the link prompt again", |screen| {
-        screen.contains(text(Message::Apply).as_ref())
-    });
-    support::keyboard(&mut test, "the link address");
-    test.write_text("https://example.test");
-    test.press_key(Key::Enter);
-    settle(&mut test);
-    assert!(
-        support::markdown(&test.inner.state).contains("[gamma](https://example.test)"),
-        "{}",
-        support::markdown(&test.inner.state)
-    );
-
-    // A selection on a link's words says Link is in use.
-    test.click_cursor((700.0, 600.0));
-    settle(&mut test);
-    pick(&mut test, &boxes, 2);
-    assert!(test.inner.state.marked(Mark::Link));
-
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     // Clear formatting takes the mark off again.
@@ -333,13 +187,146 @@ fn the_formatting_marks_shape_the_selection_in_every_block() {
         support::markdown(&test.inner.state)
     );
 
-    // A chord marks a selection in a focused field too.
-    let delta = (
-        boxes[3][0] as f64 + 4.0,
-        (boxes[3][1] + boxes[3][3] / 2.0) as f64,
+    drop(server);
+}
+
+#[test]
+fn the_link_mark_hangs_its_prompt_under_the_button_and_cancels_alone() {
+    shows(
+        "The link mark hangs its address prompt under its button. Escape closes only the prompt, and Apply keeps the link.",
     );
-    test.click_cursor(delta);
+
+    let dir = temp_dir("editor-link-mark");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
     settle(&mut test);
+    test.write_text("gamma");
+    settle(&mut test);
+
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+
+    let boxes = read_boxes(&mut test);
+    assert_eq!(boxes.len(), 1, "the block did not draw as text: {boxes:?}");
+
+    drag_between(&mut test, &boxes, (0, 0));
+    eventually(&mut test, "the menu over the selection", |screen| {
+        screen.contains(text(Message::Link).as_ref())
+    });
+
+    // Hover the block row so the block list stands beside the menu.
+    let head = support::point_by_label(&mut test, text(Message::TextBlock).as_ref())
+        .expect("the block row");
+    test.move_cursor(head);
+    settle(&mut test);
+    assert!(
+        !support::boxes_by_key(&mut test, "block-menu").is_empty(),
+        "the block list did not open beside the menu"
+    );
+
+    let link_button =
+        support::label_box(&mut test, text(Message::Link).as_ref()).expect("the link button");
+    press_label(&mut test, text(Message::Link).as_ref());
+    eventually(&mut test, "the link prompt", |screen| {
+        screen.contains(text(Message::Apply).as_ref())
+    });
+    // The address box hangs under the link mark with its left edge on the button's own edge.
+    let prompt = support::boxes_by_key(&mut test, "link-menu")
+        .into_iter()
+        .next()
+        .expect("the link popover");
+    let menu = support::boxes_by_key(&mut test, "selection-menu")
+        .into_iter()
+        .next()
+        .expect("the formatting menu");
+
+    assert!(
+        (prompt.0 - f64::from(link_button[0])).abs() < 1.0,
+        "the link box did not line up with its button: {prompt:?} against {link_button:?}"
+    );
+    assert!(
+        prompt.1 >= f64::from(link_button[1] + link_button[3])
+            && prompt.1 <= f64::from(link_button[1] + link_button[3]) + 16.0,
+        "the link box did not hang under its mark: {prompt:?} against {link_button:?}"
+    );
+    assert!(
+        prompt.1 < menu.1 + menu.3 && menu.1 + menu.3 - prompt.1 >= 4.0,
+        "the link box did not overlap the formatting menu: {prompt:?} against {menu:?}"
+    );
+    let order: Vec<String> = test
+        .inner
+        .elements()
+        .into_iter()
+        .filter_map(|info| info.key)
+        .filter(|key| key == "selection-menu" || key == "link-menu" || key == "block-menu")
+        .collect();
+
+    assert!(
+        order.iter().position(|key| key == "block-menu")
+            > order.iter().position(|key| key == "link-menu"),
+        "the block list fell under the link box: {order:?}"
+    );
+
+    // Cancel closes only the address box; the formatting menu stays.
+    test.press_key(Key::Escape);
+    settle(&mut test);
+    assert!(
+        support::label_box(&mut test, text(Message::Apply).as_ref()).is_none(),
+        "Escape left the link prompt standing"
+    );
+    assert!(
+        support::label_box(&mut test, text(Message::Bold).as_ref()).is_some(),
+        "Cancel closed the formatting menu too"
+    );
+
+    // The menu still opens the prompt for the words it kept.
+    press_label(&mut test, text(Message::Link).as_ref());
+    eventually(&mut test, "the link prompt again", |screen| {
+        screen.contains(text(Message::Apply).as_ref())
+    });
+    support::keyboard(&mut test, "the link address");
+    test.write_text("https://example.test");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    assert!(
+        support::markdown(&test.inner.state).contains("[gamma](https://example.test)"),
+        "{}",
+        support::markdown(&test.inner.state)
+    );
+
+    // A selection on a link's words says Link is in use.
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    drag_between(&mut test, &boxes, (0, 0));
+    assert!(test.inner.state.marked(Mark::Link));
+
+    drop(server);
+}
+
+#[test]
+fn a_chord_marks_a_selection_in_a_focused_field() {
+    shows("A chord marks a selection inside the focused block's own field.");
+
+    let dir = temp_dir("editor-field-chord");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("delta");
+    settle(&mut test);
+
     test.press_key(Key::Home);
     settle(&mut test);
 
@@ -369,8 +356,6 @@ fn a_whole_read_selection_covers_only_the_words_inside_the_marks() {
     let dir = temp_dir("editor-read-marks");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -381,7 +366,7 @@ fn a_whole_read_selection_covers_only_the_words_inside_the_marks() {
     test.write_text("***<u>~~test~~</u>***");
     settle(&mut test);
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     let boxes = read_boxes(&mut test);
@@ -427,8 +412,6 @@ fn a_hovered_link_names_its_address_and_edits_it() {
     let dir = temp_dir("editor-link-hover");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -439,7 +422,7 @@ fn a_hovered_link_names_its_address_and_edits_it() {
     test.write_text("[site](https://example.test)");
     settle(&mut test);
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     let boxes = read_boxes(&mut test);
@@ -467,7 +450,7 @@ fn a_hovered_link_names_its_address_and_edits_it() {
     );
 
     // Leaving the link hides the card; coming back brings it again.
-    test.move_cursor((700.0, 600.0));
+    test.move_cursor(EMPTY_ROOM);
     support::poll_some(&mut test);
     assert!(
         support::boxes_by_key(&mut test, "link-hover").is_empty(),
@@ -493,14 +476,9 @@ fn a_hovered_link_names_its_address_and_edits_it() {
     });
 
     assert_eq!(
-        test.inner
-            .state
-            .linking
-            .as_ref()
-            .expect("the link prompt")
-            .url
-            .text,
-        "https://example.test"
+        support::field_text(&mut test, text(Message::Link).as_ref()).as_deref(),
+        Some("https://example.test"),
+        "the link prompt did not open on the link's address"
     );
     assert!(support::boxes_by_key(&mut test, "link-hover").is_empty());
 
@@ -537,52 +515,4 @@ fn a_hovered_link_names_its_address_and_edits_it() {
     assert_eq!(support::markdown(&test.inner.state), "site");
 
     drop(server);
-}
-
-fn read_boxes(test: &mut support::Window) -> Vec<[f32; 4]> {
-    test.sync_and_update();
-
-    let mut boxes: Vec<[f32; 4]> = test
-        .inner
-        .elements()
-        .into_iter()
-        .filter(|info| {
-            info.key
-                .as_deref()
-                .is_some_and(|key| key.starts_with("read-"))
-        })
-        .map(|info| info.rect)
-        .collect();
-    boxes.sort_by(|one, other| one[1].total_cmp(&other[1]));
-
-    boxes
-}
-
-// Drags from the head of one read box to past the end of another.
-fn drag_between(test: &mut support::Window, boxes: &[[f32; 4]], (from, to): (usize, usize)) {
-    let start = (
-        boxes[from][0] as f64 + 0.5,
-        (boxes[from][1] + boxes[from][3] / 2.0) as f64,
-    );
-    let end = (
-        (boxes[to][0] + boxes[to][2]) as f64 - 8.0,
-        (boxes[to][1] + boxes[to][3] / 2.0) as f64,
-    );
-
-    test.move_cursor(start);
-    test.press_cursor(start);
-    test.inner.frame(0.0);
-
-    for step in 1..=4 {
-        let along = f64::from(step) / 4.0;
-
-        test.move_cursor((
-            start.0 + (end.0 - start.0) * along,
-            start.1 + (end.1 - start.1) * along,
-        ));
-        test.inner.frame(0.0);
-    }
-
-    test.release_cursor(end);
-    settle(test);
 }

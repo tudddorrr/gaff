@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-/// The brand stays the same in every locale, so it is not a [`Message`].
+// The brand stays the same in every locale, so it is not a [`Message`].
 pub const BRAND: &str = "Gaff";
 
 /// A sentence the app may show. The variant carries the values the sentence needs,
@@ -35,7 +35,6 @@ pub enum Message {
     Reconnecting,
     RoomRefused,
     Settings,
-    Search,
     SearchDocuments,
     NoMatch,
     Path {
@@ -98,15 +97,6 @@ pub enum Message {
     AgentEditingBlock,
     AgentLockingBlock,
     AgentUnlockingBlock,
-    AgentWritingIn {
-        place: String,
-    },
-    AgentRewritingIn {
-        place: String,
-    },
-    AgentRemovingIn {
-        place: String,
-    },
     NoAgentYet,
     NoAgentsYet,
     NoAgentText,
@@ -229,7 +219,6 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::Reconnecting => fixed("Reconnecting..."),
         Message::RoomRefused => fixed("Gaff cannot open this document."),
         Message::Settings => fixed("Settings"),
-        Message::Search => fixed("Search"),
         Message::SearchDocuments => fixed("Search documents"),
         Message::NoMatch => fixed("No document matches."),
         Message::Path { folders } => Cow::Owned(folders.join(" / ")),
@@ -279,15 +268,6 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::AgentEditingBlock => fixed("Editing a block"),
         Message::AgentLockingBlock => fixed("Locking a block"),
         Message::AgentUnlockingBlock => fixed("Unlocking a block"),
-        Message::AgentWritingIn { place } => {
-            Cow::Owned(format!("Writing a block in \u{201c}{place}\u{201d}"))
-        }
-        Message::AgentRewritingIn { place } => {
-            Cow::Owned(format!("Rewriting \u{201c}{place}\u{201d}"))
-        }
-        Message::AgentRemovingIn { place } => {
-            Cow::Owned(format!("Removing \u{201c}{place}\u{201d}"))
-        }
         Message::NoAgentYet => fixed("No agent yet"),
         Message::NoAgentsYet => fixed("No agents yet."),
         Message::AddAgent => fixed("Add agent"),

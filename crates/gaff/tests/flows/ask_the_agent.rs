@@ -1,98 +1,21 @@
-use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use crate::support::{
-    self, Server, answers, begin, box_of, click, eventually, press_label, runner, screen, settle,
-    shows, temp_dir,
+    self, Server, Stub, begin, box_of, click, eventually, press_label, published, runner, screen,
+    set_up_agent, settle, shows, temp_dir,
 };
-use gaff::discovery;
 use gaff::http;
-use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
 
-const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server");
 // The name a document holds until a person gives it one, stored by the server.
 const UNNAMED: &str = "Untitled";
-
-// A model that answers one tool call and one line of text. The flow runs the real agent against it.
-struct Stub {
-    child: Child,
-}
-
-impl Stub {
-    fn spawn() -> (Self, String) {
-        Self::spawn_with(&[])
-    }
-
-    fn spawn_delayed(delay_ms: u32) -> (Self, String) {
-        Self::spawn_with(&[("STUB_DELAY", delay_ms.to_string())])
-    }
-
-    fn spawn_markdown(markdown: &str) -> (Self, String) {
-        Self::spawn_with(&[("STUB_MARKDOWN", markdown.to_string())])
-    }
-
-    fn spawn_with(env: &[(&str, String)]) -> (Self, String) {
-        let mut child = Command::new("node")
-            .arg("test/stub-model.ts")
-            .envs(env.iter().map(|(name, value)| (*name, value)))
-            .current_dir(SERVER)
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("node runs the stub model");
-        let stdout = child.stdout.take().expect("the stub prints its url");
-        let mut line = String::new();
-
-        BufReader::new(stdout)
-            .read_line(&mut line)
-            .expect("the stub url");
-
-        (Self { child }, line.trim().to_string())
-    }
-}
-
-impl Drop for Stub {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn published(dir: &Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
 
 // A server whose gateway is the stub, so a run calls it instead of the internet.
 fn served(dir: &Path, url: &str) -> Server {
     Server::spawn_with(dir, &[("GAFF_MODEL_API", url.to_string())])
-}
-
-// The agent is set up once and kept, so the flow shows asking rather than typing a url.
-fn set_up(base: &str) {
-    sync::runtime().block_on(async {
-        http::agent::create(
-            base,
-            &http::agent::Form {
-                provider: "opencode-go",
-                name: "You",
-                model: "stub",
-                effort: None,
-                instructions: Some("Write a short block."),
-                key: Some("sk-stub"),
-            },
-        )
-        .await
-        .expect("the agent settings");
-    });
 }
 
 #[test]
@@ -101,8 +24,6 @@ fn the_chat_stands_only_beside_a_named_document() {
 
     let dir = temp_dir("no-document-no-chat");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -148,14 +69,12 @@ fn asking_the_agent_writes_a_block_into_the_document() {
     shows("Ask in the chat, and the answer arrives with a marked block in the document.");
 
     let dir = temp_dir("agent-ask");
-    let (stub, url) = Stub::spawn();
-    let server = served(&dir, &url);
-
-    sync::runtime().block_on(answers(&dir));
+    let stub = Stub::spawn("test/stub-model.ts", &[]);
+    let server = served(&dir, &stub.url);
 
     let (base, user) = published(&dir);
 
-    set_up(&base);
+    set_up_agent(&base);
 
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)
@@ -183,7 +102,7 @@ fn asking_the_agent_writes_a_block_into_the_document() {
     eventually(&mut test, "the reply in the chat", |screen| {
         screen.contains("I wrote the block.")
     });
-    eventually(&mut test, "the block in the rendered document", |screen| {
+    let shown = eventually(&mut test, "the block in the rendered document", |screen| {
         screen.contains("Ticket ABC-1")
     });
 
@@ -191,9 +110,6 @@ fn asking_the_agent_writes_a_block_into_the_document() {
     // finds its block again.
     settle(&mut test);
 
-    let shown = eventually(&mut test, "the block in the pane", |screen| {
-        screen.contains("Ticket ABC-1")
-    });
     assert!(
         !shown.contains("<!-- agent"),
         "a marker line still shows: {shown}"
@@ -212,180 +128,6 @@ fn asking_the_agent_writes_a_block_into_the_document() {
 }
 
 #[test]
-fn an_image_in_the_document_takes_a_press_select_all_and_delete() {
-    shows("An image block selects on a press, a drag and Cmd+A, and Delete removes it.");
-
-    let dir = temp_dir("agent-image-delete");
-    let (stub, url) = Stub::spawn_markdown(
-        "![one](https://example.com/one.png)\n\n![two](https://example.com/two.png)",
-    );
-    let server = served(&dir, &url);
-
-    sync::runtime().block_on(answers(&dir));
-
-    let (base, user) = published(&dir);
-
-    set_up(&base);
-
-    sync::runtime().block_on(async {
-        http::documents::create(&base, "Plan", None)
-            .await
-            .expect("a new document");
-    });
-
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually(&mut test, "the document in the pane", |screen| {
-        screen.contains("Plan")
-    });
-    eventually(&mut test, "the chat field", |screen| {
-        screen.contains(text(Message::AskPlaceholder).as_ref())
-    });
-
-    press_label(&mut test, text(Message::AskPlaceholder).as_ref());
-    settle(&mut test);
-
-    test.write_text("Put the pictures in the document.");
-    test.press_key(Key::Enter);
-
-    eventually(&mut test, "the reply in the chat", |screen| {
-        screen.contains("I wrote the block.")
-    });
-
-    eventually(&mut test, "the two images in the pane", |screen| {
-        screen.contains("one") && screen.contains("two")
-    });
-    settle(&mut test);
-
-    let ids: Vec<String> = test
-        .inner
-        .state
-        .blocks
-        .iter()
-        .filter(|block| block.kind.name() == "image")
-        .map(|block| block.id.clone())
-        .collect();
-
-    assert_eq!(ids.len(), 2, "the document did not take two images");
-
-    let first = support::boxes_by_key(&mut test, &format!("read-{}", ids[0]))
-        .into_iter()
-        .next()
-        .expect("the first image's link");
-    let second = support::boxes_by_key(&mut test, &format!("read-{}", ids[1]))
-        .into_iter()
-        .next()
-        .expect("the second image's link");
-    let start = (first.0 + 4.0, first.1 + first.3 / 2.0);
-    let end = (second.0 + second.2 - 4.0, second.1 + second.3 / 2.0);
-
-    test.move_cursor(start);
-    test.press_cursor(start);
-    test.inner.frame(0.0);
-
-    for step in 1..=4 {
-        let along = f64::from(step) / 4.0;
-
-        test.move_cursor((
-            start.0 + (end.0 - start.0) * along,
-            start.1 + (end.1 - start.1) * along,
-        ));
-        test.inner.frame(0.0);
-    }
-
-    test.release_cursor(end);
-    settle(&mut test);
-
-    let picked = test
-        .inner
-        .selected_text()
-        .expect("a drag across the two images");
-
-    assert!(
-        picked.contains("one.png") && picked.contains("two.png"),
-        "a drag across the images missed one: {picked:?}"
-    );
-
-    test.click_cursor((700.0, 600.0));
-    settle(&mut test);
-
-    let embed = support::boxes_by_key(&mut test, &format!("embed-{}", ids[0]))
-        .into_iter()
-        .next()
-        .expect("the first image box");
-    let at = (embed.0 + embed.2 / 2.0, embed.1 + embed.3 / 2.0);
-
-    test.click_cursor(at);
-    settle(&mut test);
-
-    assert!(
-        test.inner
-            .state
-            .chosen
-            .iter()
-            .any(|piece| piece.block == ids[0]),
-        "a press on the image did not select it"
-    );
-
-    test.press_key(Key::Delete);
-    settle(&mut test);
-
-    assert!(
-        test.inner
-            .state
-            .blocks
-            .iter()
-            .all(|block| block.id != ids[0]),
-        "the image the press selected stayed behind"
-    );
-    assert!(
-        test.inner
-            .state
-            .blocks
-            .iter()
-            .any(|block| block.id == ids[1]),
-        "deleting one image took the other with it"
-    );
-
-    test.click_cursor((700.0, 600.0));
-    settle(&mut test);
-    test.inner.key(rune::KeyEvent {
-        key: Key::Command('a'),
-        mods: rune::Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    });
-    test.inner.frame(0.0);
-    settle(&mut test);
-
-    let whole = test
-        .inner
-        .selected_text()
-        .expect("the page selected on the second image");
-
-    assert!(
-        whole.contains("https://example.com/two.png"),
-        "select all missed the image: {whole:?}"
-    );
-
-    test.press_key(Key::Delete);
-    settle(&mut test);
-
-    assert!(
-        support::markdown(&test.inner.state).is_empty(),
-        "the image select all took stayed behind: {}",
-        support::markdown(&test.inner.state)
-    );
-    assert_eq!(test.inner.state.blocks.len(), 1);
-    assert_eq!(test.inner.state.blocks[0].kind.name(), "text");
-    assert_eq!(test.inner.state.blocks[0].edit.text, "");
-
-    drop(stub);
-    drop(server);
-}
-
-#[test]
 fn the_chat_mark_puts_the_column_away_and_brings_it_back() {
     shows(
         "The chat stands beside a named document until the bar's mark puts it away, and the mark brings it back.",
@@ -393,8 +135,6 @@ fn the_chat_mark_puts_the_column_away_and_brings_it_back() {
 
     let dir = temp_dir("chat-toggle");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
@@ -411,17 +151,15 @@ fn the_chat_mark_puts_the_column_away_and_brings_it_back() {
 
     press_label(&mut test, text(Message::Chat).as_ref());
 
-    let away = eventually(&mut test, "the chat to stand down", |screen| {
+    eventually(&mut test, "the chat to stand down", |screen| {
         !screen.contains(text(Message::NoAgentYet).as_ref())
     });
-    assert!(!away.contains(text(Message::NoAgentYet).as_ref()), "{away}");
 
     press_label(&mut test, text(Message::Chat).as_ref());
 
-    let back = eventually(&mut test, "the chat to come back", |screen| {
+    eventually(&mut test, "the chat to come back", |screen| {
         screen.contains(text(Message::NoAgentYet).as_ref())
     });
-    assert!(back.contains(text(Message::NoAgentYet).as_ref()), "{back}");
 
     drop(server);
 }
@@ -431,14 +169,12 @@ fn a_long_question_wraps_inside_the_chat_card() {
     shows("A question longer than the chat is wide wraps in the card instead of running off it.");
 
     let dir = temp_dir("chat-wrap");
-    let (stub, url) = Stub::spawn();
-    let server = served(&dir, &url);
-
-    sync::runtime().block_on(answers(&dir));
+    let stub = Stub::spawn("test/stub-model.ts", &[]);
+    let server = served(&dir, &stub.url);
 
     let (base, user) = published(&dir);
 
-    set_up(&base);
+    set_up_agent(&base);
 
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)
@@ -499,14 +235,12 @@ fn the_chat_says_what_the_agent_is_doing_while_it_works() {
     );
 
     let dir = temp_dir("agent-progress");
-    let (stub, url) = Stub::spawn_delayed(4000);
-    let server = served(&dir, &url);
-
-    sync::runtime().block_on(answers(&dir));
+    let stub = Stub::spawn("test/stub-model.ts", &[("STUB_DELAY", "4000".to_string())]);
+    let server = served(&dir, &stub.url);
 
     let (base, user) = published(&dir);
 
-    set_up(&base);
+    set_up_agent(&base);
 
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)
@@ -599,14 +333,12 @@ fn the_chat_follows_the_newest_line() {
     );
 
     let dir = temp_dir("chat-follow");
-    let (stub, url) = Stub::spawn();
-    let server = served(&dir, &url);
-
-    sync::runtime().block_on(answers(&dir));
+    let stub = Stub::spawn("test/stub-model.ts", &[]);
+    let server = served(&dir, &stub.url);
 
     let (base, user) = published(&dir);
 
-    set_up(&base);
+    set_up_agent(&base);
 
     sync::runtime().block_on(async {
         http::documents::create(&base, "Plan", None)

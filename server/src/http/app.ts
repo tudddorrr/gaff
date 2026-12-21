@@ -4,7 +4,6 @@ import Fastify from 'fastify'
 import { createServer } from 'node:http'
 import type { Deps } from './deps.ts'
 import { HOST } from '../env.ts'
-import { sentence } from './refusals.ts'
 import { INTERNAL, Refusal } from './reply.ts'
 import * as checkAgent from './routes/check-agent.ts'
 import * as checkConnector from './routes/check-connector.ts'
@@ -74,14 +73,11 @@ export function startHttp(port: number, upgrade: Upgrade, deps: Deps) {
     if (error instanceof Refusal) {
       return reply.code(error.status).send({
         error: { code: error.code, params: error.params },
-        message: sentence(error.code, error.params),
       })
     }
 
     request.log.error(error)
-    reply
-      .code(INTERNAL)
-      .send({ error: { code: 'internal', params: {} }, message: sentence('internal', {}) })
+    reply.code(INTERNAL).send({ error: { code: 'internal', params: {} } })
   })
 
   for (const route of ROUTES) {

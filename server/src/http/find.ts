@@ -1,4 +1,6 @@
 import type { EntityManager } from '@mikro-orm/sql'
+import type { ConnectorId } from '../db/ids.ts'
+import { Connector } from '../db/entities/Connector.ts'
 import { Folder } from '../db/entities/Folder.ts'
 import { NOT_FOUND, Refusal, bodyId } from './reply.ts'
 
@@ -28,4 +30,27 @@ export async function maybeFolder(
   }
 
   return folderOf(scoped, value, field)
+}
+
+export async function movedFolder(
+  scoped: EntityManager,
+  fields: Record<string, unknown>,
+  field: string,
+  current: Folder | null,
+): Promise<Folder | null> {
+  if (!(field in fields)) {
+    return current
+  }
+
+  return fields[field] === null ? null : folderOf(scoped, fields[field], field)
+}
+
+export async function connectorOf(scoped: EntityManager, id: ConnectorId): Promise<Connector> {
+  const connector = await scoped.findOne(Connector, { id })
+
+  if (connector === null) {
+    throw new Refusal(NOT_FOUND, 'no_such_connector')
+  }
+
+  return connector
 }

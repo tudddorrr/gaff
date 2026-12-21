@@ -3,39 +3,12 @@ use crate::support;
 use std::time::Duration;
 
 use crate::support::{
-    Band, Server, answers, begin, drag, eventually_labels, runner, shows, temp_dir,
+    Band, Server, begin, drag, eventually_labels, order, published, runner, shows, temp_dir,
     tree_eventually, until,
 };
-use gaff::discovery;
 use gaff::http;
-use gaff::ids::{FolderId, UserId};
+use gaff::ids::FolderId;
 use gaff::sync;
-
-// The stored order of one level, by title.
-fn order(base: &str, parent: Option<&FolderId>) -> Vec<String> {
-    let base = base.to_string();
-    let stored = sync::runtime()
-        .block_on(async { http::documents::list(&base).await })
-        .expect("the document list");
-    let mut rows: Vec<(f64, String)> = stored
-        .iter()
-        .filter(|one| one.folder_id.as_ref() == parent)
-        .map(|one| (one.position, one.title.clone()))
-        .collect();
-
-    rows.sort_by(|one, other| one.0.total_cmp(&other.0));
-
-    rows.into_iter().map(|(_, title)| title).collect()
-}
-
-fn published(dir: &std::path::Path) -> (String, UserId) {
-    let server = discovery::resolve(None, dir).expect("the server published itself");
-
-    (
-        server.http.clone(),
-        server.user.clone().expect("a published user"),
-    )
-}
 
 #[test]
 fn a_folder_takes_a_place_among_folders() {
@@ -43,8 +16,6 @@ fn a_folder_takes_a_place_among_folders() {
 
     let dir = temp_dir("reorder-header");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
@@ -57,6 +28,11 @@ fn a_folder_takes_a_place_among_folders() {
                 .await
                 .expect("a document");
         }
+
+        // A root document stands under both folders, so the order can prove they stay above it.
+        http::documents::create(&base, "Loose", None)
+            .await
+            .expect("a root document");
     });
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -84,11 +60,22 @@ fn a_folder_takes_a_place_among_folders() {
             .then_some(())
     });
 
-    let labels = eventually_labels(&mut test, "the level", |labels| {
-        labels.contains("Second") && labels.contains("First")
+    let labels = eventually_labels(&mut test, "the new order in the tree", |labels| {
+        labels.contains("Second")
+            && labels.contains("First")
+            && labels.contains("Loose")
+            && labels
+                .find("Second")
+                .zip(labels.find("First"))
+                .is_some_and(|(second, first)| second < first)
+            && labels
+                .find("First")
+                .zip(labels.find("Loose"))
+                .is_some_and(|(first, loose)| first < loose)
     });
 
     assert!(labels.find("Second") < labels.find("First"), "{labels}");
+    assert!(labels.find("First") < labels.find("Loose"), "{labels}");
 
     drop(server);
 }
@@ -99,8 +86,6 @@ fn a_folder_moves_into_another_folder() {
 
     let dir = temp_dir("reorder-folder-in");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let (outer, inner) = sync::runtime().block_on(async {
@@ -134,6 +119,7 @@ fn a_folder_moves_into_another_folder() {
 
     // Let go over a document and the folder stays where it is.
     drag(&mut test, "Inner", "Note", Band::Middle);
+    support::poll_some(&mut test);
 
     let kept = sync::runtime()
         .block_on(async { http::folders::list(&base).await })
@@ -147,13 +133,7 @@ fn a_folder_moves_into_another_folder() {
     );
 
     // Let go over a folder and it moves in.
-    let start = support::point(&mut test, "Inner").expect("the carried folder");
-    let landing = support::point(&mut test, "Outer").expect("the target folder");
-
-    test.press_cursor(start);
-    test.move_cursor(landing);
-    support::settle(&mut test);
-    test.release_cursor(landing);
+    drag(&mut test, "Inner", "Outer", Band::Middle);
 
     until(&mut test, "the folder inside Outer", || {
         let folders = sync::runtime()
@@ -181,8 +161,6 @@ fn resting_on_a_closed_folder_opens_it() {
 
     let dir = temp_dir("reorder-dwell");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     sync::runtime().block_on(async {
@@ -235,8 +213,6 @@ fn a_document_moves_to_the_first_place_in_its_folder() {
     let dir = temp_dir("reorder-first-child");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     let work: FolderId = sync::runtime().block_on(async {
         let work = http::folders::create(&base, "Work", None)
@@ -262,15 +238,7 @@ fn a_document_moves_to_the_first_place_in_its_folder() {
     });
 
     // The foot of the folder row is the first place inside it.
-    let start = support::point(&mut test, "Beta").expect("the second child");
-    let landing = support::point(&mut test, "Work").expect("the folder row");
-
-    let foot = landing.1 + f64::from(gaff::theme::ROW_HEIGHT) * 0.4;
-
-    test.press_cursor(start);
-    test.move_cursor((landing.0, foot));
-    support::settle(&mut test);
-    test.release_cursor((landing.0, foot));
+    drag(&mut test, "Beta", "Work", Band::Bottom);
 
     until(&mut test, "the first place", || {
         (order(&base, Some(&work)) == ["Beta", "Alpha"]).then_some(())
@@ -285,8 +253,6 @@ fn a_document_never_lands_above_a_folder() {
 
     let dir = temp_dir("reorder-no-above");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let (work, note) = sync::runtime().block_on(async {
@@ -307,13 +273,7 @@ fn a_document_never_lands_above_a_folder() {
     });
 
     // The top edge of the folder row is the tempting spot: it must mean "inside".
-    let start = support::point(&mut test, "Note").expect("the carried document");
-    let landing = support::point(&mut test, "Work").expect("the folder row");
-
-    test.press_cursor(start);
-    test.move_cursor((landing.0, landing.1 - 14.));
-    support::settle(&mut test);
-    test.release_cursor((landing.0, landing.1 - 14.));
+    drag(&mut test, "Note", "Work", Band::Top);
 
     until(&mut test, "the document inside the folder", || {
         let stored = sync::runtime()
@@ -341,8 +301,6 @@ fn a_document_aimed_at_a_nested_folder_goes_inside_it() {
 
     let dir = temp_dir("reorder-no-above-deep");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let (work, inner) = sync::runtime().block_on(async {
@@ -373,13 +331,7 @@ fn a_document_aimed_at_a_nested_folder_goes_inside_it() {
     });
 
     // Aim at the head of the child folder with a sibling document.
-    let start = support::point(&mut test, "Late").expect("the carried document");
-    let landing = support::point(&mut test, "Inner").expect("the child folder");
-
-    test.press_cursor(start);
-    test.move_cursor((landing.0, landing.1 - 14.));
-    support::settle(&mut test);
-    test.release_cursor((landing.0, landing.1 - 14.));
+    drag(&mut test, "Late", "Inner", Band::Top);
 
     until(&mut test, "the document inside the child folder", || {
         let stored = sync::runtime()
@@ -406,8 +358,6 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
     let dir = temp_dir("reorder-inside-both");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = published(&dir);
     let work: FolderId = sync::runtime().block_on(async {
         let work = http::folders::create(&base, "Work", None)
@@ -433,13 +383,7 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
     });
 
     // Up: the second document takes the top of its folder.
-    let two = support::point(&mut test, "Two").expect("the second document");
-    let one = support::point(&mut test, "One").expect("the first document");
-
-    test.press_cursor(two);
-    test.move_cursor((one.0, one.1 - 12.));
-    support::settle(&mut test);
-    test.release_cursor((one.0, one.1 - 12.));
+    drag(&mut test, "Two", "One", Band::Top);
 
     until(&mut test, "the second document first", || {
         (order(&base, Some(&work)) == ["Two", "One"]).then_some(())
@@ -456,15 +400,7 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
     std::thread::sleep(Duration::from_millis(240));
     support::settle(&mut test);
 
-    let two = support::point(&mut test, "Two").expect("the second document");
-    let one = support::point(&mut test, "One").expect("the first document");
-
-    let under = one.1 + f64::from(gaff::theme::ROW_HEIGHT) / 3.;
-
-    test.press_cursor(two);
-    test.move_cursor((one.0, under));
-    support::settle(&mut test);
-    test.release_cursor((one.0, under));
+    drag(&mut test, "Two", "One", Band::Bottom);
 
     until(&mut test, "the second document last", || {
         (order(&base, Some(&work)) == ["One", "Two"]).then_some(())
@@ -487,8 +423,6 @@ fn a_child_folder_does_not_block_the_first_place() {
 
     let dir = temp_dir("reorder-mixed-level");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = published(&dir);
     let work: FolderId = sync::runtime().block_on(async {
@@ -519,13 +453,7 @@ fn a_child_folder_does_not_block_the_first_place() {
         labels.contains("Alpha") && labels.contains("Beta") && labels.contains("Inner")
     });
 
-    let start = support::point(&mut test, "Beta").expect("the last document");
-    let landing = support::point(&mut test, "Alpha").expect("the first document");
-
-    test.press_cursor(start);
-    test.move_cursor((landing.0, landing.1 - 12.));
-    support::settle(&mut test);
-    test.release_cursor((landing.0, landing.1 - 12.));
+    drag(&mut test, "Beta", "Alpha", Band::Top);
 
     until(&mut test, "the last document first", || {
         (order(&base, Some(&work)) == ["Beta", "Alpha"]).then_some(())

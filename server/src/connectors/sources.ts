@@ -1,21 +1,15 @@
-// The services a connector can reach, the boxes each asks for, and the steps that lead a person to
-// them. The steps are the whole of what the dialog draws, so a second service needs no page code.
 export type Field = {
   // The key this field's value sits under in `connector.values`.
   name: string
-  // The box's own name, for a screen reader. The step over it says what it is.
   label: string
-  // A secret reads as dots until a person asks to see it.
   secret: boolean
 }
 
 export type Step = {
-  // The line over the step, numbered by the dialog.
   title: string
-  // The box this step fills, by its field's name. A step without one only says and links.
   field?: string
   body?: string
-  // Where a person gets the value, opened in their browser. `{field}` stands for a box's value.
+  // `{field}` stands for a box's value, filled from the boxes as they stand.
   link?: { label: string; href: string }
 }
 

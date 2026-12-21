@@ -28,7 +28,7 @@ pub fn notice(s: &Screen, k: &Kit) -> Option<El> {
 
     // The tree's own failure can be asked for again from the same toast. The word starts on the
     // title's own column, so the two never sit ragged.
-    if notice.at == Where::Tree {
+    if notice.at == Where::Tree && notice.retry.is_some() {
         toast = toast.child(
             row()
                 .key("retry-row")
@@ -37,7 +37,7 @@ pub fn notice(s: &Screen, k: &Kit) -> Option<El> {
                 .child(
                     Button::new(words::text(Message::Retry).into_owned())
                         .control_size(ControlSize::Regular)
-                        .on_press(|s: &mut Screen, _: &mut rune::Tx| s.refresh())
+                        .on_press(|s: &mut Screen, _: &mut rune::Tx| s.retry_notice())
                         .build(k)
                         .key("retry"),
                 ),

@@ -82,8 +82,7 @@ pub struct Filled {
 }
 
 impl Edit {
-    // A box opens under dots when it holds a secret, and plain when it holds none, so it can be
-    // typed in.
+    // A box opens under dots when it holds a secret and plain when it does not.
     pub(super) fn new(connector: &Connector, service: &Service) -> Self {
         let boxes = service
             .fields
@@ -146,8 +145,7 @@ pub struct Form {
     pub instructions: TextEdit,
     /// The model the person chose, by the catalog's own id for it.
     pub model: String,
-    /// The level it reasons at, out of the ones its model lists. Empty sends none, so the model
-    /// reasons at its own default.
+    /// The level it reasons at; empty sends none for the model's own default.
     pub effort: String,
     pub key: TextEdit,
     // Whether the key's box draws its value as dots until a person asks to see it.
@@ -240,9 +238,7 @@ impl Screen {
         self.menu_seen = self.selection_signature();
     }
 
-    // A mark on a selection across blocks adds to every block that lacks it when some lack it,
-    // and comes off every block when all carry it. Each block's stretch shifts with the mark it
-    // gains or loses, so the next press reads its place right.
+    // A mark goes on blocks that lack it and off when all carry it, shifting each piece in step.
     pub(super) fn toggle_chosen_mark(&mut self, open: &str, close: &str) {
         let all = self.chosen.iter().all(|piece| {
             self.blocks
@@ -265,25 +261,16 @@ impl Screen {
                 continue;
             }
 
-            let (next, _, _) =
+            let (next, from, to) =
                 markdown::toggle_mark(&block.edit.text, piece.from, piece.to, open, close);
 
             if next == block.edit.text {
                 continue;
             }
 
-            let shift = open.chars().count();
-            let piece = &mut self.chosen[index];
-
             block.edit.amend_text(next);
-
-            if is {
-                piece.from = piece.from.saturating_sub(shift);
-                piece.to = piece.to.saturating_sub(shift);
-            } else {
-                piece.from += shift;
-                piece.to += shift;
-            }
+            self.chosen[index].from = from;
+            self.chosen[index].to = to;
         }
 
         self.refresh_restored_marks();
@@ -291,8 +278,7 @@ impl Screen {
         self.menu_seen = self.selection_signature();
     }
 
-    // Whether the words at `a..b` are the label of a markdown link, with the link's own range and
-    // its address.
+    // The words at `a..b` as a markdown link label, with the link's range and address.
     pub(super) fn link_at(text: &str, a: usize, b: usize) -> Option<(usize, usize, String)> {
         if a == 0 || b > text.len() || !text[..a].ends_with('[') || !text[b..].starts_with("](") {
             return None;
@@ -304,8 +290,7 @@ impl Screen {
         Some((a - 1, b + 2 + close + 1, url))
     }
 
-    // Whether the bytes `a..b` lie in a markdown link: its whole label, part of that label, or
-    // the whole link.
+    // Whether the bytes `a..b` lie inside a markdown link.
     pub(super) fn in_link(text: &str, a: usize, b: usize) -> bool {
         if b > text.len() || a >= b || Self::link_at(text, a, b).is_some() {
             return true;
@@ -322,8 +307,7 @@ impl Screen {
         false
     }
 
-    /// Whether the selection already carries this mark, which the menu draws as pressed. A link
-    /// selection carries Link when the words sit in a markdown link.
+    /// Whether the selection already carries this mark, which the menu draws as pressed.
     pub fn marked(&self, mark: Mark) -> bool {
         if mark == Mark::Link {
             let inside = |text: &str, a: usize, b: usize| Self::in_link(text, a, b);

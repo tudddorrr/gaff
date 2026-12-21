@@ -313,9 +313,7 @@ fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
     let embedded = matches!(block.kind, markdown::Block::Image | markdown::Block::Video);
     let focused = !embedded && s.focused_block.as_ref() == Some(&id);
 
-    let field = |s: &Screen| {
-        let _ = s;
-
+    let field = || {
         TextArea::new(&block.edit)
             .plain()
             .read_only(locked)
@@ -358,7 +356,7 @@ fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
         // The field stands under the read text on the one box: the field draws the words and the
         // caret while the read text, drawn after it, takes the pointer and paints the selection.
         if focused {
-            content = content.child(field(s).pin(Some(0.0), Some(0.0), Some(0.0), None).w_full());
+            content = content.child(field().pin(Some(0.0), Some(0.0), Some(0.0), None).w_full());
         }
 
         content.child(read(k, block.kind, &block.edit.text, &id, focused, locked))
@@ -440,7 +438,7 @@ fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
 
                     move |s: &mut Screen, tx: &mut Tx| select_embed(s, tx, &id, locked)
                 })
-                .child(rune::icon(icon, space::XXL).color(k.c.icon_muted))
+                .child(rune::icon(icon, font::XXL).color(k.c.icon_muted))
                 .child(
                     text(label)
                         .font(k.ty.small)
@@ -581,11 +579,7 @@ fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool, loc
         .map(|range| (range.start, range.end, Some(k.c.text_base)))
         .collect();
     let key = format!("read-{id}");
-    let style = TextStyle {
-        size: font::SM,
-        line_height: font::SM * theme::LINE,
-        ..k.ty.ui
-    };
+    let style = theme::body_style(k);
     let link_parts = read.links.clone();
     let hover_links: Vec<(std::ops::Range<usize>, String)> = link_parts
         .iter()
@@ -698,10 +692,9 @@ fn title(s: &Screen, k: &Kit) -> El {
         .placeholder(words::text(Message::Untitled).into_owned())
         .text_style(TextStyle {
             size: font::XXXXL,
-            weight: 600.0,
             // The line height follows the size, so the title is not drawn in the body's box.
             line_height: 0.0,
-            ..k.ty.ui
+            ..k.ty.ui_medium
         })
         .height(theme::TITLE)
         .width(None)
@@ -732,7 +725,7 @@ fn title(s: &Screen, k: &Kit) -> El {
         // The input insets its own text by the field's padding; the title stands on the document's
         // guide, so that inset comes back off both sides.
         .ml(-space::SM)
-        .mr(space::SM)
+        .mr(-space::SM)
         .no_focus_ring()
 }
 

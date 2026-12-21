@@ -9,6 +9,7 @@ import type { Room } from '../sync/server.ts'
 import { linkFor, listCards, readCard } from '../connectors/trello.ts'
 import {
   BLOCKS,
+  bareId,
   blockHandle,
   blockMap,
   newBlockId,
@@ -150,22 +151,18 @@ async function blocksOf(run: RunContext) {
   return run.room.read((doc) => readBlocks(doc))
 }
 
-function bare(id: string): string {
-  return id.replace(/^b_/, '').replaceAll('-', '').toLowerCase()
-}
-
 function resolve(
   blocks: StoredBlock[],
   handle: string,
 ): { index: number; block: StoredBlock } | { error: string } {
-  const want = bare(handle.trim().replace(/^b:/, ''))
+  const want = bareId(handle.trim().replace(/^b:/, ''))
 
   if (want.length < 4 || !/^[a-f0-9]+$/.test(want)) {
     return { error: `no block ${handle} in the document` }
   }
 
   const found = blocks.flatMap((block, index) =>
-    bare(block.id).startsWith(want) ? [{ index, block }] : [],
+    bareId(block.id).startsWith(want) ? [{ index, block }] : [],
   )
 
   if (found.length === 0) return { error: `no block ${handle} in the document` }
@@ -567,7 +564,6 @@ export function tools(run: RunContext) {
 
             item.set('region', region)
             item.set('owner', run.owner)
-            moveClaims(doc, run.runId, [], { anchor: op.block.id, blocks: [] })
           })
           live[at] = next
           await recordSource(run.em, {
@@ -628,6 +624,8 @@ export function tools(run: RunContext) {
         'Release this run claim on a block or range, or every claim this run holds when no range is given.',
       inputSchema: UNLOCK_RANGE,
       execute: async ({ from, to }) => {
+        if (from === undefined && to !== undefined) return 'unlock to needs from'
+
         const blocks = await blocksOf(run)
         let ids: string[] | null = null
 

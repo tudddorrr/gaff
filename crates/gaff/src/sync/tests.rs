@@ -69,6 +69,61 @@ fn set_blocks_writes_the_given_blocks() {
     assert_eq!(room.blocks(), vec![block("b2", "quote", "body!")]);
 }
 
+// After set_blocks writes the same blocks again, the state vector does not advance.
+#[test]
+fn an_unchanged_block_inserts_no_items() {
+    let (outbox, _) = channel();
+    let room = Replica::new(outbox, quiet());
+    let mut wanted = block("b1", "text", "body");
+    wanted.region = Some("main".to_string());
+    wanted.owner = Some("Tudor".to_string());
+    wanted.alt = Some("diagram".to_string());
+
+    room.set_blocks(&[wanted.clone()]);
+    let before = room.state_vector();
+
+    room.set_blocks(&[wanted]);
+
+    assert_eq!(
+        room.state_vector(),
+        before,
+        "unchanged blocks still inserted items"
+    );
+}
+
+// A reconnect restores the peer without pushing the step the panel already took.
+#[test]
+fn a_reconnect_does_not_repeat_the_current_agent_step() {
+    let (outbox, _) = channel();
+    let here = Replica::new(outbox, quiet());
+    let step = awareness(
+        7,
+        1,
+        "{\"gaff\":{\"name\":\"You\",\"agent\":true,\"line\":2,\"progress\":\"insert_markdown\"}}",
+    );
+
+    here.aware(&step).expect("a valid awareness update");
+    assert_eq!(here.take_steps().len(), 1);
+
+    here.forget_peers();
+    here.aware(&step).expect("a valid awareness update");
+
+    assert_eq!(here.peers().len(), 1, "the peer came back");
+    assert!(
+        here.take_steps().is_empty(),
+        "the reconnect wrote the same step again"
+    );
+
+    let next = awareness(
+        7,
+        2,
+        "{\"gaff\":{\"name\":\"You\",\"agent\":true,\"line\":3,\"progress\":\"thinking\"}}",
+    );
+
+    here.aware(&next).expect("a valid awareness update");
+    assert_eq!(here.take_steps().len(), 1);
+}
+
 // A room answers on a thread of its own and an idle window draws nothing, so the replica has
 // to ask for the frame that reads it.
 #[test]

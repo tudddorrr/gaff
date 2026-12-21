@@ -13,7 +13,7 @@ use crate::http::{self, Agent, Connector, Document, Folder, Model, Person, Provi
 use crate::ids::{AgentId, ConnectorId, DocumentId, FolderId, UserId};
 use crate::startup::Start;
 use crate::state;
-use crate::sync::{self, ChatEntry, Claim, Live, Peer, Place, Replica, StoredBlock, Sync};
+use crate::sync::{self, ChatEntry, Claim, Live, Peer, Replica, StoredBlock, Sync};
 use crate::text::{self, Message};
 use crate::tree::Row;
 use crate::ui::markdown::{self, Block};
@@ -46,6 +46,18 @@ pub struct Loaded {
     pub failed: Option<http::Error>,
 }
 
+/// The request a failure came from, so Retry repeats that request.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Retry {
+    Refresh,
+    NewFolder(Option<FolderId>),
+    NewDocument(Option<FolderId>),
+    Rename(Row, String),
+    DeleteFolder(FolderId),
+    DeleteDocument(DocumentId),
+    TitleRename(DocumentId, String),
+}
+
 pub struct Screen {
     pub start: Start,
     pub status: Status,
@@ -57,50 +69,41 @@ pub struct Screen {
     pub open: Option<DocumentId>,
     // The documents open in the top bar, in the order they were opened.
     pub tabs: Vec<DocumentId>,
-    // The document as blocks, each with a field of its own. An empty block exists only here,
-    // while the caret is in it: it never reaches the room.
+    // The document as blocks; an empty block exists only here while the caret is in it.
     pub blocks: Vec<LiveBlock>,
     // The block the caret stands in, and the block a split or a menu asked the keyboard for.
     pub focused_block: Option<String>,
     pub pending_focus: Option<String>,
-    // The blocks' stretches a selection across blocks covers. Empty while the selection is one
-    // block's own.
+    // The blocks' stretches a selection across blocks covers.
     pub chosen: Vec<Chosen>,
     // The link prompt, while a selection waits for its address.
     pub linking: Option<Linking>,
-    // The link the pointer rests on, and the little address popover it opens, which stays while
-    // the pointer is on the link or on the popover itself.
+    // The link the pointer rests on and the address popover it opens.
     pub link_hover: Option<HoveredLink>,
     link_over: bool,
     link_pop_over: bool,
     link_pop_close: Option<f64>,
-    // Whether the pointer rests on the block row or on the block list card, so the list shows
-    // only while one of them is hovered, with a short hold so moving between them keeps it up.
+    // Whether the block row or block list is hovered, so the list shows with a short hold.
     pub trigger_hover: bool,
     pub list_hover: bool,
     block_list_close: Option<f64>,
-    // Whether the next cleared selection must be ignored because it is the one the link prompt's
-    // focus took away, so the formatting menu stays on its snapshot after Cancel.
+    // Whether the next cleared selection is the one the link prompt's focus caused.
     link_hold: bool,
     // The document's own name, in the field at the head of the pane.
     pub title: TextEdit,
-    // The name the title field was last set from, so a rename from the tree or another device
-    // reaches it unless the person is typing.
+    // The name the title field was last set from, so outside renames reach it.
     title_name: String,
-    // The name a rename request already asked the server for, so one save sends one request and
-    // a failed one waits for the person to name the document again.
+    // The name a rename request already sent, so one save sends one request.
     title_sent: Option<String>,
     // The blocks the room has already been told, so a keystroke sends only its own change.
     pub synced: Vec<StoredBlock>,
-    // One document history: every settled change, with the blocks, selection and caret either
-    // side, so Cmd+Z and Cmd+Shift+Z walk the whole session in one stack.
+    // Every settled change with the blocks, selection and caret either side.
     history_undo: Vec<DocumentStep>,
     history_redo: Vec<DocumentStep>,
     history_tracked: Option<DocumentSnapshot>,
     // The block a typed replacement landed in and whether its first character closed a word.
     pending_typing: Option<(String, bool)>,
-    // The live selection's marks and copy text, kept so undo can put the selection back when
-    // it spans more than one block.
+    // The live selection's marks and copy text, kept for undo across blocks.
     pub(crate) selection_marks: Vec<rune::TextMark>,
     pub(crate) selection_text: String,
     pub(crate) restored_marks: Vec<rune::TextMark>,
@@ -120,8 +123,7 @@ pub struct Screen {
     // The settings screen holds the window while it is up.
     pub settings: bool,
     pub page: Page,
-    // One row per agent the device holds, in the order the server lists them, so the first one is
-    // the one a run uses.
+    // One row per agent the device holds, in server order; the first one a run uses.
     pub agents: Vec<Agent>,
     // The subscriptions an agent may be added under, so the page keeps no list of its own.
     pub providers: Vec<Provider>,
@@ -131,6 +133,7 @@ pub struct Screen {
     pub models_unread: bool,
     // The form standing over the page, while one is open.
     pub form: Option<Form>,
+    form_gen: u64,
     // One row per connector the device holds, in the order the server lists them.
     pub connectors: Vec<Connector>,
     // The services the server names, so the page draws a group and a dialog per one it is handed.
@@ -138,6 +141,7 @@ pub struct Screen {
     // The menu Add connector opens, and the dialog that follows a choice in it.
     pub adding: bool,
     pub edit: Option<Edit>,
+    edit_gen: u64,
     pub replica: Option<Arc<Replica>>,
     pub session: Option<JoinHandle<()>>,
     pub expanded: Vec<FolderId>,
@@ -158,10 +162,9 @@ pub struct Screen {
     pub peers: Vec<Peer>,
     // When the claim a run holds on the open document expires, in epoch milliseconds.
     pub run_until: Option<u64>,
-    // The step the panel shows now, the ones waiting behind it, and when this one took its
-    // place. A step that flashes past in the room still stands its hold here.
-    pub status_shown: Option<(String, Option<Place>, Option<usize>)>,
-    pub status_queue: VecDeque<(String, Option<Place>, Option<usize>)>,
+    // The step the panel shows now, the ones waiting behind it, and when it took its place.
+    pub status_shown: Option<(String, Option<usize>)>,
+    pub status_queue: VecDeque<(String, Option<usize>)>,
     pub status_since: f64,
     // The step leaving the bar and how far the roll from it to the shown step has come.
     pub status_prev: Option<Message>,
@@ -186,16 +189,12 @@ pub struct Screen {
     pub dwell: Option<crate::drag::Dwell>,
     // The document the pane took the keyboard for, so a new one takes it once.
     pub focused_on: Option<DocumentId>,
-    // The block list the selection menu opened, and whether a press put the menu away until the
-    // selection changes again.
+    // The block list the selection menu opened, and whether a press dismissed it.
     pub menu_blocks: bool,
     pub menu_closed: bool,
-    // Where the selection menu was first placed for the current selection. A mark makes the
-    // words wider, and the menu stays where it stood until the selection changes. The spot also
-    // keeps the menu drawn while the link prompt holds the keyboard and the selection has gone.
+    // Where the selection menu was first placed, held across a mark or link prompt.
     menu_spot: Cell<Option<(f32, f32)>>,
-    // Whether the selection has settled long enough for its menu to stand, when it may stand,
-    // and whether a drag is still making the selection or just let go of it.
+    // Whether the selection has settled long enough for its menu to stand.
     pub menu_ready: bool,
     menu_after: f64,
     menu_dragging: bool,
@@ -284,10 +283,12 @@ impl Screen {
             models: Vec::new(),
             models_unread: false,
             form: None,
+            form_gen: 0,
             connectors: Vec::new(),
             services: Vec::new(),
             adding: false,
             edit: None,
+            edit_gen: 0,
             replica: None,
             session: None,
             expanded: Vec::new(),
@@ -343,8 +344,16 @@ impl Screen {
         self.handle.clone()
     }
 
-    /// Words a failure for the surface it happened on, which is the one the person was using.
+    /// Records a failure and the surface it happened on, with no request to repeat.
     pub fn fail_at(&mut self, at: Where, error: http::Error) {
+        self.fail_notice(at, error, None);
+    }
+
+    pub(super) fn fail_request(&mut self, retry: Retry, error: http::Error) {
+        self.fail_notice(Where::Tree, error, Some(retry));
+    }
+
+    fn fail_notice(&mut self, at: Where, error: http::Error, retry: Option<Retry>) {
         let key = match error {
             http::Error::Offline => Message::Failed,
             http::Error::Refused(code) => refusal(&code),
@@ -354,16 +363,47 @@ impl Screen {
         self.notice = Some(Notice {
             at,
             text: text::text(key).into_owned(),
+            retry,
         });
     }
 
     /// The tree's own failure: a row that could not be made, named, moved or removed.
     pub fn fail(&mut self, error: http::Error) {
-        self.fail_at(Where::Tree, error);
+        self.fail_request(Retry::Refresh, error);
     }
 
-    /// Asks for the tree again. A newer ask replaces a slower older one, so a stale answer never
-    /// lands after a newer one.
+    pub(super) fn dismiss_notice(&mut self, retry: &Retry) {
+        if self
+            .notice
+            .as_ref()
+            .and_then(|notice| notice.retry.as_ref())
+            == Some(retry)
+        {
+            self.notice = None;
+        }
+    }
+
+    pub fn retry_notice(&mut self) {
+        let Some(retry) = self.notice.take().and_then(|notice| notice.retry) else {
+            return;
+        };
+
+        match retry {
+            Retry::Refresh => self.refresh(),
+            Retry::NewFolder(parent) => self.new_folder(parent),
+            Retry::NewDocument(folder) => self.new_document(folder),
+            Retry::Rename(row, name) => self.send_rename(row, name, true),
+            Retry::DeleteFolder(id) => self.delete_folder(id),
+            Retry::DeleteDocument(id) => self.delete_document(id),
+            Retry::TitleRename(id, name) => {
+                if self.open.as_ref() == Some(&id) {
+                    self.send_title_rename(id, name);
+                }
+            }
+        }
+    }
+
+    /// Asks for the tree again; a newer ask replaces a slower older one.
     pub fn refresh(&mut self) {
         let Some(base) = self.base.clone() else {
             return;
@@ -398,15 +438,14 @@ impl Screen {
 
         if let Some(loaded) = self.load.take() {
             match loaded.failed {
-                Some(error) => self.fail(error),
+                Some(error) => self.fail_request(Retry::Refresh, error),
                 None => {
                     self.folders = loaded.folders;
                     self.documents = loaded.documents;
                     self.people = loaded.people;
-                    self.notice = None;
+                    self.dismiss_notice(&Retry::Refresh);
                     self.follow_title();
-                    // A document the server no longer holds takes its tab with it, whether it
-                    // went by a delete here, a folder above it, or another device.
+                    // A document the server no longer holds takes its tab with it.
                     self.forget_gone();
                     self.reopen();
                 }
@@ -445,7 +484,6 @@ impl Screen {
         self.load_connectors();
     }
 
-    // The switcher names the view it switches to, so the pane answers with that view.
     // A chat line names its writer, and the name comes from the server's list of people.
     pub fn person_name(&self, author: &UserId) -> Option<String> {
         self.people

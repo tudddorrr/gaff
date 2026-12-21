@@ -21,8 +21,7 @@ pub const CHAT: &str = "chat";
 // The claim a run holds on the room, named the same in server/src/agent/locks.ts.
 pub const LOCKS: &str = "locks";
 
-/// One block as the room stores it. The kind names the block's own kind, so a kind this build
-/// does not draw still round-trips.
+/// One block as the room stores it. A kind this build does not draw still round-trips.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredBlock {
     pub id: String,

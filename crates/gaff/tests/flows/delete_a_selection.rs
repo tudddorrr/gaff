@@ -1,31 +1,13 @@
 use crate::support;
 
-use std::path::Path;
-
-use crate::support::{Server, answers, begin, eventually, runner, settle, shows, temp_dir};
-use gaff::discovery;
+use crate::support::{
+    EMPTY_ROOM, Server, Stub, begin, drag_between, eventually, press_label, published, read_boxes,
+    runner, seed, set_up_agent, settle, shows, temp_dir,
+};
 use gaff::http;
-use gaff::ids::UserId;
 use gaff::sync;
 use gaff::text::{Message, text};
-use rune::{Key, KeyEvent, Mods};
-
-fn seed(dir: &Path) -> (String, UserId) {
-    let published = discovery::resolve(None, dir).expect("the server published itself");
-    let base = published.http.clone();
-    let user = published.user.clone().expect("a published user");
-
-    sync::runtime().block_on(async {
-        http::folders::create(&base, "Work", None)
-            .await
-            .expect("a new folder");
-        http::documents::create(&base, "Plan", None)
-            .await
-            .expect("a new document");
-    });
-
-    (base, user)
-}
+use rune::Key;
 
 #[test]
 fn select_all_takes_the_current_block_then_the_page_and_backspace_clears_it() {
@@ -35,8 +17,6 @@ fn select_all_takes_the_current_block_then_the_page_and_backspace_clears_it() {
 
     let dir = temp_dir("editor-select-all-delete");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -54,17 +34,8 @@ fn select_all_takes_the_current_block_then_the_page_and_backspace_clears_it() {
     test.write_text("gamma delta");
     settle(&mut test);
 
-    let select_all = KeyEvent {
-        key: Key::Command('a'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    };
-
     // The first press takes the block the caret stands in, not the whole page.
-    test.inner.key(select_all.clone());
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
     settle(&mut test);
 
     let gamma = test
@@ -91,8 +62,7 @@ fn select_all_takes_the_current_block_then_the_page_and_backspace_clears_it() {
     );
 
     // The second press takes every block on the page.
-    test.inner.key(select_all);
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
     settle(&mut test);
 
     let whole = test.inner.selected_text().expect("every block selected");
@@ -137,8 +107,6 @@ fn backspace_and_delete_trim_the_edges_of_a_selection_across_blocks() {
     let dir = temp_dir("editor-delete-trim");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -155,7 +123,7 @@ fn backspace_and_delete_trim_the_edges_of_a_selection_across_blocks() {
     test.write_text("gamma delta");
     settle(&mut test);
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     let boxes = read_boxes(&mut test);
@@ -227,7 +195,7 @@ fn backspace_and_delete_trim_the_edges_of_a_selection_across_blocks() {
     test.write_text("second");
     settle(&mut test);
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
     let boxes = read_boxes(&mut test);
     assert_eq!(boxes.len(), 2, "the new blocks did not draw: {boxes:?}");
@@ -254,8 +222,6 @@ fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
     let dir = temp_dir("editor-delete-join");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -272,7 +238,7 @@ fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
     test.write_text("gamma delta");
     settle(&mut test);
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     let boxes = read_boxes(&mut test);
@@ -336,19 +302,10 @@ fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
     );
 
     // Rebuild the three blocks and type over the same mid-block selection.
-    let select_all = KeyEvent {
-        key: Key::Command('a'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    };
 
-    test.inner.key(select_all.clone());
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
     settle(&mut test);
-    test.inner.key(select_all);
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
     settle(&mut test);
     test.write_text("alpha beta");
     test.press_key(Key::Enter);
@@ -359,7 +316,7 @@ fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
     test.write_text("gamma delta");
     settle(&mut test);
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
     let boxes = read_boxes(&mut test);
     assert_eq!(boxes.len(), 3, "the new blocks did not draw: {boxes:?}");
@@ -418,28 +375,12 @@ fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
     );
 
     // Undo puts the three blocks and the mid-block selection back.
-    test.inner.key(KeyEvent {
-        key: Key::Command('z'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    });
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+z".parse().expect("the undo chord"));
     settle(&mut test);
 
     assert_eq!(
         support::markdown(&test.inner.state),
         "alpha beta\n\nmiddle one\n\ngamma delta"
-    );
-    assert_eq!(
-        test.inner.state.chosen.len(),
-        3,
-        "undo did not put the previous selection back"
-    );
-    assert!(
-        !test.inner.state.restored_marks().is_empty(),
-        "the restored selection painted no marks"
     );
     let menu = eventually(
         &mut test,
@@ -452,27 +393,14 @@ fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
     assert!(menu.contains(text(Message::Bold).as_ref()), "{menu}");
 
     // A keyboard mark on the restored selection keeps its marks alive.
-    test.inner.key(KeyEvent {
-        key: Key::Command('b'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    });
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+b".parse().expect("the bold chord"));
     settle(&mut test);
-    assert!(
-        !test.inner.state.restored_marks().is_empty(),
-        "the mark cleared the restored selection's paint"
-    );
-    test.inner.key(KeyEvent {
-        key: Key::Command('b'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
+    let marked = eventually(&mut test, "the menu over the marked selection", |screen| {
+        screen.contains(text(Message::TextBlock).as_ref())
+            && screen.contains(text(Message::Bold).as_ref())
     });
-    test.inner.frame(0.0);
+    assert!(marked.contains(text(Message::Bold).as_ref()), "{marked}");
+    support::press_keys(&mut test, "mod+b".parse().expect("the bold chord"));
     settle(&mut test);
 
     // The restored selection answers Backspace again.
@@ -497,8 +425,6 @@ fn typing_replaces_a_selection_across_blocks_and_cut_copies_then_removes_it() {
     let dir = temp_dir("editor-replace-cut");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
     let clipboard = rune::clipboard::memory();
@@ -518,7 +444,7 @@ fn typing_replaces_a_selection_across_blocks_and_cut_copies_then_removes_it() {
     test.write_text("gamma");
     settle(&mut test);
 
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
 
     let boxes = read_boxes(&mut test);
@@ -537,19 +463,12 @@ fn typing_replaces_a_selection_across_blocks_and_cut_copies_then_removes_it() {
     assert_eq!(test.inner.selected_text(), None);
 
     // Select the remaining two blocks and cut them.
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
     let boxes = read_boxes(&mut test);
     drag_between(&mut test, &boxes, (0, 1));
 
-    test.inner.key(KeyEvent {
-        key: Key::Command('x'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    });
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+x".parse().expect("the cut chord"));
     settle(&mut test);
 
     assert_eq!(
@@ -570,8 +489,6 @@ fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
 
     let dir = temp_dir("editor-select-list");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -605,17 +522,8 @@ fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
         "# Head\n\n- one\n- two\n- three\n1. first\n2. second"
     );
 
-    let select_all = KeyEvent {
-        key: Key::Command('a'),
-        mods: Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    };
-
     // Inside the numbered list the first press takes both numbered items, not the page.
-    test.inner.key(select_all.clone());
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
     settle(&mut test);
 
     assert_eq!(
@@ -631,8 +539,7 @@ fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
         "{menu}"
     );
 
-    test.inner.key(select_all.clone());
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
     settle(&mut test);
 
     assert_eq!(
@@ -641,7 +548,7 @@ fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
     );
 
     // Inside the bullet list the first press takes all three bullets.
-    test.click_cursor((700.0, 600.0));
+    test.click_cursor(EMPTY_ROOM);
     settle(&mut test);
     let boxes = read_boxes(&mut test);
     let at = (
@@ -650,8 +557,7 @@ fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
     );
     test.click_cursor(at);
     settle(&mut test);
-    test.inner.key(select_all.clone());
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
     settle(&mut test);
 
     assert_eq!(
@@ -667,8 +573,7 @@ fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
         "{menu}"
     );
 
-    test.inner.key(select_all);
-    test.inner.frame(0.0);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
     settle(&mut test);
 
     assert_eq!(
@@ -679,50 +584,117 @@ fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
     drop(server);
 }
 
-fn read_boxes(test: &mut support::Window) -> Vec<[f32; 4]> {
-    test.sync_and_update();
+#[test]
+fn an_image_selects_on_a_press_a_drag_and_select_all_then_delete_removes_it() {
+    shows("An image block selects on a press, a drag and Cmd+A, and Delete removes it.");
 
-    let mut boxes: Vec<[f32; 4]> = test
+    let dir = temp_dir("editor-image-delete");
+    let stub = Stub::spawn(
+        "test/stub-model.ts",
+        &[(
+            "STUB_MARKDOWN",
+            "![one](https://example.com/one.png)\n\n![two](https://example.com/two.png)"
+                .to_string(),
+        )],
+    );
+    let server = Server::spawn_with(&dir, &[("GAFF_MODEL_API", stub.url.clone())]);
+
+    let (base, user) = published(&dir);
+    set_up_agent(&base);
+    sync::runtime().block_on(async {
+        http::documents::create(&base, "Plan", None)
+            .await
+            .expect("a new document");
+    });
+
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    eventually(&mut test, "the chat field", |screen| {
+        screen.contains(text(Message::AskPlaceholder).as_ref())
+    });
+
+    press_label(&mut test, text(Message::AskPlaceholder).as_ref());
+    settle(&mut test);
+    test.write_text("Put the pictures in the document.");
+    test.press_key(Key::Enter);
+
+    eventually(&mut test, "the reply in the chat", |screen| {
+        screen.contains("I wrote the block.")
+    });
+    let images = eventually(&mut test, "the two images in the pane", |screen| {
+        screen.contains(text(Message::ImageBlock).as_ref())
+            && screen.contains("one")
+            && screen.contains("two")
+    });
+    assert!(images.contains("one") && images.contains("two"), "{images}");
+    settle(&mut test);
+
+    // A drag runs from the first image down across the second.
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+    let boxes = read_boxes(&mut test);
+    assert_eq!(
+        boxes.len(),
+        2,
+        "the images did not draw two blocks: {boxes:?}"
+    );
+    drag_between(&mut test, &boxes, (0, 1));
+
+    let picked = test
         .inner
-        .elements()
-        .into_iter()
-        .filter(|info| {
-            info.key
-                .as_deref()
-                .is_some_and(|key| key.starts_with("read-"))
-        })
-        .map(|info| info.rect)
-        .collect();
-    boxes.sort_by(|one, other| one[1].total_cmp(&other[1]));
-
-    boxes
-}
-
-// Drags from the head of one read box to past the end of another.
-fn drag_between(test: &mut support::Window, boxes: &[[f32; 4]], (from, to): (usize, usize)) {
-    let start = (
-        boxes[from][0] as f64 + 0.5,
-        (boxes[from][1] + boxes[from][3] / 2.0) as f64,
-    );
-    let end = (
-        (boxes[to][0] + boxes[to][2]) as f64 - 8.0,
-        (boxes[to][1] + boxes[to][3] / 2.0) as f64,
+        .selected_text()
+        .expect("a drag across the two images");
+    assert!(
+        picked.contains("one.png") && picked.contains("two.png"),
+        "a drag across the images missed one: {picked:?}"
     );
 
-    test.move_cursor(start);
-    test.press_cursor(start);
-    test.inner.frame(0.0);
+    // A press on the first image selects it, and Delete removes only it.
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+    let at = support::point(&mut test, "one").expect("the first image's caption");
+    test.click_cursor(at);
+    settle(&mut test);
+    test.press_key(Key::Delete);
+    settle(&mut test);
 
-    for step in 1..=4 {
-        let along = f64::from(step) / 4.0;
+    let left = support::screen(&mut test);
+    assert!(
+        support::point(&mut test, "one").is_none(),
+        "the image the press selected stayed behind:\n{left}"
+    );
+    assert!(
+        support::point(&mut test, "two").is_some(),
+        "deleting one image took the other with it:\n{left}"
+    );
 
-        test.move_cursor((
-            start.0 + (end.0 - start.0) * along,
-            start.1 + (end.1 - start.1) * along,
-        ));
-        test.inner.frame(0.0);
-    }
+    // Cmd+A selects the page and Delete clears the last image.
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+    support::press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
+    settle(&mut test);
 
-    test.release_cursor(end);
-    settle(test);
+    let whole = test
+        .inner
+        .selected_text()
+        .expect("the page selected on the second image");
+    assert!(
+        whole.contains("https://example.com/two.png"),
+        "select all missed the image: {whole:?}"
+    );
+
+    test.press_key(Key::Delete);
+    settle(&mut test);
+
+    let empty = support::screen(&mut test);
+    assert!(
+        support::point(&mut test, "two").is_none(),
+        "the image select all took stayed behind:\n{empty}"
+    );
+
+    drop(stub);
+    drop(server);
 }

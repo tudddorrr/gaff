@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import type { Deps } from '../deps.ts'
 import { Document } from '../../db/entities/Document.ts'
-import { folderOf } from '../find.ts'
+import { movedFolder } from '../find.ts'
 import { placed } from '../place.ts'
 import { NOT_FOUND, Refusal, body, pathId, required } from '../reply.ts'
 import { documentView } from '../views.ts'
@@ -23,12 +23,7 @@ export function register(app: FastifyInstance, deps: Deps) {
     }
 
     if ('folderId' in fields || 'position' in fields) {
-      document.folder =
-        'folderId' in fields
-          ? fields.folderId === null
-            ? null
-            : await folderOf(scoped, fields.folderId, 'folderId')
-          : document.folder
+      document.folder = await movedFolder(scoped, fields, 'folderId', document.folder ?? null)
       document.position = placed(fields, Number(document.position))
     }
 

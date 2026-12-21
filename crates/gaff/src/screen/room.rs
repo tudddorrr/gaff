@@ -1,43 +1,62 @@
 use super::*;
 
 impl Screen {
+    fn reset_room(&mut self) {
+        self.replica = None;
+        self.synced.clear();
+        self.blocks.clear();
+        self.history_undo.clear();
+        self.history_redo.clear();
+        self.history_tracked = None;
+        self.pending_typing = None;
+        self.selection_marks.clear();
+        self.selection_text.clear();
+        self.restored_marks.clear();
+        self.restored_text.clear();
+        self.stripped = false;
+        self.chosen.clear();
+        self.linking = None;
+        self.link_hover = None;
+        self.link_over = false;
+        self.link_pop_over = false;
+        self.link_pop_close = None;
+        self.link_hold = false;
+        self.trigger_hover = false;
+        self.list_hover = false;
+        self.block_list_close = None;
+        self.menu_blocks = false;
+        self.menu_closed = false;
+        self.menu_ready = false;
+        self.menu_spot.set(None);
+        self.slash = None;
+        self.focused_block = None;
+        self.pending_focus = None;
+        self.chat.clear();
+        self.live = Live::Idle;
+        self.peers.clear();
+        self.run_until = None;
+        self.status_shown = None;
+        self.status_queue.clear();
+        self.status_prev = None;
+        self.status_roll = 1.0;
+        self.agent_mark = None;
+        self.agent_bar_view = None;
+        self.claims.clear();
+        self.announced = None;
+        self.title = TextEdit::default();
+        self.title_name.clear();
+        self.title_sent = None;
+    }
+
     // Ports change when the server restarts, so the sync task owns the retry loop.
     pub fn connect(&mut self) {
         if let Some(previous) = self.session.take() {
             previous.abort();
         }
 
-        let Some(document) = self.open.clone() else {
-            self.replica = None;
-            self.blocks.clear();
-            self.history_undo.clear();
-            self.history_redo.clear();
-            self.history_tracked = None;
-            self.pending_typing = None;
-            self.selection_marks.clear();
-            self.selection_text.clear();
-            self.restored_marks.clear();
-            self.restored_text.clear();
-            self.focused_block = None;
-            self.pending_focus = None;
-            self.chosen.clear();
-            self.synced = Vec::new();
-            self.chat.clear();
-            self.live = Live::Idle;
-            self.peers.clear();
-            self.run_until = None;
-            self.status_shown = None;
-            self.status_queue.clear();
-            self.status_prev = None;
-            self.status_roll = 1.0;
-            self.agent_mark = None;
-            self.agent_bar_view = None;
-            self.claims.clear();
-            self.announced = None;
-            self.title = TextEdit::default();
-            self.title_name.clear();
-            self.title_sent = None;
+        self.reset_room();
 
+        let Some(document) = self.open.clone() else {
             return;
         };
 
@@ -55,14 +74,6 @@ impl Screen {
 
         self.synced = replica.blocks();
         self.blocks = self.synced.iter().map(LiveBlock::from_stored).collect();
-        self.history_undo.clear();
-        self.history_redo.clear();
-        self.history_tracked = None;
-        self.pending_typing = None;
-        self.selection_marks.clear();
-        self.selection_text.clear();
-        self.restored_marks.clear();
-        self.restored_text.clear();
 
         if self.blocks.is_empty() {
             let fresh = self.fresh_block();
@@ -70,17 +81,6 @@ impl Screen {
             self.blocks.push(fresh);
         }
 
-        self.stripped = false;
-        self.chosen.clear();
-        self.linking = None;
-        self.link_hover = None;
-        self.link_over = false;
-        self.link_pop_over = false;
-        self.link_pop_close = None;
-        self.link_hold = false;
-        self.trigger_hover = false;
-        self.list_hover = false;
-        self.block_list_close = None;
         self.focused_block = self.blocks.first().map(|block| block.id.clone());
         self.pending_focus = self.focused_block.clone();
         self.chat = replica.chat();
@@ -88,29 +88,22 @@ impl Screen {
         self.peers = replica.peers();
         self.run_until = replica.run_until();
         self.claims = replica.claims();
-        self.status_shown = None;
-        self.status_queue.clear();
-        self.status_prev = None;
-        self.status_roll = 1.0;
-        self.agent_mark = None;
-        self.agent_bar_view = None;
-        self.announced = None;
         self.title_name = self
             .open
             .clone()
             .and_then(|id| self.name_of(&Row::Document(id)))
             .unwrap_or_default();
-        self.title_sent = None;
         self.title = TextEdit::new(&self.title_name);
         self.history_tracked = Some(self.document_snapshot());
         self.replica = Some(Arc::clone(&replica));
         self.session = Some(sync::runtime().spawn(async move {
-            let _ = session.run().await;
+            let error = session.run().await;
+
+            eprintln!("gaff room stopped: {error}");
         }));
     }
 
-    /// Takes what the room holds now, and says how the socket stands. The room writes into its
-    /// replica from another thread, so the window reads it here, once a frame.
+    /// Takes what the room holds now and says how the socket stands.
     pub fn take_room(&mut self, replica: &Replica) -> bool {
         let live = replica.live();
         let changed = live != self.live;
@@ -137,31 +130,14 @@ impl Screen {
                     Some(old) => {
                         let mut block = old.clone();
 
-                        block.kind = Block::from_name(&want.kind).unwrap_or(Block::Text);
-                        block.raw_kind = match Block::from_name(&want.kind) {
-                            Some(_) => None,
-                            None => Some(want.kind.clone()),
-                        };
-                        block.region = want.region.clone();
-                        block.owner = want.owner.clone();
-                        block.alt = want.alt.clone();
-
-                        if block.edit.text != want.text {
-                            let held = block.edit.focus;
-
-                            block.edit.replace_text(want.text.clone());
-                            block.edit.set_caret(held.min(want.text.len()));
-                        }
-
+                        block.apply_stored(want);
                         next_blocks.push(block);
                     }
                     None => next_blocks.push(LiveBlock::from_stored(want)),
                 }
             }
 
-            // The block the caret stands in may hold no words yet, so the room has never held it.
-            // It stays, at the place it stood. The placeholder a fresh connection starts with is
-            // no such block: the room's blocks take its place.
+            // An empty focused block stays at its place because the room never holds it.
             if !self.synced.is_empty()
                 && let Some(id) = &focused
                 && !stored.iter().any(|block| &block.id == id)
@@ -185,9 +161,7 @@ impl Screen {
             self.synced = stored;
             changed = true;
 
-            // The heading that repeats the document's own name comes off the top once, because
-            // the title now says it. A sync that lands in parts decides only once the first block
-            // is settled, or the heading arrives before the line under it and the check is spent.
+            // The heading repeating the document's name comes off once after the first block settles.
             if !self.stripped && !self.blocks.is_empty() && !self.title_name.trim().is_empty() {
                 let first = &self.blocks[0];
                 let repeats = first.kind.name().starts_with("heading")
@@ -222,8 +196,7 @@ impl Screen {
                 }
             }
 
-            // A focused block the room does not hold, or one the strip took away, hands the
-            // keyboard to the first block that is left.
+            // A focus the room no longer holds hands the keyboard to the first block left.
             let present =
                 |blocks: &[LiveBlock], id: &str| blocks.iter().any(|block| block.id == id);
 
@@ -272,8 +245,7 @@ impl Screen {
         changed
     }
 
-    /// Tells the room what the pane holds, as one small change. A block with no words is not told:
-    /// it exists only while the caret is in it.
+    /// Tells the room what the pane holds; a block with no words is not told.
     pub fn pushed(&mut self) -> bool {
         let Some(replica) = self.replica.clone() else {
             return false;
@@ -300,27 +272,24 @@ impl Screen {
             .collect()
     }
 
-    /// Keeps the block kinds honest: a mark typed at the head of a block's text turns it into that
-    /// block, and an empty block the caret does not stand in leaves the pane, so an empty block
-    /// exists only while the caret is in it.
+    /// Turns a mark at a block's head into its block and drops empty unfocused blocks.
     pub fn settle_blocks(&mut self) -> bool {
         let mut changed = false;
 
-        // A heading with no words holds one space, concealed, so its line measures at the
-        // heading's size. The space comes off when a word lands after it.
+        // A heading with no words holds one hidden space so its line measures at heading size.
         if let Some(focused) = self.focused_block.clone()
             && let Some(index) = self.blocks.iter().position(|block| block.id == focused)
         {
             let block = &mut self.blocks[index];
             let text = block.edit.text.clone();
 
-            if block.kind.name().starts_with("heading") && text.is_empty() {
+            if LiveBlock::holds_heading_space(block.kind, &text) {
                 let caret = block.edit.focus;
 
                 block.edit.amend_text(" ");
                 block.edit.set_caret(caret.max(1));
                 changed = true;
-            } else if block.kind.name().starts_with("heading")
+            } else if LiveBlock::is_heading(block.kind)
                 && text.starts_with(' ')
                 && text.len() > 1
                 && !text[1..].trim().is_empty()
@@ -363,8 +332,7 @@ impl Screen {
         let focused = self.focused_block.clone();
         let before = self.blocks.len();
 
-        // An empty block exists only while the caret stands in it; a document keeps one empty
-        // block to stand on when it has nothing else.
+        // An empty block exists only while focused; a document keeps one when it has nothing else.
         self.blocks.retain(|block| {
             focused.as_deref() == Some(block.id.as_str()) || !block.edit.text.trim().is_empty()
         });
@@ -375,8 +343,11 @@ impl Screen {
 
         if self.blocks.is_empty() {
             let fresh = self.fresh_block();
+            let id = fresh.id.clone();
 
             self.blocks.push(fresh);
+            self.focused_block = Some(id.clone());
+            self.pending_focus = Some(id);
             changed = true;
         }
 

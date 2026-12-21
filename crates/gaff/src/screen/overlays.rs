@@ -1,18 +1,15 @@
 use super::*;
 
-// A selection menu waits this long after a selection settles, so extending a selection or typing
-// does not flicker the menu in and out.
+// A selection menu waits this long after a selection settles.
 const MENU_DELAY: Duration = Duration::from_millis(220);
 
-// How long the block list stays up after the pointer leaves it and its row, so a move between
-// the two does not drop it in the gap.
+// How long the block list stays up after the pointer leaves it and its row.
 const BLOCK_LIST_HOLD: Duration = Duration::from_millis(120);
 
 // How long a hovered link's popover stays after the pointer leaves the link, so it can be reached.
 const LINK_HOVER_HOLD: Duration = Duration::from_millis(140);
 
-/// A link the pointer rests on, with the rectangle of its words, so a small popover can name
-/// its address and offer to edit it.
+/// A link the pointer rests on, with the rectangle of its words.
 #[derive(Clone)]
 pub struct HoveredLink {
     pub block: String,
@@ -25,14 +22,11 @@ pub struct HoveredLink {
 pub struct Linking {
     pub url: TextEdit,
     pub pieces: Vec<Chosen>,
-    // Where the link mark stood when it was pressed, in window points, so the address box stands
-    // under it.
+    // Where the link mark stood when pressed, in window points.
     pub anchor: Option<(f32, f32)>,
-    // The words of the link a hover card opened the prompt from, so the prompt takes the card's
-    // place.
+    // The words of the link a hover card opened the prompt from.
     pub from_hover: Option<[f32; 4]>,
-    // The block the keyboard came from, with the selection it left, when the menu opened the
-    // prompt from a field selection rather than from a selection across blocks.
+    // The block the keyboard came from and the selection it left.
     back: Option<(String, usize, usize)>,
 }
 
@@ -46,7 +40,6 @@ pub struct Slash {
     query: String,
 }
 
-/// Where a failure belongs: the surface the person acted on, so the words stand beside it.
 /// Which box of the agent form a failure belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -55,6 +48,7 @@ pub enum Field {
     Key,
 }
 
+/// The surface a failure belongs to, so only tree failures offer Retry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Where {
     Tree,
@@ -66,6 +60,7 @@ pub enum Where {
 pub struct Notice {
     pub at: Where,
     pub text: String,
+    pub retry: Option<Retry>,
 }
 
 /// What a confirm does once the person agrees.
@@ -107,8 +102,7 @@ impl Screen {
             .map(|(_, message)| message.clone())
     }
 
-    /// Whether the slash menu opens in this block: no selection, a block that takes words, and a
-    /// caret at the head of its text or after a space.
+    /// Whether the slash menu opens in this block.
     pub fn slash_opens(&self, id: &str) -> bool {
         let Some(block) = self.blocks.iter().find(|block| block.id == id) else {
             return false;
@@ -251,8 +245,7 @@ impl Screen {
             })
     }
 
-    /// Notes the pointer over the block row (`trigger`) or the block list card (`list`). The list
-    /// stands while either is hovered.
+    /// Notes the pointer over the block row or list, so the list stands while either is hovered.
     pub fn set_menu_hover(&mut self, trigger: Option<bool>, list: Option<bool>) {
         if let Some(inside) = trigger {
             self.trigger_hover = inside;
@@ -268,8 +261,7 @@ impl Screen {
         }
     }
 
-    /// Hides the block list once neither it nor its row is hovered. Answers whether the view must
-    /// redraw.
+    /// Hides the block list once neither it nor its row is hovered.
     pub fn settle_block_list(&mut self, seconds: f64, tx: &mut rune::Tx) -> bool {
         if !self.menu_blocks {
             self.block_list_close = None;
@@ -335,8 +327,7 @@ impl Screen {
         }
     }
 
-    /// Hides the link address popover once neither the link nor the popover is hovered. Answers
-    /// whether the view must redraw.
+    /// Hides the link popover once neither the link nor the popover is hovered.
     pub fn settle_link_popover(&mut self, seconds: f64, tx: &mut rune::Tx) -> bool {
         if self.link_hover.is_none() {
             self.link_pop_close = None;
@@ -443,7 +434,6 @@ impl Screen {
         self.focused_block = None;
         self.menu_closed = true;
         let from_hover = Some(hover.rect);
-        let _ = anchor;
 
         self.linking = Some(Linking {
             url: TextEdit::new(&hover.url),
@@ -470,14 +460,12 @@ impl Screen {
         self.menu_spot.get()
     }
 
-    /// Pins the selection menu at `(x, y)` for the current selection, so a mark that widens the
-    /// words does not push the menu along.
+    /// Pins the selection menu at (x, y) for the current selection.
     pub fn pin_menu(&self, x: f32, y: f32) {
         self.menu_spot.set(Some((x, y)));
     }
 
-    /// Notes whether a press is still dragging the selection, so the menu waits for the release
-    /// and then for its short delay.
+    /// Notes whether a press is still dragging the selection.
     pub fn selection_dragged(&mut self, dragging: bool) {
         if dragging {
             self.menu_dragging = true;
@@ -487,8 +475,7 @@ impl Screen {
         }
     }
 
-    /// Closes the slash when what was typed stops being a query, reopens the selection menu
-    /// when a selection is new, and lets it stand once the selection has settled.
+    /// Settles the slash query and the selection menu's delay.
     pub fn settle_menus(&mut self, seconds: f64, tx: &mut rune::Tx) -> bool {
         let query = self.slash_query().to_string();
 
@@ -585,8 +572,7 @@ impl Screen {
         changed
     }
 
-    /// Opens the link prompt for the words the selection covers, under `anchor` when given.
-    /// Answers whether it opened.
+    /// Opens the link prompt for the words the selection covers.
     pub fn start_link(&mut self, anchor: Option<(f32, f32)>) -> bool {
         let pieces = match self.chosen.is_empty() {
             true => {
@@ -622,8 +608,7 @@ impl Screen {
         };
         let mut url = TextEdit::default();
 
-        // The menu keeps drawing the selection it opened from while the prompt holds the
-        // keyboard and the runtime selection has gone.
+        // The menu keeps drawing the selection it opened from while the prompt holds the keyboard.
         self.chosen = pieces.clone();
 
         // Words that already are a link's label give the prompt that link to edit.
@@ -659,8 +644,7 @@ impl Screen {
         true
     }
 
-    /// Gives the linked words their address and closes the prompt. A line with no address leaves
-    /// the words as they were.
+    /// Gives the linked words their address; an empty address leaves them as they were.
     pub fn apply_link(&mut self) {
         let Some(linking) = self.linking.take() else {
             return;
@@ -739,8 +723,7 @@ impl Screen {
         self.drop_link_prompt(linking);
     }
 
-    // The prompt goes and the formatting menu stays. A selection in a field returns to the
-    // field's own selection; a selection across blocks is kept as the menu's snapshot.
+    // The prompt goes and the formatting menu stays.
     pub(super) fn drop_link_prompt(&mut self, linking: Linking) {
         if let Some((id, a, b)) = linking.back {
             if let Some(block) = self.blocks.iter_mut().find(|block| block.id == id) {

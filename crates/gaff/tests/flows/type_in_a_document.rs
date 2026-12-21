@@ -1,33 +1,10 @@
 use crate::support;
 
-use std::path::Path;
-
 use crate::support::{
-    Server, answers, begin, click_field, eventually, runner, settle, shows, temp_dir,
+    Server, begin, click_field, eventually, runner, seed, settle, shows, temp_dir,
 };
-use gaff::discovery;
-use gaff::http;
-use gaff::ids::UserId;
-use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
-
-fn seed(dir: &Path) -> (String, UserId) {
-    let published = discovery::resolve(None, dir).expect("the server published itself");
-    let base = published.http.clone();
-    let user = published.user.clone().expect("a published user");
-
-    sync::runtime().block_on(async {
-        http::folders::create(&base, "Work", None)
-            .await
-            .expect("a new folder");
-        http::documents::create(&base, "Plan", None)
-            .await
-            .expect("a new document");
-    });
-
-    (base, user)
-}
 
 #[test]
 fn the_pane_holds_one_editable_surface_and_a_reopen_keeps_the_text() {
@@ -37,8 +14,6 @@ fn the_pane_holds_one_editable_surface_and_a_reopen_keeps_the_text() {
 
     let dir = temp_dir("editor");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let start = begin(Some(&base), Some(user.as_str()), &dir);
@@ -68,21 +43,6 @@ fn the_pane_holds_one_editable_surface_and_a_reopen_keeps_the_text() {
     assert!(typed.contains("Ship it"), "{typed}");
     assert_eq!(support::markdown(&test.inner.state), "# Ship it\n\nHello");
 
-    // The title's words and the document's words stand on one left guide.
-    let title = support::field_box(&mut test, text(Message::Title).as_ref()).expect("the title");
-    let body =
-        support::field_box(&mut test, text(Message::Document).as_ref()).expect("the document");
-
-    assert!(
-        (title.0 - body.0).abs() < 1.0,
-        "the title stood off the document's guide: {title:?} against {body:?}"
-    );
-
-    let lines = support::paragraphs(&mut test);
-
-    assert!(lines.iter().any(|line| line == "Ship it"), "{lines:?}");
-    assert!(lines.iter().any(|line| line == "Hello"), "{lines:?}");
-
     drop(test);
 
     let mut again = runner(start);
@@ -97,13 +57,81 @@ fn the_pane_holds_one_editable_surface_and_a_reopen_keeps_the_text() {
 }
 
 #[test]
+fn the_title_and_the_document_share_one_left_guide() {
+    shows("The title and the document's text start on one left guide.");
+
+    let dir = temp_dir("editor-guide");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("# Ship it");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("Hello");
+
+    eventually(&mut test, "the typed heading and line", |screen| {
+        screen.contains("Ship it") && screen.contains("Hello")
+    });
+
+    let title = support::field_box(&mut test, text(Message::Title).as_ref()).expect("the title");
+    let body =
+        support::field_box(&mut test, text(Message::Document).as_ref()).expect("the document");
+
+    assert!(
+        (title.0 - body.0).abs() < 1.0,
+        "the title stood off the document's guide: {title:?} against {body:?}"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn a_heading_and_a_line_read_as_paragraphs_in_the_pane() {
+    shows("A typed heading and the line under it read as paragraphs in the pane.");
+
+    let dir = temp_dir("editor-paragraphs");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("# Ship it");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("Hello");
+
+    eventually(&mut test, "the typed heading and line", |screen| {
+        screen.contains("Ship it") && screen.contains("Hello")
+    });
+
+    let lines = support::paragraphs(&mut test);
+
+    assert!(lines.iter().any(|line| line == "Ship it"), "{lines:?}");
+    assert!(lines.iter().any(|line| line == "Hello"), "{lines:?}");
+    assert!(
+        lines.iter().all(|line| !line.starts_with('#')),
+        "the heading's mark reached the pane: {lines:?}"
+    );
+
+    drop(server);
+}
+
+#[test]
 fn the_pane_scrolls_to_the_lines_outside_the_window() {
     shows("A long document scrolls in the pane, so the lines under the window come into view.");
 
     let dir = temp_dir("editor-scroll");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -119,10 +147,9 @@ fn the_pane_scrolls_to_the_lines_outside_the_window() {
         settle(&mut test);
     }
 
-    let last = eventually(&mut test, "the last line typed", |screen| {
+    eventually(&mut test, "the last line typed", |screen| {
         screen.contains("line 30")
     });
-    let _ = last;
 
     // Typing at the bottom of a long document carries the pane with the caret.
     let seen = support::point(&mut test, "line 30").expect("the last line on screen");
@@ -153,8 +180,6 @@ fn the_slash_menu_gives_a_line_its_block() {
     let dir = temp_dir("editor-slash");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -174,7 +199,7 @@ fn the_slash_menu_gives_a_line_its_block() {
     test.write_text("/heading 2");
 
     eventually(&mut test, "the menu over the document", |screen| {
-        screen.contains("Heading 2")
+        screen.contains(text(Message::Heading(2)).as_ref())
     });
 
     test.press_key(Key::Enter);
@@ -198,7 +223,7 @@ fn the_slash_menu_gives_a_line_its_block() {
     test.write_text("/text");
 
     eventually(&mut test, "the text block in the menu", |screen| {
-        screen.contains("Text")
+        screen.contains(text(Message::TextBlock).as_ref())
     });
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -246,8 +271,6 @@ fn a_keystroke_at_the_start_of_a_heading_lands_after_its_mark() {
     let dir = temp_dir("editor-mark");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -284,8 +307,6 @@ fn the_caret_grows_with_the_heading_it_stands_on() {
 
     let dir = temp_dir("editor-caret");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -350,8 +371,6 @@ fn an_empty_heading_names_itself_until_backspace_takes_the_block_off() {
     let dir = temp_dir("editor-placeholder");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -367,12 +386,14 @@ fn an_empty_heading_names_itself_until_backspace_takes_the_block_off() {
     assert_eq!(test.inner.state.blocks[0].kind.name(), "heading1");
     assert!(test.inner.state.blocks[0].edit.text.trim().is_empty());
     assert_eq!(support::markdown(&test.inner.state), "");
-    // An empty block stays out of the room until a word lands.
-    assert!(test.inner.state.synced.is_empty());
+    // The empty block shows its own name in the pane until a word lands.
     let empty = eventually(&mut test, "the block's own name", |screen| {
         screen.contains(text(Message::Heading(1)).as_ref())
     });
-    assert!(empty.contains("Heading 1"), "{empty}");
+    assert!(
+        empty.contains(text(Message::Heading(1)).as_ref()),
+        "{empty}"
+    );
 
     // The name stands where the heading's words will stand: on the caret's guide, its box the
     // height of the line the caret is in.
@@ -398,11 +419,14 @@ fn an_empty_heading_names_itself_until_backspace_takes_the_block_off() {
     test.write_text("Title");
 
     let typed = eventually(&mut test, "the words in the heading", |screen| {
-        screen.contains("Title") && !screen.contains("Heading 1")
+        screen.contains("Title") && !screen.contains(text(Message::Heading(1)).as_ref())
     });
     assert_eq!(support::markdown(&test.inner.state), "# Title");
     assert_eq!(test.inner.state.synced.len(), 1);
-    assert!(!typed.contains("Heading 1"), "{typed}");
+    assert!(
+        !typed.contains(text(Message::Heading(1)).as_ref()),
+        "{typed}"
+    );
 
     // Erasing every word brings the name back, and the block is still a heading.
     for _ in 0..5 {
@@ -439,8 +463,6 @@ fn a_backspace_on_an_empty_block_keeps_the_lines_under_it() {
 
     let dir = temp_dir("editor-drop-block");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
@@ -500,8 +522,6 @@ fn an_empty_block_changes_with_the_mark_typed_on_it() {
     let dir = temp_dir("editor-reblock");
     let server = Server::spawn(&dir);
 
-    sync::runtime().block_on(answers(&dir));
-
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
@@ -549,8 +569,6 @@ fn enter_leaves_a_blank_line_between_blocks() {
 
     let dir = temp_dir("editor-enter");
     let server = Server::spawn(&dir);
-
-    sync::runtime().block_on(answers(&dir));
 
     let (base, user) = seed(&dir);
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));

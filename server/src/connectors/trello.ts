@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/sql'
+import { UniqueConstraintViolationException } from '@mikro-orm/sql'
 import type { UserId } from '../db/ids.ts'
 import type { Source } from './sources.ts'
 import { Connector } from '../db/entities/Connector.ts'
@@ -263,7 +264,11 @@ async function remember(
 
   try {
     await scoped.flush()
-  } catch {
+  } catch (error) {
+    if (!(error instanceof UniqueConstraintViolationException)) {
+      throw error
+    }
+
     // Another run read the same card first and its row stands, which is the same text.
   }
 }

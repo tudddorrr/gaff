@@ -133,13 +133,12 @@ export function createSync(em: EntityManager) {
           if (state === null) {
             awareness.setLocalState(null)
           } else {
-            // A progress-only update keeps the line the last write reported, and a write-only
-            // update keeps the step the run last reported. The whole state is set because the
-            // document's awareness starts null, and a field update on a null state is dropped.
+            // Each report replaces the whole gaff state, so a step that sends no line or place
+            // clears the ones before it. The whole state is set because the document's awareness
+            // starts null, and a field update on a null state is dropped.
             const local = awareness.getLocalState() ?? {}
-            const held = local.gaff as Record<string, unknown> | undefined
 
-            awareness.setLocalState({ ...local, gaff: { ...held, ...state, agent: true } })
+            awareness.setLocalState({ ...local, gaff: { ...state, agent: true } })
           }
         },
         close: () => connection.disconnect(),

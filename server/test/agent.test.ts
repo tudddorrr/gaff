@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import * as Y from 'yjs'
 import type { DocumentId, UserId } from '../src/db/ids.ts'
+import { call, completion } from './stub-model.ts'
+import { client, PATIENCE_MS, sleep, WAIT_MS, waitFor } from './support.ts'
 
 process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-agent-'))
 process.env.GAFF_PORT = '0'
@@ -19,8 +21,6 @@ const { token } = await import('../src/sync/token.ts')
 const { AgentEditSource } = await import('../src/db/entities/AgentEditSource.ts')
 const { DocumentUpdate } = await import('../src/db/entities/DocumentUpdate.ts')
 
-const WAIT_MS = 10000
-const PATIENCE_MS = 20
 const MODEL = 'stub'
 const API_KEY = 'sk-stub'
 const ASK = 'Add a block from the ticket'
@@ -69,56 +69,14 @@ after(async () => {
   await app.stop()
 })
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-async function waitFor(what: string, check: () => boolean | Promise<boolean>) {
-  const deadline = Date.now() + WAIT_MS
-
-  while (Date.now() < deadline) {
-    if (await check()) {
-      return
-    }
-
-    await sleep(PATIENCE_MS)
-  }
-
-  throw new Error(`timed out waiting for ${what}`)
-}
+const send = (path: string, method: string, body?: unknown) => client(app)(method, path, body)
 
 function said(content: string): Body {
   return completion({ role: 'assistant', content })
 }
 
 function called(name: string, args: object): Body {
-  return completion({
-    role: 'assistant',
-    content: null,
-    tool_calls: [
-      { id: 'call_1', type: 'function', function: { name, arguments: JSON.stringify(args) } },
-    ],
-  })
-}
-
-function completion(message: Body): Body {
-  return {
-    id: 'chatcmpl-stub',
-    object: 'chat.completion',
-    created: 0,
-    model: MODEL,
-    choices: [{ index: 0, message, finish_reason: 'stop' }],
-    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-  }
-}
-
-async function send(path: string, method: string, body?: unknown) {
-  const response = await fetch(`${app.url}${path}`, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const raw = await response.text()
-
-  return { status: response.status, body: (raw === '' ? {} : JSON.parse(raw)) as Body }
+  return completion(call('call_1', name, args))
 }
 
 // One agent per test: a run answers with the first one, so the agent before it goes.
@@ -244,7 +202,7 @@ test('a message and its answers land in the room, and the block refreshes in pla
 
   const sources = await app.orm.em
     .fork()
-    .find(AgentEditSource, { document: documentId, editId: regionIn(blocks) })
+    .find(AgentEditSource, { document: documentId, regionId: regionIn(blocks) })
 
   assert.equal(sources.length, 1)
   assert.equal(sources[0]?.summary, '# From the ticket')
@@ -255,6 +213,14 @@ test('a message and its answers land in the room, and the block refreshes in pla
   assert.equal(last.messages[0]?.role, 'system')
   assert.match(String(last.messages[0]?.content), /Be brief\./)
   assert.ok(last.messages.some((message) => message.role === 'user' && message.content === ASK))
+})
+
+test('an update to a missing agent answers no_such_agent before it reads the fields', async () => {
+  const missing = '00000000-0000-4000-8000-000000000001'
+  const answer = await send(`/agents/${missing}`, 'PATCH', {})
+
+  assert.equal(answer.status, 404)
+  assert.deepEqual(answer.body.error, { code: 'no_such_agent', params: {} })
 })
 
 test('a second ask waits while a run holds the lock', async () => {
