@@ -3,7 +3,6 @@
 crates/gaff/src/screen.rs 4823
 crates/gaff/src/sync.rs 1167
 crates/gaff/src/ui/blocks.rs 953
-crates/gaff/src/ui/markdown.rs 1330
 crates/gaff/src/ui/settings.rs 1573
 crates/gaff/tests/flows/reorder_documents.rs 983
 crates/gaff/tests/flows/support/mod.rs 921
