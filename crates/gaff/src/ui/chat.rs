@@ -1,5 +1,5 @@
 use rune::{El, ScrollSpec, Tx, col, icon, row, text};
-use rune_kit::{Kit, TextArea};
+use rune_kit::{Button, ButtonVariant, Kit, TextArea};
 
 use crate::icons as marks;
 use crate::screen::Screen;
@@ -136,20 +136,14 @@ fn no_agent(k: &Kit, width: f32) -> El {
                     .w_full(),
             )
             .child(
-                row()
-                    .key("set-up-agent")
-                    .role("button")
-                    .label(words::text(Message::SetUpAgent).into_owned())
-                    .cursor(rune::Cursor::Pointer)
+                Button::new(words::text(Message::SetUpAgent).into_owned())
+                    .variant(ButtonVariant::Ghost)
                     .on_press(|s: &mut Screen, tx: &mut Tx| {
                         s.open_settings();
                         tx.instant();
                     })
-                    .child(
-                        text(words::text(Message::SetUpAgent).into_owned())
-                            .font(k.ty.ui)
-                            .color(k.c.text_accent),
-                    ),
+                    .build(k)
+                    .key("set-up-agent"),
             ),
     )
 }
@@ -197,6 +191,8 @@ fn composer(s: &Screen, k: &Kit) -> El {
             row().h(theme::space::XXXL).items_center().child(
                 icon(&marks::SEND, theme::font::MD)
                     .key("chat-send")
+                    .role("button")
+                    .label(words::text(Message::Send).into_owned())
                     .color(ink)
                     .cursor(rune::Cursor::Pointer)
                     .on_press(|s: &mut Screen| s.send()),

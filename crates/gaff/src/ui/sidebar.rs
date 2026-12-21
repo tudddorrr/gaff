@@ -164,7 +164,7 @@ fn renaming_field(built: SidebarRow, s: &Screen, renaming: bool) -> SidebarRow {
     )
 }
 
-// The head of the tree: the brand, then the three marks that make a row or close every folder.
+// The head of the tree: the brand, then the two marks that make a document or a folder.
 fn header(k: &Kit) -> El {
     let glyph = |mark: &'static rune::Icon, name: Message, chord: Option<Action>| {
         let label = words::labelled(&name, chord.map(Action::printed));
@@ -223,10 +223,7 @@ fn header(k: &Kit) -> El {
         .child(
             // The brand stands on the tree's mark column, so the head and the first row agree.
             text(BRAND)
-                .font(rune::TextStyle {
-                    weight: 600.0,
-                    ..k.ty.ui
-                })
+                .font(k.ty.ui_medium)
                 .color(k.c.text_base)
                 .ml(space::XS),
         )

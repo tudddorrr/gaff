@@ -1,5 +1,5 @@
 use rune::{Color, El, Tx, icon, row, text};
-use rune_kit::Kit;
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::icons as marks;
 use crate::keys;
@@ -8,8 +8,9 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space, stroke};
 use crate::tree::Row;
 
-/// The window's bar: the documents a person has open at the leading edge, the search at the
-/// trailing one. The platform's own controls sit over this band, so it starts past them.
+/// The window's bar: the search and the chat at the leading edge, then the open documents, and
+/// the gear at the trailing one. The platform's own controls sit over this band, so the bar
+/// starts past them.
 pub fn topbar(s: &Screen, k: &Kit, insets: rune::ChromeInsets) -> El {
     row()
         .key("topbar")
@@ -102,23 +103,22 @@ fn mark(
     press: impl Fn(&mut Screen, &mut Tx) + 'static,
 ) -> El {
     let label = words::labelled(&name, chord);
-
-    row()
-        .key(format!("bar/{name:?}"))
-        .role("button")
+    let button = IconButton::new(glyph)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Large)
         .label(label)
-        .size(theme::ROW_HEIGHT, theme::ROW_HEIGHT)
-        .center()
-        .radius(k.radius.sm)
+        .pressed(held)
+        .on_press(press)
+        .build(k)
+        .key(format!("bar/{name:?}"));
+
+    button
         .fill(match held {
             true => k.c.bg_base,
-            false => rune::Color::TRANSPARENT,
+            false => Color::TRANSPARENT,
         })
-        // A mark takes the same fill under the pointer that a held one keeps.
         .hover_fill(k.c.bg_base)
-        .cursor(rune::Cursor::Pointer)
-        .on_press(press)
-        .child(icon(glyph, theme::font::MD).color(k.c.text_muted))
+        .hover(Color::TRANSPARENT)
 }
 
 // An open document: its name, and the mark that closes it while it is the one in force.
@@ -191,23 +191,16 @@ pub fn back_bar(k: &Kit, insets: rune::ChromeInsets, title: Message) -> El {
         .window_drag()
         .border_sides([0.0, 0.0, stroke::HAIRLINE, 0.0], k.c.border_base)
         .child(
-            row()
-                .key("back")
-                .role("button")
+            IconButton::new(&marks::BACK)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Large)
                 .label(words::text(Message::Back).into_owned())
-                // The control is the arrow's own width, so the name sits close behind it.
-                .w(theme::font::MD)
-                .h(theme::ROW_HEIGHT)
-                // The arrow's ink starts where a tab's pill starts, so the air after the traffic
-                // lights is the same on both bars.
-                .items_center()
-                .radius(k.radius.sm)
-                .cursor(rune::Cursor::Pointer)
                 .on_press(|s: &mut Screen, tx: &mut Tx| {
                     s.close_settings();
                     tx.instant();
                 })
-                .child(icon(&marks::BACK, theme::font::MD).color(k.c.text_muted)),
+                .build(k)
+                .key("back"),
         )
         .child(
             text(words::text(title).into_owned())
