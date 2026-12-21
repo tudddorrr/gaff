@@ -357,6 +357,9 @@ fn a_body_that_repeats_the_name_gives_its_heading_up() {
     // Another document, then back: the text comes back with the heading taken off the top, and
     // the title is where the name stands.
     click(&mut test, text(Message::NewDocument).as_ref());
+    eventually_labels(&mut test, "the new row", |labels| {
+        labels.contains("Untitled")
+    });
     settle(&mut test);
     click(&mut test, "Plan");
 
@@ -413,6 +416,9 @@ fn a_body_of_only_the_name_becomes_one_empty_block_that_takes_type() {
 
     // Another document, then back: the only heading goes and one empty block stands in its place.
     click(&mut test, text(Message::NewDocument).as_ref());
+    eventually_labels(&mut test, "the new row", |labels| {
+        labels.contains("Untitled")
+    });
     settle(&mut test);
     click(&mut test, "Plan");
     settle(&mut test);

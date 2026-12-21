@@ -291,7 +291,7 @@ fn a_new_row_lands_where_the_selection_points() {
     // A folder is selected: both buttons work one level below it.
     click(&mut test, "Work");
     support::press_label(&mut test, text(Message::NewDocument).as_ref());
-    support::settle(&mut test);
+    support::keyboard_on(&mut test, "doc-title", "the title field");
     test.write_text("Note");
     test.press_key(Key::Enter);
 
@@ -308,7 +308,7 @@ fn a_new_row_lands_where_the_selection_points() {
     });
 
     support::press_label(&mut test, text(Message::NewFolder).as_ref());
-    support::settle(&mut test);
+    support::keyboard_on(&mut test, "rename", "the folder name field");
     test.write_text("Chapter");
     test.press_key(Key::Enter);
 
@@ -327,7 +327,7 @@ fn a_new_row_lands_where_the_selection_points() {
     // A document is selected: the buttons work at its own level.
     click(&mut test, "Root");
     support::press_label(&mut test, text(Message::NewDocument).as_ref());
-    support::settle(&mut test);
+    support::keyboard_on(&mut test, "doc-title", "the title field");
     test.write_text("Second root");
     test.press_key(Key::Enter);
 

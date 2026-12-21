@@ -1,8 +1,7 @@
 use crate::support;
 
 use crate::support::{
-    Server, begin, click, eventually_labels, press_label, published, runner, settle, shows,
-    temp_dir, until,
+    Server, begin, click, eventually_labels, press_label, published, runner, shows, temp_dir, until,
 };
 use gaff::http;
 use gaff::ids::FolderId;
@@ -60,7 +59,7 @@ fn the_tree_comes_back_open_and_selected() {
 
     // A maker works under the selected row, so the new folder names what came back selected.
     press_label(&mut again, text(Message::NewFolder).as_ref());
-    settle(&mut again);
+    support::keyboard_on(&mut again, "rename", "the folder name field");
     again.write_text("Ideas");
     again.press_key(Key::Enter);
 
