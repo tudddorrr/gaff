@@ -470,7 +470,7 @@ fn a_search_finds_a_document_and_opens_it() {
 
     // The mark opens the palette with the field ready.
     press_label(&mut test, text(Message::SearchDocuments).as_ref());
-    support::keyboard(&mut test, "the palette's field");
+    support::keyboard_on(&mut test, "palette-search", "the palette's field");
     test.write_text("plan");
 
     // The list finds the document and names the folder that holds it.

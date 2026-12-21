@@ -287,7 +287,7 @@ fn add_agent_offers_the_subscription_then_saves_the_agent_it_forms() {
     );
 
     support::click_field(&mut test, text(Message::Name).as_ref());
-    support::keyboard(&mut test, "the name field");
+    support::keyboard_on(&mut test, "field-name", "the name field");
     test.write_text("Scribe");
 
     // The catalog a form opens comes from the device, and the box lists it by name.
@@ -328,7 +328,7 @@ fn add_agent_offers_the_subscription_then_saves_the_agent_it_forms() {
     });
 
     support::click_field(&mut test, text(Message::ApiKey).as_ref());
-    support::keyboard(&mut test, "the key field");
+    support::keyboard_on(&mut test, "field-api-key", "the key field");
     test.write_text("sk-device-1234");
 
     press_label(&mut test, text(Message::Save).as_ref());

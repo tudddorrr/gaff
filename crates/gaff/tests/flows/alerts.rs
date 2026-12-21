@@ -41,7 +41,7 @@ fn the_tree_says_a_row_is_gone_and_retry_takes_the_line_away() {
 
     click(&mut test, "Plan");
     press_chord(&mut test, Action::Rename);
-    support::keyboard(&mut test, "the name field");
+    support::keyboard_on(&mut test, "rename", "the name field");
     test.write_text("Renamed");
     test.press_key(Key::Enter);
 

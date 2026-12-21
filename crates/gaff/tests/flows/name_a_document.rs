@@ -1,8 +1,8 @@
 use crate::support;
 
 use crate::support::{
-    Server, begin, click, click_field, eventually, eventually_labels, keyboard, press_chord,
-    published, runner, settle, shows, temp_dir,
+    Server, begin, click, click_field, eventually, eventually_labels, keyboard_named, keyboard_on,
+    press_chord, published, runner, settle, shows, temp_dir,
 };
 use gaff::http;
 use gaff::keys::Action;
@@ -95,7 +95,7 @@ fn a_row_renames_from_its_chord() {
     settle(&mut test);
 
     press_chord(&mut test, Action::Rename);
-    keyboard(&mut test, "the document name field");
+    keyboard_on(&mut test, "rename", "the document name field");
     settle(&mut test);
 
     test.write_text("Roadmap");
@@ -146,7 +146,7 @@ fn a_name_that_loses_the_keyboard_keeps_the_old_one() {
 
     click(&mut test, "Work");
     press_chord(&mut test, Action::Rename);
-    keyboard(&mut test, "the folder name field");
+    keyboard_on(&mut test, "rename", "the folder name field");
     settle(&mut test);
 
     test.write_text("Build");
@@ -262,7 +262,11 @@ fn a_maker_chord_answers_while_the_document_field_types() {
     settle(&mut test);
 
     click_field(&mut test, text(Message::Document).as_ref());
-    keyboard(&mut test, "the document field");
+    keyboard_named(
+        &mut test,
+        text(Message::Document).as_ref(),
+        "the document field",
+    );
 
     press_chord(&mut test, Action::NewDocument);
 
@@ -302,7 +306,7 @@ fn a_chord_stays_quiet_while_the_name_field_holds_the_keyboard() {
     settle(&mut test);
 
     // The chord stays quiet only while the title field holds the keyboard, so the flow waits for it.
-    support::keyboard(&mut test, "the title field");
+    support::keyboard_on(&mut test, "doc-title", "the title field");
 
     press_chord(&mut test, Action::NewDocument);
     settle(&mut test);
@@ -331,7 +335,7 @@ fn a_body_that_repeats_the_name_gives_its_heading_up() {
 
     click(&mut test, text(Message::NewDocument).as_ref());
     settle(&mut test);
-    support::keyboard(&mut test, "the title field");
+    support::keyboard_on(&mut test, "doc-title", "the title field");
     test.write_text("Plan");
     test.press_key(Key::Enter);
 
@@ -401,7 +405,7 @@ fn a_body_of_only_the_name_becomes_one_empty_block_that_takes_type() {
 
     click(&mut test, text(Message::NewDocument).as_ref());
     settle(&mut test);
-    support::keyboard(&mut test, "the title field");
+    support::keyboard_on(&mut test, "doc-title", "the title field");
     test.write_text("Plan");
     test.press_key(Key::Enter);
 
