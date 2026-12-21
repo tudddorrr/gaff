@@ -57,6 +57,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - Table names come from the naming strategy, so `ExternalResource` is `external_resource`. Set `tableName` only when a shipped migration fixed the name.
 - Layers talk only to their neighbour. A route never reaches into a driver, a driver never renders.
 - One file per route under `server/src/http/routes/`, one per resource under `crates/gaff/src/http/`.
+- Every `.rs` file under `crates/gaff/src` and `crates/gaff/tests/flows` fits in 800 lines. `scripts/file-size.sh` checks the cap, and `sh scripts/check.sh` runs it. `scripts/file-size-exceptions.txt` only shrinks and holds no entry today. Split an oversized module instead of adding an exception.
 - Colour comes from Rune: `rune::tok::theme()` for the pane and `rune_kit::Kit::neutral` for the components. A view names a token, never a hex: `k.c.text_base`, `k.c.page`, `k.c.pressed`.
 - Name a colour by its role, never by the widget or hue that first needed it. `PANEL` and `BG` is how one window ends up with two palettes.
 - `crate::theme` holds the sizes the code names as `const`s, and no colour at all. Rune owns the palette, so a colour never lands there.
@@ -65,7 +66,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - A test for where a row lands, or for what the pointer is over, walks every case in one run and names each failing one: each kind of row against each place it can land, and the cases that must do nothing. A test per report leaves the other cases broken. The cases come from `docs/app.md`, not from the code. A test that measures where a thing stands finds that thing by name and fails when it is absent. A filtered list must never stand in for it.
 - Every sentence the app shows comes from `crate::text::text(Message::…)`. A view imports the module as `words`, because Rune's `text()` draws an element. The brand and developer text are not sentences.
 - A refusal is a code, never a sentence. The server sends `{ error: { code, params } }` and the client words it.
-- `ui::tests::ui_names_no_raw_value` fails on a raw value outside `theme.rs` and on a literal outside `text.rs`. Fix the call site, not the test.
+- `ui::guardrails::ui_names_no_raw_value` fails on a raw value outside `theme.rs` and on a literal outside `text.rs`. Fix the call site, not the test.
 - Comments only for a gotcha, a required order, or a fact that lives in another file. In Rust, `///` sits on a type, a function or a method, and `//` sits on a constant, a field and a note inside a body. In TypeScript, `//` only: `///` there is a directive.
 - A part that plays a role twice takes one size and one edge. `the_settings_rail_keeps_the_window_s_one_size_and_one_line` fails when a title, a row or a field drifts from its twin.
 - User-facing text states what is true. Developer instructions appear only in debug builds.
@@ -101,6 +102,7 @@ cargo test -p gaff
 cargo fmt --all
 cargo clippy -p gaff --all-targets -- -D warnings
 sh scripts/check.sh          # every check, one run
+sh scripts/file-size.sh      # line cap on client sources and flow suites
 
 docker build -f docker/Dockerfile -t gaff:dev .
 docker compose -f docker/compose.example.yaml up
@@ -116,7 +118,7 @@ sh scripts/check.sh
 
 Then boot the server on a temp `GAFF_DATA_DIR` and confirm `server.url` and `/health`.
 
-After `/review` and its fixes, when the change alters what a user sees or does, run the `demo` skill and report the video path. Say so in one line when there is nothing to watch.
+After `/review` and its fixes, when the change alters what a user sees or does, run the `demo` skill and report the video path for a flow or the scene PNG path for a serverless state. Say so in one line when there is nothing to watch.
 
 ## Where things live
 
@@ -125,12 +127,12 @@ DESIGN.md                      the visual identity, as tokens and the rules that
 crates/gaff/src/theme.rs       tokens, gaff_theme(), use_palette()
 crates/gaff/src/icons.rs       every mark the window draws, from Tabler
 crates/gaff/src/text.rs        the words the client shows
-crates/gaff/src/screen.rs      Screen state and the requests that change it
+crates/gaff/src/screen/       Screen state and the requests that change it
 crates/gaff/src/headless.rs    headless window driver for flows
 crates/gaff/src/scenes/        serverless Screen states for scene snapshots
 crates/gaff/src/tree.rs        Row, Child, Drop, and the tree algebra
 crates/gaff/src/drag.rs        press, carry, settle, release
-crates/gaff/src/ui/            app root, sidebar, editor, offline
+crates/gaff/src/ui/            app root, sidebar, editor, chat, settings, search, blocks, markdown, offline
 crates/gaff/tests/flows/       flow suites: one file per product area, end-to-end
 .agents/skills/demo/           flow recorder, scene shots, and gallery
 server/src/env.ts              ports, host, data dir
