@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use rune::{Cx, Drag, El, Key, KeyEvent, Tx, col, el, row};
 use rune_kit::Kit;
 
@@ -126,10 +124,7 @@ fn grip(s: &Screen, edge: Edge) -> El {
         Edge::Sidebar => s.sidebar,
         Edge::Chat => s.chat_width,
     };
-    let floor = match edge {
-        // One floor for both panels, so neither drags narrower than the other.
-        Edge::Sidebar | Edge::Chat => theme::PANEL_FLOOR,
-    };
+    let floor = theme::PANEL_FLOOR;
     // The trailing panel grows leftwards, so its drag reads the other way.
     let way = match edge {
         Edge::Sidebar => 1.,
@@ -144,10 +139,8 @@ fn grip(s: &Screen, edge: Edge) -> El {
     .cursor(rune::Cursor::ResizeEw)
     .on_drag(move |s: &mut Screen, d: &mut Drag, _: &mut Tx| {
         // The press names where the drag began, so a commit halfway does not move it again.
-        match d.phase {
-            rune::Phase::Down => s.grip_from = Some(start),
-            rune::Phase::Move => {}
-            rune::Phase::Up => {}
+        if d.phase == rune::Phase::Down {
+            s.grip_from = Some(start);
         }
 
         let Some(from) = s.grip_from else {
@@ -404,8 +397,8 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
 
     changed |= s.tick_status(seconds);
 
-    if s.status_pending() {
-        tx.wake_after(Duration::from_millis(650));
+    if let Some(wait) = s.status_wake(seconds) {
+        tx.wake_after(wait);
     }
 
     if let Some(wait) = s.mark_wake(seconds) {
@@ -452,7 +445,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         .as_ref()
         .map(|id| crate::screen::Screen::block_key(id));
     let wanted = match s.searching {
-        true => Some("search".to_string()),
+        true => Some(search::FIELD_KEY.to_string()),
         false if s.linking.is_some() => Some("link-url".to_string()),
         false if pending.is_some() && !s.focus_title && s.renaming.is_none() => pending.clone(),
         false if s.open.is_some() && s.focused_on != s.open && s.renaming.is_none() => {
@@ -468,7 +461,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         let held = tx
             .focused_path()
             .is_some_and(|path| path.contains(key.as_str()));
-        let free = key == "palette-search"
+        let free = key == search::FIELD_KEY
             || key == "link-url"
             || tx.focused().is_none()
             || s.pending_focus.is_some();
@@ -521,7 +514,13 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     // The caret steps out of a mark it cannot see before a keystroke can land in front of one.
     s.settle_caret();
     // An empty block the caret left is no block, so it leaves the pane.
+    let had_focus = s.focused_block.is_some();
+
     changed |= s.settle_blocks();
+
+    if !had_focus && s.focused_block.is_some() {
+        s.pending_focus = None;
+    }
     s.sync_history();
     changed |= s.settle_menus(seconds, tx);
     changed |= s.settle_block_list(seconds, tx);
