@@ -290,7 +290,7 @@ fn the_link_mark_hangs_its_prompt_under_the_button_and_cancels_alone() {
     eventually(&mut test, "the link prompt again", |screen| {
         screen.contains(text(Message::Apply).as_ref())
     });
-    support::keyboard(&mut test, "the link address");
+    support::keyboard_on(&mut test, "link-url", "the link address");
     test.write_text("https://example.test");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -493,7 +493,7 @@ fn a_hovered_link_names_its_address_and_edits_it() {
         "the link prompt stood somewhere else: {prompt:?} against {card:?}"
     );
 
-    support::keyboard(&mut test, "the link address");
+    support::keyboard_on(&mut test, "link-url", "the link address");
     let select_all: rune::Chord = "mod+a".parse().expect("the select all chord");
     support::press_keys(&mut test, select_all);
     test.write_text("https://changed.test");

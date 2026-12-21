@@ -98,12 +98,23 @@ pub fn eventually_key(test: &mut Window, key: &str, what: &str) -> String {
     super::screen(test)
 }
 
-/// Waits for a field to hold the keyboard, so a flow that types into it never types into nothing.
-pub fn keyboard(test: &mut Window, what: &str) -> String {
+/// Waits for the field named this to hold the keyboard.
+pub fn keyboard_named(test: &mut Window, name: &str, what: &str) -> String {
     wait_for(
         test,
         1,
-        |test| test.inner.presented_focus_key().map(str::to_owned),
+        |test| {
+            test.inner
+                .elements()
+                .into_iter()
+                .find(|info| {
+                    info.focused
+                        && !info.exiting
+                        && info.role == "textbox"
+                        && info.accessible_name.as_deref() == Some(name)
+                })
+                .map(|info| info.path)
+        },
         |_| panic!("{what} never took the keyboard"),
     )
 }
