@@ -1,9 +1,11 @@
 pub mod discovery;
 pub mod drag;
+pub mod headless;
 pub mod http;
 pub mod icons;
 pub mod ids;
 pub mod keys;
+pub mod scenes;
 pub mod screen;
 pub mod startup;
 pub mod state;

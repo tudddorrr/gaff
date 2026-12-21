@@ -95,6 +95,7 @@ sh scripts/dev.sh
 sh .agents/skills/demo/demo.sh [suite] [flow]       # record flows, open the gallery
 sh .agents/skills/demo/record.sh [suite] [flow]     # record flows, print video paths
 sh .agents/skills/demo/shot.sh [suite] [flow]       # record flows, print PNG paths
+sh .agents/skills/demo/shot.sh scene <name|all>     # render scenes, print PNG paths
 
 cargo test -p gaff
 cargo fmt --all
@@ -125,11 +126,13 @@ crates/gaff/src/theme.rs       tokens, gaff_theme(), use_palette()
 crates/gaff/src/icons.rs       every mark the window draws, from Tabler
 crates/gaff/src/text.rs        the words the client shows
 crates/gaff/src/screen.rs      Screen state and the requests that change it
+crates/gaff/src/headless.rs    headless window driver for flows
+crates/gaff/src/scenes/        serverless Screen states for scene snapshots
 crates/gaff/src/tree.rs        Row, Child, Drop, and the tree algebra
 crates/gaff/src/drag.rs        press, carry, settle, release
 crates/gaff/src/ui/            app root, sidebar, editor, offline
 crates/gaff/tests/flows/       flow suites: one file per product area, end-to-end
-.agents/skills/demo/           flow recorder and gallery
+.agents/skills/demo/           flow recorder, scene shots, and gallery
 server/src/env.ts              ports, host, data dir
 server/src/address.ts          publishes and checks server.url
 server/src/db/                 ORM config, entities, naming strategy, migrations runner

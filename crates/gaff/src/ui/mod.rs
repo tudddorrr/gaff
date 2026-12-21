@@ -572,6 +572,7 @@ pub fn app(start: Start) -> rune::App<Screen> {
         min_size: Some((720., 480.)),
         poll: Some(poll),
         on_key: Some(on_key),
+        scenes: crate::scenes::SCENES,
         ..rune::AppSpec::new(
             crate::text::BRAND,
             (1280., 720.),

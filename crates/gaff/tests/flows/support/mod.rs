@@ -2,19 +2,17 @@
 
 use std::fs;
 use std::io::Write;
-use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use gaff::discovery;
+use gaff::headless::Recorder;
+pub use gaff::headless::Window;
 use gaff::keys::Action;
 use gaff::screen::Screen;
 use gaff::ui::{self, Start};
-use rune::{
-    Chord, ChordKey, ChordMod, ElementInfo, Env, Key, KeyEvent, KeyPlatform, Mods, PointerButton,
-    Runtime,
-};
+use rune::{Chord, ChordKey, ChordMod, ElementInfo, Env, Key, KeyEvent, KeyPlatform, Mods};
 
 pub const SIZE: (f32, f32) = (1280., 720.);
 // Mirrors `theme::ROW_HEIGHT`, so a band can be aimed at from a label's centre.
@@ -215,12 +213,6 @@ pub fn markdown(screen: &Screen) -> String {
     out
 }
 
-// A window that keeps every screen it shows, so a flow becomes a video.
-pub struct Window {
-    pub inner: Runtime<Screen>,
-    flow: Option<Flow>,
-}
-
 struct Flow {
     dir: PathBuf,
     last: Vec<u8>,
@@ -230,154 +222,30 @@ struct Flow {
     shown: Option<(Instant, bool)>,
 }
 
-impl Drop for Window {
-    fn drop(&mut self) {
-        let Some(flow) = self.flow.as_mut() else {
-            return;
-        };
-        let Some((shown, polled)) = flow.shown else {
-            return;
-        };
-
-        keep_hold(&flow.dir, shown, Instant::now(), polled);
-    }
-}
-
-impl Deref for Window {
-    type Target = Runtime<Screen>;
-
-    fn deref(&self) -> &Runtime<Screen> {
-        &self.inner
-    }
-}
-
-impl DerefMut for Window {
-    fn deref_mut(&mut self) -> &mut Runtime<Screen> {
-        &mut self.inner
-    }
-}
-
-impl Window {
-    // Renders only when the demo has a directory and the screen differs from the last frame.
-    fn capture(&mut self, polled: bool) {
-        if self.flow.is_none() {
-            return;
-        }
-
-        // The root carries the whole window, so its pixels are the screen the person sees.
-        let Some(pixels) = self.inner.capture_subtree_pixels("window").ok() else {
-            return;
-        };
-        let Some((width, height, rgba)) = pixels.to_rgba() else {
-            return;
-        };
-        let Some(flow) = self.flow.as_mut() else {
-            return;
-        };
-
-        if rgba == flow.last {
+impl Recorder for Flow {
+    fn frame(&mut self, width: u32, height: u32, rgba: &[u8], polled: bool) {
+        if rgba == self.last.as_slice() {
             return;
         }
 
         let now = Instant::now();
 
-        if let Some((shown, was_polled)) = flow.shown {
-            keep_hold(&flow.dir, shown, now, was_polled);
+        if let Some((shown, was_polled)) = self.shown {
+            keep_hold(&self.dir, shown, now, was_polled);
         }
 
-        let path = flow.dir.join(format!("{:03}.png", flow.next));
+        let path = self.dir.join(format!("{:03}.png", self.next));
 
-        rune::render::write_png(&path, width, height, &rgba).expect("a frame on disk");
-        flow.last = rgba;
-        flow.next += 1;
-        flow.shown = Some((now, polled));
+        rune::render::write_png(&path, width, height, rgba).expect("a frame on disk");
+        self.last = rgba.to_vec();
+        self.next += 1;
+        self.shown = Some((now, polled));
     }
 
-    pub fn sync_and_update(&mut self) {
-        self.inner.frame(0.);
-    }
-
-    pub fn poll(&mut self, step: Duration, duration: Duration) {
-        let started = Instant::now();
-
-        while started.elapsed() < duration {
-            self.poll_n(step, 1);
+    fn finish(&mut self) {
+        if let Some((shown, polled)) = self.shown {
+            keep_hold(&self.dir, shown, Instant::now(), polled);
         }
-    }
-
-    // A poll waits the step it advances, so work on another thread lands between frames.
-    pub fn poll_n(&mut self, step: Duration, times: u32) {
-        for _ in 0..times {
-            std::thread::sleep(step);
-            self.inner.frame(step.as_secs_f64());
-            self.capture(true);
-        }
-    }
-
-    pub fn move_cursor(&mut self, at: (f64, f64)) {
-        self.inner.pointer_move(at.0 as f32, at.1 as f32);
-        self.capture(false);
-    }
-
-    pub fn press_cursor(&mut self, at: (f64, f64)) {
-        self.inner.pointer_down(at.0 as f32, at.1 as f32);
-        self.capture(false);
-    }
-
-    pub fn release_cursor(&mut self, at: (f64, f64)) {
-        self.inner.pointer_up(at.0 as f32, at.1 as f32);
-        self.capture(false);
-    }
-
-    pub fn click_cursor(&mut self, at: (f64, f64)) {
-        self.press_cursor(at);
-        self.release_cursor(at);
-    }
-
-    pub fn right_click_cursor(&mut self, at: (f64, f64)) {
-        self.inner
-            .button_down(at.0 as f32, at.1 as f32, PointerButton::Secondary);
-        self.inner
-            .button_up(at.0 as f32, at.1 as f32, PointerButton::Secondary);
-        self.capture(false);
-    }
-
-    pub fn write_text(&mut self, text: impl AsRef<str>) {
-        for ch in text.as_ref().chars() {
-            let key = match ch {
-                '\n' => Key::Enter,
-                ch => Key::Text(ch.to_string()),
-            };
-
-            self.inner.key(KeyEvent {
-                key,
-                mods: Mods::default(),
-            });
-            self.inner.frame(0.);
-        }
-
-        self.capture(false);
-    }
-
-    pub fn press_key(&mut self, key: Key) {
-        self.inner.key(KeyEvent {
-            key,
-            mods: Mods::default(),
-        });
-        self.inner.frame(0.);
-        self.capture(false);
-    }
-
-    // A key with shift held, so a flow can grow a selection from the caret.
-    pub fn press_shift(&mut self, key: Key) {
-        let mods = Mods {
-            shift: true,
-            ..Default::default()
-        };
-
-        self.inner.key(KeyEvent { key, mods });
-        self.inner.frame(0.);
-        self.capture(false);
     }
 }
 
@@ -388,10 +256,11 @@ pub fn runner(start: Start) -> Window {
 // A window of the given size, so a flow can stand in a window too short for what it holds.
 pub fn sized(start: Start, size: (f32, f32)) -> Window {
     let inner = ui::app(start).headless_runtime(size, Env::new(true, 1.0));
-    let mut window = Window {
-        flow: flow_dir().map(Flow::open),
-        inner,
-    };
+    let mut window = Window::new(inner);
+
+    if let Some(flow) = flow_dir().map(Flow::open) {
+        window.record(flow);
+    }
 
     window.sync_and_update();
     window.capture(false);
