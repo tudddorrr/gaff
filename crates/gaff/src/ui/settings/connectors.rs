@@ -1,5 +1,5 @@
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::Kit;
+use rune_kit::{Kit, Menu, MenuItem};
 
 use crate::http::connector;
 use crate::icons as marks;
@@ -8,7 +8,7 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 
 use super::forms::{Tone, button, mark_button};
-use super::top;
+use super::{empty, group, top};
 
 // The page: the Add connector button at its head, then one group per service that holds a row.
 pub(super) fn connectors(s: &Screen, k: &Kit) -> El {
@@ -17,16 +17,16 @@ pub(super) fn connectors(s: &Screen, k: &Kit) -> El {
         .key("connector-page")
         .w_full()
         .gap(space::XXL)
-        .child(top(button(
-            k,
-            "add-connector",
-            Message::AddConnector,
-            Tone::Primary,
-            |s: &mut Screen, _| s.start_adding(),
-        )));
+        .child(top(services(s).trigger(add_button(k)).build_trigger(k)));
 
     if s.connectors.is_empty() {
-        return page.child(row().grow(1.0).child(empty(k)));
+        return page.child(row().grow(1.0).child(empty(
+            k,
+            "connector-empty",
+            Message::NoConnectorsYet,
+            Message::ConnectorsEmpty,
+            None,
+        )));
     }
 
     for service in s.services() {
@@ -36,37 +36,51 @@ pub(super) fn connectors(s: &Screen, k: &Kit) -> El {
             continue;
         }
 
-        let mut group = col()
-            .key(format!("group/{}", service.label))
-            .w_full()
-            .gap(space::SM)
-            .child(
-                row()
-                    .key("group-head")
-                    .w_full()
-                    .h(theme::ROW_HEIGHT)
-                    .px(space::SM)
-                    .items_center()
-                    .child(
-                        text(service.label.clone())
-                            .font(rune::TextStyle {
-                                weight: 600.0,
-                                ..k.ty.ui
-                            })
-                            .color(k.c.text_base),
-                    ),
-            );
-        let mut listed = col().key("group-rows").w_full().gap(space::XS);
+        let listed = rows
+            .into_iter()
+            .map(|connector| connector_row(k, connector))
+            .collect();
 
-        for connector in rows {
-            listed = listed.child(connector_row(k, connector));
-        }
-
-        group = group.child(listed);
-        groups = groups.child(group);
+        groups = groups.child(group(k, &service.label, listed));
     }
 
     page.child(groups)
+}
+
+/// The button that opens the services.
+fn add_button(k: &Kit) -> El {
+    button(
+        k,
+        "add-connector",
+        Message::AddConnector,
+        Tone::Primary,
+        |s, _| s.start_adding(),
+    )
+}
+
+/// The services a connector can be added for, on the button that opened them.
+pub(super) fn services(s: &Screen) -> Menu {
+    let mut menu = Menu::new("add")
+        .label(words::text(Message::AddConnector).into_owned())
+        .open(s.adding)
+        .placement(rune_kit::Placement::BottomEnd)
+        .padding(space::SM)
+        .min_width(theme::MENU)
+        .gutter(space::XS)
+        .on_close(|s: &mut Screen| s.stop_adding());
+
+    for service in s.services() {
+        let source = service.id;
+
+        menu = menu.item(
+            MenuItem::new(service.label.clone())
+                .key(format!("menu/{}", service.label))
+                .lead(icon(marks::service(source.as_str()), theme::font::SM))
+                .on_select(move |s: &mut Screen| s.add_connector(source)),
+        );
+    }
+
+    menu
 }
 
 // One account: the service's mark in its tile, the name, then the two marks that act on it.
@@ -126,30 +140,5 @@ fn connector_row(k: &Kit, connector: &connector::Connector) -> El {
                         tx.instant();
                     },
                 )),
-        )
-}
-
-// A device with no row yet: what a connector does. Add connector stands at the page's edge above.
-fn empty(k: &Kit) -> El {
-    col()
-        .key("connector-empty")
-        .w_full()
-        .grow(1.0)
-        .items_center()
-        .justify_center()
-        .gap(space::SM)
-        .child(
-            text(words::text(Message::NoConnectorsYet).into_owned())
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base),
-        )
-        .child(
-            text(words::text(Message::ConnectorsEmpty).into_owned())
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .wrap()
-                .w_full()
-                .max_w(theme::MENU * 2.0)
-                .align(rune::Align::Center),
         )
 }
