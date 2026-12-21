@@ -108,6 +108,24 @@ pub fn keyboard(test: &mut Window, what: &str) -> String {
     )
 }
 
+/// Waits for a field under this key to hold the keyboard.
+pub fn keyboard_on(test: &mut Window, key: &str, what: &str) -> String {
+    wait_for(
+        test,
+        1,
+        |test| {
+            test.inner
+                .elements()
+                .into_iter()
+                .find(|info| {
+                    info.focused && !info.exiting && info.path.split('/').any(|part| part == key)
+                })
+                .map(|info| info.path)
+        },
+        |_| panic!("{what} never took the keyboard"),
+    )
+}
+
 /// Pumps the window while the server catches up, then answers what the check found.
 pub fn until<T>(test: &mut Window, what: &str, mut check: impl FnMut() -> Option<T>) -> T {
     wait_for(

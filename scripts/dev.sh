@@ -20,9 +20,10 @@ up() {
   [ -n "$url" ] && curl -fsS -m 1 "$url/health" >/dev/null 2>&1
 }
 
+# For a debugger that needs source lines, use cargo run: dev-fast drops debug info.
 # The build and the server boot do not wait on each other.
 echo "building client..." >&2
-cargo_run build -p gaff &
+cargo_run build --profile dev-fast -p gaff &
 build=$!
 
 if ! up; then
@@ -43,4 +44,4 @@ fi
 
 wait "$build"
 
-GAFF_DATA_DIR=./data ./target/debug/gaff
+GAFF_DATA_DIR=./data ./target/dev-fast/gaff
