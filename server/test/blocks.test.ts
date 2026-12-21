@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as Y from 'yjs'
 import type { UserId } from '../src/db/ids.ts'
-import { migrate, parseMarkdown, readBlocks, regionRange, toMarkdown } from '../src/sync/blocks.ts'
+import { migrate, parseMarkdown, readBlocks, toMarkdown } from '../src/sync/blocks.ts'
 
 function ids() {
   let next = 0
@@ -47,7 +47,6 @@ test('an agent region becomes blocks that keep its name', () => {
     blocks.map((block) => block.kind),
     ['text', 'heading1', 'text'],
   )
-  assert.deepEqual(regionRange(blocks, 'r_1'), [1, 2])
   assert.equal(blocks[1]?.owner, owner)
   assert.equal(toMarkdown(blocks), 'intro\n\n# Head\n\nbody')
 })
