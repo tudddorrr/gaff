@@ -15,7 +15,7 @@ pub use marks::*;
 pub use parse::*;
 pub use read::*;
 
-use parse::{heading, is_fence, list_mark, quote_mark};
+use parse::prefix;
 
 /// The kind of one block.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,53 +88,8 @@ impl Block {
         })
     }
 
-    /// The markdown a line of this block opens with, for the text a model reads.
-    pub fn marker(self) -> String {
-        match self {
-            Block::Text | Block::Table | Block::Image | Block::Video => String::new(),
-            Block::Heading(level) => format!("{} ", "#".repeat(level.clamp(1, 6))),
-            Block::Bullet => "- ".to_string(),
-            Block::Numbered => "1. ".to_string(),
-            Block::Quote => "> ".to_string(),
-            Block::Code => "```".to_string(),
-        }
-    }
-
-    /// The block a line of plain markdown belongs to, used when a document written as text is
-    /// read and when a mark is typed on a block with no words.
+    /// The block a line's typed mark stands for, or Text when the line opens with no mark.
     pub fn of_line(line: &str) -> Block {
-        if let Some((hashes, _, _)) = heading(line) {
-            return Block::Heading(hashes);
-        }
-
-        if quote_mark(line).is_some() {
-            return Block::Quote;
-        }
-
-        if line.starts_with('|') {
-            return Block::Table;
-        }
-
-        match list_mark(line) {
-            Some(len) if line[..len].starts_with(|c: char| c.is_ascii_digit()) => Block::Numbered,
-            Some(_) => Block::Bullet,
-            None if is_fence(line) => Block::Code,
-            None => Block::Text,
-        }
-    }
-
-    /// The kind's name in an element key: `heading-2`, `bullet`, and so on.
-    pub fn key(self) -> String {
-        match self {
-            Block::Text => "text".to_string(),
-            Block::Heading(level) => format!("heading-{level}"),
-            Block::Bullet => "bullet".to_string(),
-            Block::Numbered => "numbered".to_string(),
-            Block::Quote => "quote".to_string(),
-            Block::Code => "code".to_string(),
-            Block::Table => "table".to_string(),
-            Block::Image => "image".to_string(),
-            Block::Video => "video".to_string(),
-        }
+        prefix(line).map_or(Block::Text, |(kind, _)| kind)
     }
 }

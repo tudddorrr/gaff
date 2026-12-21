@@ -1,4 +1,14 @@
-use super::inline::star_close;
+use super::inline::{Frame, TokenKind, scan_emphasis, skip_inline, token};
+
+/// The mark pairs Clear formatting takes off, in the order it tries them.
+pub const MARK_PAIRS: [(&str, &str); 6] = [
+    ("**", "**"),
+    ("~~", "~~"),
+    ("<u>", "</u>"),
+    ("_", "_"),
+    ("*", "*"),
+    ("`", "`"),
+];
 
 // The selection without air at either end: a mark wraps words, and a mark whose opening sits
 // beside a space is no emphasis a reader or a parser takes.
@@ -21,10 +31,7 @@ fn trimmed(body: &str, a: usize, b: usize) -> (usize, usize) {
     (a, b)
 }
 
-// Where the mark `open`/`close` covers the bytes `a..b`: the opening marker's start, the marker
-// length to take off, the closing marker's start and its length. A mark added to words that
-// already wear another mark nests, and a selection may cover only part of marked words, so the
-// pair is found by the markdown runs that enclose the selection.
+// Where the mark `open`/`close` wraps `a..b`: opening start and length, closing start and length.
 pub fn mark_span(
     body: &str,
     a: usize,
@@ -42,6 +49,12 @@ pub fn mark_span(
         let (mut at, mut depth, mut start) = (0, 0usize, 0usize);
 
         while at < len {
+            if let Some(next) = skip_inline(body, at, true) {
+                at = next;
+
+                continue;
+            }
+
             if depth > 0 && body[at..].starts_with(close) {
                 depth -= 1;
 
@@ -73,109 +86,89 @@ pub fn mark_span(
 
     let ch = open.chars().next()?;
     let need_mark = open.chars().count();
-    let mut frames: Vec<(usize, usize, usize)> = Vec::new();
-    let mut pos = 0;
 
-    while pos < len {
-        if ch != '`'
-            && body[pos..].starts_with('`')
-            && let Some(next) = body[pos + 1..].find('`')
-        {
-            pos += next + 2;
+    if ch == '`' {
+        let mut frames: Vec<Frame> = Vec::new();
+        let mut pos = 0;
 
-            continue;
-        }
+        while pos < len {
+            if let Some(next) = skip_inline(body, pos, false) {
+                pos = next;
 
-        if ch != '`'
-            && body[pos..].starts_with("](")
-            && let Some(next) = body[pos + 2..].find(')')
-        {
-            pos += next + 3;
-
-            continue;
-        }
-
-        let rest = &body[pos..];
-        let Some(c) = rest.chars().next() else {
-            break;
-        };
-
-        if c != ch {
-            pos += c.len_utf8();
-
-            continue;
-        }
-
-        let run = rest.chars().take_while(|c| *c == ch).count();
-        let after = rest[run * ch.len_utf8()..].chars().next();
-        let before = body[..pos].chars().next_back();
-        let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
-        let words = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
-        let can_open = !space(after) && !(ch == '_' && words(before));
-        let can_close = !space(before) && !(ch == '_' && words(after));
-
-        if ch == '`' {
-            // Code spans pair their backticks in order.
-            if let Some((start, need, content)) = frames.pop() {
-                let _ = (start, need);
-
-                if content <= a && b <= pos {
-                    return Some((start, 1, pos, 1));
-                }
-            } else {
-                frames.push((pos, 1, pos + 1));
+                continue;
             }
 
-            pos += run;
-
-            continue;
-        }
-
-        let mut left = run;
-        let mut consumed = 0;
-
-        while can_close && left > 0 && !frames.is_empty() {
-            let (open_start, need, content_start) = *frames.last().unwrap_or(&(0, 0, 0));
-
-            if left < need {
+            let rest = &body[pos..];
+            let Some(c) = rest.chars().next() else {
                 break;
-            }
-
-            frames.pop();
-
-            let segment_start = pos + consumed;
-            let styled = match need_mark {
-                1 => need == 1 || need >= 3,
-                2 => need >= 2,
-                _ => need >= need_mark,
             };
 
-            if styled && content_start <= a && b <= segment_start {
-                let close_remove = segment_start + need - need_mark;
+            if c != ch {
+                pos += c.len_utf8();
 
-                return Some((open_start, need_mark, close_remove, need_mark));
+                continue;
             }
 
-            consumed += need * ch.len_utf8();
-            left -= need;
+            let run = rest.chars().take_while(|c| *c == ch).count();
+
+            if let Some(frame) = frames.pop() {
+                if frame.content_start <= a && b <= pos {
+                    return Some((frame.open_start, 1, pos, 1));
+                }
+            } else {
+                frames.push(Frame {
+                    open_start: pos,
+                    need: 1,
+                    content_start: pos + 1,
+                });
+            }
+
+            pos += run * ch.len_utf8();
         }
 
-        if left > 0 && can_open {
-            let open_start = pos + consumed;
-            let content_start = open_start + left * ch.len_utf8();
-
-            frames.push((open_start, left, content_start));
-        }
-
-        pos += run * ch.len_utf8();
+        return None;
     }
 
-    None
+    let mut frames: Vec<Frame> = Vec::new();
+
+    scan_emphasis(body, ch, 0, &mut frames, |frame, segment_start, _| {
+        let styled = match need_mark {
+            1 => frame.need == 1 || frame.need >= 3,
+            2 => frame.need >= 2,
+            _ => frame.need >= need_mark,
+        };
+
+        if styled && frame.content_start <= a && b <= segment_start {
+            let close_remove = segment_start + frame.need - need_mark;
+
+            Some((frame.open_start, need_mark, close_remove, need_mark))
+        } else {
+            None
+        }
+    })
 }
 
 /// Whether the selection already carries the mark, which the menu draws as pressed.
 pub fn carries_mark(body: &str, a: usize, b: usize, open: &str, close: &str) -> bool {
     mark_span(body, a, b, open, close).is_some()
+}
+
+fn take_off(
+    body: &str,
+    a: usize,
+    b: usize,
+    open_at: usize,
+    open_len: usize,
+    close_at: usize,
+    close_len: usize,
+) -> (String, usize, usize) {
+    let mut next = String::with_capacity(body.len().saturating_sub(open_len + close_len));
+
+    next.push_str(&body[..open_at]);
+    next.push_str(&body[open_at + open_len..close_at]);
+    next.push_str(&body[close_at + close_len..]);
+
+    (next, a - open_len, b - open_len)
 }
 
 /// Wraps the selection in a mark, or takes the mark off when it already closes around it.
@@ -193,15 +186,7 @@ pub fn toggle_mark(
     }
 
     if let Some((open_at, open_len, close_at, close_len)) = mark_span(body, a, b, open, close) {
-        let mut next = String::with_capacity(body.len().saturating_sub(open_len + close_len));
-
-        next.push_str(&body[..open_at]);
-        next.push_str(&body[open_at + open_len..a]);
-        next.push_str(&body[a..b]);
-        next.push_str(&body[b..close_at]);
-        next.push_str(&body[close_at + close_len..]);
-
-        return (next, a - open_len, b - open_len);
+        return take_off(body, a, b, open_at, open_len, close_at, close_len);
     }
 
     let mut next = String::with_capacity(body.len() + open.len() + close.len());
@@ -215,66 +200,26 @@ pub fn toggle_mark(
     (next, a + open.len(), b + open.len())
 }
 
-// The mark tokens gone from a stretch of text, links kept as their words. It is what Clear
-// formatting leaves behind inside a selection.
-// The mark tokens gone from a stretch of text, leaving every character that is not a mark. Links
-// keep their labels and code spans keep their words.
+// The mark tokens gone from a stretch of text; links keep their labels and code spans their words.
 fn without_inline_marks(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
 
     while at < text.len() {
-        let rest = &text[at..];
+        if let Some(found) = token(text, at) {
+            match found.kind {
+                TokenKind::Code { inner, .. } => out.push_str(inner),
+                TokenKind::Link { label, .. } => out.push_str(&without_inline_marks(label)),
+                TokenKind::Underline { inner, .. }
+                | TokenKind::Strike { inner, .. }
+                | TokenKind::Emphasis { inner, .. } => out.push_str(&without_inline_marks(inner)),
+            }
 
-        if rest.starts_with('`')
-            && let Some(len) = rest[1..].find('`')
-        {
-            out.push_str(&rest[1..1 + len]);
-            at += len + 2;
-
+            at = found.end;
             continue;
         }
 
-        if rest.starts_with('[')
-            && let Some(close) = rest.find("](")
-            && let Some(end) = rest[close + 2..].find(')')
-        {
-            out.push_str(&without_inline_marks(&rest[1..close]));
-            at += close + end + 3;
-
-            continue;
-        }
-
-        if rest.starts_with("<u>")
-            && let Some(len) = rest[3..].find("</u>")
-        {
-            out.push_str(&without_inline_marks(&rest[3..3 + len]));
-            at += len + 7;
-
-            continue;
-        }
-
-        if rest.starts_with("~~")
-            && let Some(len) = rest[2..].find("~~")
-        {
-            out.push_str(&without_inline_marks(&rest[2..2 + len]));
-            at += len + 4;
-
-            continue;
-        }
-
-        let first = rest.chars().next().unwrap_or(' ');
-
-        if (first == '*' || first == '_')
-            && let Some(close) = star_close(text, at, first)
-        {
-            let run = rest.chars().take_while(|c| *c == first).count();
-
-            out.push_str(&without_inline_marks(&text[at + run..close]));
-            at = close + run;
-
-            continue;
-        }
+        let first = text[at..].chars().next().unwrap_or(' ');
 
         out.push(first);
         at += first.len_utf8();
@@ -297,16 +242,12 @@ pub fn clear_marks(body: &str, a: usize, b: usize) -> (String, usize, usize) {
     loop {
         let mut took = false;
 
-        for (open, close) in [
-            ("**", "**"),
-            ("~~", "~~"),
-            ("<u>", "</u>"),
-            ("_", "_"),
-            ("*", "*"),
-            ("`", "`"),
-        ] {
-            if carries_mark(&text, a, b, open, close) {
-                let (next, from, to) = toggle_mark(&text, a, b, open, close);
+        for (open, close) in MARK_PAIRS {
+            if let Some((open_at, open_len, close_at, close_len)) =
+                mark_span(&text, a, b, open, close)
+            {
+                let (next, from, to) =
+                    take_off(&text, a, b, open_at, open_len, close_at, close_len);
 
                 text = next;
                 a = from;

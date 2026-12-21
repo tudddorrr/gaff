@@ -5,7 +5,6 @@ use crate::screen::Screen;
 
 /// The keys a block's field takes before the field sees them: the slash menu's keys, a split at
 /// Enter, joining at Backspace at a block's head, and movement between blocks at their edges.
-/// Answers whether the key was consumed.
 pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> bool {
     if keys::undo(event) {
         if s.undo_document(tx) {

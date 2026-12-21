@@ -1,12 +1,32 @@
-use rune::{Cx, El, Key, KeyEvent, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Kit, TextInput};
+use rune::{Cx, El, Key, KeyEvent, col, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, TextInput};
 
 use crate::icons as marks;
 use crate::screen::{Mark, Screen};
 use crate::text::{self as words, Message};
 use crate::theme::{self, space, stroke};
 
-use super::MARK_COLUMNS;
+use super::selection::mark_cell_x;
+
+// Places a popover with its top at `below`, or above `above` when the window's foot leaves no
+// room, inside the window's edges.
+fn place_popover(
+    x: f32,
+    below: f32,
+    above: f32,
+    width: f32,
+    height: f32,
+    across: f32,
+    down: f32,
+) -> (f32, f32) {
+    let x = x.clamp(space::SM, (across - width - space::SM).max(space::SM));
+    let y = match below + height + space::SM > down {
+        true => above.max(theme::TOPBAR + space::SM),
+        false => below,
+    };
+
+    (x, y)
+}
 
 // The address box the Link mark opens for the words the selection covers.
 pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
@@ -21,45 +41,35 @@ pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
     // The popover's left edge lines up with the Link button's own left edge, padding and all,
     // so it reads as growing out of the button that opened it. Editing a hovered link takes the
     // place its link card had instead.
-    let lined_up = match linking.from_hover {
-        Some(rect) if rect[0] + width + space::SM > across => {
-            (across - width - space::SM).max(space::SM)
-        }
-        Some(rect) => rect[0],
-        None => match match (s.menu_ready, s.menu_closed) {
-            (true, false) => s.menu_spot(),
-            _ => None,
-        } {
-            Some((menu_x, _)) => {
-                let content = theme::MENU - 2.0 * space::MD;
-                let cell =
-                    (content - (MARK_COLUMNS as f32 - 1.0) * space::SM) / MARK_COLUMNS as f32;
-                let column = Mark::ALL
-                    .iter()
-                    .position(|mark| *mark == Mark::Link)
-                    .unwrap_or(0)
-                    % MARK_COLUMNS;
+    let (x, y) = match linking.from_hover {
+        Some(rect) => place_popover(
+            rect[0],
+            rect[1] + rect[3] + space::XS,
+            rect[1] - height - space::XS,
+            width,
+            height,
+            across,
+            down,
+        ),
+        None => {
+            let lined_up = match match (s.menu_ready, s.menu_closed) {
+                (true, false) => s.menu_spot(),
+                _ => None,
+            } {
+                Some((menu_x, _)) => mark_cell_x(menu_x, Mark::Link),
+                None => anchor.0 - width / 2.0,
+            };
 
-                menu_x
-                    + space::MD
-                    + column as f32 * (cell + space::SM)
-                    + (cell - theme::ROW_HEIGHT) / 2.0
-            }
-            None => anchor.0 - width / 2.0,
-        },
-    };
-    let x = lined_up.clamp(space::SM, (across - width - space::SM).max(space::SM));
-    let below = match linking.from_hover {
-        Some(rect) => rect[1] + rect[3] + space::XS,
-        None => anchor.1 + theme::ROW_HEIGHT / 2.0 + space::XS,
-    };
-    let y = match below + height + space::SM > down {
-        true => match linking.from_hover {
-            Some(rect) => (rect[1] - height - space::XS).max(theme::TOPBAR + space::SM),
-            None => (anchor.1 - theme::ROW_HEIGHT / 2.0 - space::XS - height)
-                .max(theme::TOPBAR + space::SM),
-        },
-        false => below,
+            place_popover(
+                lined_up,
+                anchor.1 + theme::ROW_HEIGHT / 2.0 + space::XS,
+                anchor.1 - theme::ROW_HEIGHT / 2.0 - space::XS - height,
+                width,
+                height,
+                across,
+                down,
+            )
+        }
     };
     let input = TextInput::new(&linking.url)
         .label(words::text(Message::Link).into_owned())
@@ -116,7 +126,6 @@ pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
     )
 }
 
-// One icon button on the link card: a transparent square that lights under the pointer.
 fn link_action(
     k: &Kit,
     key: &str,
@@ -124,23 +133,16 @@ fn link_action(
     name: Message,
     press: impl Fn(&mut Screen, &mut rune::Tx) + 'static,
 ) -> El {
-    let named = words::text(name.clone()).into_owned();
+    let named = words::text(name).into_owned();
 
-    row()
-        .key(key)
-        .role("button")
+    IconButton::new(glyph)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Large)
         .label(named.clone())
         .help(named)
-        .size(theme::ROW_HEIGHT, theme::ROW_HEIGHT)
-        .center()
-        .radius(k.radius.md)
-        .focusable(false)
-        .cursor(rune::Cursor::Pointer)
-        .fill(rune::Color::TRANSPARENT)
-        .hover_fill(k.c.hover)
-        .press_fill(k.c.pressed)
         .on_press(press)
-        .child(icon(glyph, theme::font::MD).color(k.c.icon_muted))
+        .build(k)
+        .key(key)
 }
 
 // The small card a hovered link opens under its words: its address, a copy button, and icons to
@@ -154,15 +156,15 @@ pub(super) fn link_hover_pop(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option
     let (across, down) = cx.window_size();
     let max = theme::DIALOG;
     let height = space::XXXL;
-    let x = match hover.rect[0] + max + space::SM > across {
-        true => (across - max - space::SM).max(space::SM),
-        false => hover.rect[0],
-    };
-    let below = hover.rect[1] + hover.rect[3] + space::XS;
-    let y = match below + height + space::SM > down {
-        true => (hover.rect[1] - height - space::XS).max(theme::TOPBAR + space::SM),
-        false => below,
-    };
+    let (x, y) = place_popover(
+        hover.rect[0],
+        hover.rect[1] + hover.rect[3] + space::XS,
+        hover.rect[1] - height - space::XS,
+        max,
+        height,
+        across,
+        down,
+    );
     let copy = link_action(
         k,
         "link-copy",

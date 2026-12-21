@@ -16,44 +16,52 @@ pub struct BlockRead {
     pub strikes: Vec<Range<usize>>,
     // Each link's words in the read text, its whole range in the block's text, and its address.
     pub links: Vec<(Range<usize>, Range<usize>, String)>,
-    // The raw byte ranges the read text leaves out, in order, so a press can be put back on the
-    // block's own text.
+    // The raw byte ranges the read text leaves out, so a press can be put back on the block's
+    // own text.
     hidden: Vec<Range<usize>>,
     raw_len: usize,
 }
 
-impl BlockRead {
-    // The block's own byte for the read text's byte `shown`, in front of any hidden mark.
-    fn seek(&self, raw: &str, shown: usize) -> usize {
-        let (mut at, mut counted) = (0, 0);
+// Walks the boundaries of `raw`, reporting each with the block's own byte, the read text's byte,
+// and the hidden range that starts there. Hidden bytes never advance the read text.
+fn walk<R>(
+    hidden_ranges: &[Range<usize>],
+    raw: &str,
+    raw_len: usize,
+    mut visit: impl FnMut(usize, usize, Option<&Range<usize>>) -> Option<R>,
+) -> Option<R> {
+    let (mut at, mut counted) = (0, 0);
 
-        while at < self.raw_len {
-            match self
-                .hidden
-                .iter()
-                .find(|range| range.start <= at && at < range.end)
-            {
-                Some(range) => {
-                    at = range.end;
-                }
-                None if counted >= shown => break,
-                None => {
-                    let next = raw[at..].chars().next().unwrap_or(' ');
-                    let step = next.len_utf8();
+    loop {
+        let hidden = hidden_ranges
+            .iter()
+            .find(|range| range.start <= at && at < range.end);
 
-                    counted += step;
-                    at += step;
-                }
-            }
+        if let Some(value) = visit(at, counted, hidden) {
+            return Some(value);
         }
 
-        at
-    }
+        match hidden {
+            Some(range) => at = range.end,
+            None if at >= raw_len => return None,
+            None => {
+                let step = raw[at..].chars().next().map_or(1, char::len_utf8);
 
+                counted += step;
+                at += step;
+            }
+        }
+    }
+}
+
+impl BlockRead {
     /// The block's own byte where a caret lands for the read text's byte `shown`: after any
     /// hidden mark that stands in front of the word there.
     pub fn raw_at(&self, raw: &str, shown: usize) -> usize {
-        self.seek(raw, shown)
+        walk(&self.hidden, raw, self.raw_len, |at, counted, hidden| {
+            (hidden.is_none() && counted >= shown).then_some(at)
+        })
+        .unwrap_or(self.raw_len)
     }
 
     // The read text's byte for a byte of the block's own text: hidden marks before it take no
@@ -74,7 +82,7 @@ impl BlockRead {
     }
 
     /// The range in the read text that a range of the block's own bytes covers.
-    pub fn shown_range(&self, raw: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    pub fn shown_range(&self, raw: Range<usize>) -> Range<usize> {
         let from = self.shown_at(raw.start);
 
         from..self.shown_at(raw.end).max(from)
@@ -83,27 +91,25 @@ impl BlockRead {
     /// The block's own byte where a run ending at the read text's byte `shown` stops: before any
     /// hidden mark that follows the word there.
     pub fn raw_end(&self, raw: &str, shown: usize) -> usize {
-        let mut at = 0;
-        let mut counted = 0;
+        walk(&self.hidden, raw, self.raw_len, |at, counted, _| {
+            (counted >= shown).then_some(at)
+        })
+        .unwrap_or(self.raw_len)
+    }
 
-        while at < self.raw_len && counted < shown {
-            match self
-                .hidden
-                .iter()
-                .find(|range| range.start <= at && at < range.end)
-            {
-                Some(range) => at = range.end,
-                None => {
-                    let next = raw[at..].chars().next().unwrap_or(' ');
-                    let step = next.len_utf8();
+    fn shown_pos(&self, raw: &str, source: usize) -> Option<usize> {
+        let target = source.min(self.raw_len);
 
-                    counted += step;
-                    at += step;
-                }
+        walk(&self.hidden, raw, self.raw_len, |at, counted, _| {
+            if at == target {
+                Some(Some(counted))
+            } else if at > target {
+                Some(None)
+            } else {
+                None
             }
-        }
-
-        at
+        })
+        .flatten()
     }
 }
 
@@ -122,54 +128,28 @@ pub fn block_read(kind: Block, text: &str, k: &Kit) -> BlockRead {
         };
     }
 
+    let hidden = drawn.hidden;
     let mut shown = String::with_capacity(text.len());
-    let mut at = 0;
 
-    while at < text.len() {
-        let hidden = drawn
-            .hidden
-            .iter()
-            .find(|range| range.start <= at && at < range.end);
+    walk(&hidden, text, text.len(), |at, _, gap| {
+        if gap.is_none() && at < text.len() {
+            let next = text[at..].chars().next().unwrap_or(' ');
 
-        match hidden {
-            Some(range) => {
-                at = range.end;
-            }
-            None => {
-                let next = text[at..].chars().next().unwrap_or(' ');
-                let step = next.len_utf8();
-
-                shown.push(next);
-                at += step;
-            }
-        }
-    }
-
-    let map = |source: usize| -> Option<usize> {
-        let (mut at, mut counted) = (0, 0);
-
-        while at < source.min(text.len()) {
-            let hidden = drawn
-                .hidden
-                .iter()
-                .find(|range| range.start <= at && at < range.end);
-
-            match hidden {
-                Some(range) => {
-                    at = range.end;
-                }
-                None => {
-                    let next = text[at..].chars().next().unwrap_or(' ');
-                    let step = next.len_utf8();
-
-                    counted += step;
-                    at += step;
-                }
-            }
+            shown.push(next);
         }
 
-        (at == source.min(text.len())).then_some(counted)
+        None::<()>
+    });
+
+    let read = BlockRead {
+        shown,
+        spans: Vec::new(),
+        strikes: Vec::new(),
+        links: Vec::new(),
+        hidden,
+        raw_len: text.len(),
     };
+    let map = |source: usize| read.shown_pos(text, source);
 
     let styled = drawn
         .spans
@@ -205,11 +185,9 @@ pub fn block_read(kind: Block, text: &str, k: &Kit) -> BlockRead {
         .collect();
 
     BlockRead {
-        shown,
         spans: styled,
         strikes,
         links,
-        hidden: drawn.hidden,
-        raw_len: text.len(),
+        ..read
     }
 }
