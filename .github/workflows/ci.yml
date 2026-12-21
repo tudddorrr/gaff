@@ -36,6 +36,7 @@ jobs:
     env:
       # lld links a test binary in a fraction of the time GNU ld takes.
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
       # The Linux build deps the client and lld need.
@@ -59,5 +60,5 @@ jobs:
       - run: pnpm -C server install --frozen-lockfile
       - run: sh scripts/file-size.sh
       - run: cargo fmt --all --check
-      - run: mbx clippy -p gaff --all-targets -- -D warnings
-      - run: mbx test -p gaff
+      - run: mbx clippy --locked -p gaff --all-targets -- -D warnings
+      - run: mbx test --locked -p gaff
