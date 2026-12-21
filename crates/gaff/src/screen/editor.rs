@@ -1,0 +1,691 @@
+use super::*;
+
+impl Screen {
+    pub(super) fn fresh_block(&mut self) -> LiveBlock {
+        LiveBlock {
+            id: self.new_block_id(),
+            kind: Block::Text,
+            raw_kind: None,
+            edit: TextEdit::default(),
+            region: None,
+            owner: None,
+            alt: None,
+        }
+    }
+
+    pub(super) fn new_block_id(&mut self) -> String {
+        self.next_block += 1;
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |span| span.as_nanos());
+
+        format!("b{nanos:x}-{}", self.next_block)
+    }
+
+    /// The block the caret stands in.
+    pub fn focused(&self) -> Option<&LiveBlock> {
+        let id = self.focused_block.as_ref()?;
+
+        self.blocks
+            .iter()
+            .find(|block| &block.id == id)
+            .or_else(|| self.blocks.first())
+    }
+
+    pub(super) fn focused_mut(&mut self) -> Option<&mut LiveBlock> {
+        let id = self.focused_block.clone()?;
+        let at = self
+            .blocks
+            .iter()
+            .position(|block| block.id == id)
+            .unwrap_or(0);
+
+        self.blocks.get_mut(at)
+    }
+
+    /// The field a block's editor binds to.
+    pub fn edit_mut(&mut self, id: &str) -> &mut TextEdit {
+        if self.blocks.is_empty() {
+            let fresh = self.fresh_block();
+
+            self.blocks.push(fresh);
+        }
+
+        let at = self
+            .blocks
+            .iter()
+            .position(|block| block.id == id)
+            .unwrap_or(0);
+
+        &mut self.blocks[at].edit
+    }
+
+    /// The element key the block's field carries.
+    pub fn block_key(id: &str) -> String {
+        format!("block-{id}")
+    }
+
+    pub fn focused_key(&self) -> Option<String> {
+        self.focused().map(|block| Self::block_key(&block.id))
+    }
+
+    pub fn first_block_key(&self) -> String {
+        match self.blocks.first() {
+            Some(block) => Self::block_key(&block.id),
+            None => "editor".to_string(),
+        }
+    }
+
+    /// Lets only this block keep the focus flag its field mirrors, so a block the keyboard left
+    /// draws as read text and no earlier field takes the keyboard back.
+    pub fn only_block_focus(&mut self, id: &str) {
+        for block in &mut self.blocks {
+            if block.id != id {
+                block.edit.focused = false;
+            }
+        }
+    }
+
+    /// Puts the keyboard in one block at a byte offset, which is where a press landed on its
+    /// read text.
+    pub fn edit_block_at(&mut self, id: &str, at: usize) {
+        self.focus_block(id, at);
+    }
+
+    /// Puts the keyboard in one block, at one caret place in it.
+    pub fn focus_block(&mut self, id: &str, caret: usize) {
+        if let Some(block) = self.blocks.iter_mut().find(|block| block.id == id) {
+            block.edit.set_caret(caret.min(block.edit.text.len()));
+        }
+
+        self.focused_block = Some(id.to_string());
+        self.pending_focus = Some(id.to_string());
+    }
+
+    /// Whether the caret's block sits inside a code block.
+    pub fn in_code_block(&self) -> bool {
+        self.focused()
+            .is_some_and(|block| block.kind == Block::Code)
+    }
+
+    // The blocks a selection covers: every block a selection in the read text touches, else the
+    // block the keyboard stands in.
+    pub(super) fn selected_blocks(&self) -> Vec<String> {
+        if !self.chosen.is_empty() {
+            let mut ids = Vec::new();
+
+            for piece in &self.chosen {
+                if !ids.contains(&piece.block) {
+                    ids.push(piece.block.clone());
+                }
+            }
+
+            return ids;
+        }
+
+        self.focused_block.iter().cloned().collect()
+    }
+
+    /// The kind every selected block has, or none when the selection takes in more than one kind.
+    pub fn selection_kind(&self) -> Option<Block> {
+        let mut kinds = self.selected_blocks().into_iter().filter_map(|id| {
+            self.blocks
+                .iter()
+                .find(|block| block.id == id)
+                .map(|block| block.kind)
+        });
+        let first = kinds.next()?;
+
+        kinds.all(|kind| kind == first).then_some(first)
+    }
+
+    /// The kind of the first block the selection touches, so a menu draws its icon beside
+    /// Multiple types.
+    pub fn selection_lead(&self) -> Block {
+        self.selected_blocks()
+            .first()
+            .and_then(|id| self.blocks.iter().find(|block| &block.id == id))
+            .map_or(Block::Text, |block| block.kind)
+    }
+
+    /// The element key of the bullet or numbered list the block sits in, when it sits in one.
+    pub fn list_key(&self, id: &str) -> Option<String> {
+        let index = self.blocks.iter().position(|block| block.id == id)?;
+        let kind = self.blocks[index].kind;
+
+        if !matches!(kind, Block::Bullet | Block::Numbered) {
+            return None;
+        }
+
+        let mut start = index;
+
+        while start > 0 && self.blocks[start - 1].kind == kind {
+            start -= 1;
+        }
+
+        Some(format!("list-{}", self.blocks[start].id))
+    }
+
+    /// Whether the block is the only item of its list.
+    pub fn list_single(&self, id: &str) -> bool {
+        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
+            return false;
+        };
+        let kind = self.blocks[index].kind;
+
+        if !matches!(kind, Block::Bullet | Block::Numbered) {
+            return false;
+        }
+
+        let before = index
+            .checked_sub(1)
+            .is_some_and(|at| self.blocks[at].kind == kind);
+        let after = self
+            .blocks
+            .get(index + 1)
+            .is_some_and(|block| block.kind == kind);
+
+        !before && !after
+    }
+
+    /// Removes the text a selection across blocks covers, or replaces it with `insert`, and
+    /// leaves the caret at the join. Answers whether it changed anything.
+    pub fn replace_selection(&mut self, insert: &str, tx: &mut rune::Tx) -> bool {
+        if self.chosen.is_empty() {
+            return false;
+        }
+
+        self.selection_marks.clear();
+        self.selection_text.clear();
+        self.restored_marks.clear();
+        self.restored_text.clear();
+        let chosen = std::mem::take(&mut self.chosen);
+        let kit = crate::theme::kit(true);
+        let mut by_block: Vec<(String, Vec<(usize, usize)>)> = Vec::new();
+
+        for piece in chosen {
+            if let Some((_, ranges)) = by_block.iter_mut().find(|(id, _)| *id == piece.block) {
+                ranges.push((piece.from, piece.to));
+            } else {
+                by_block.push((piece.block, vec![(piece.from, piece.to)]));
+            }
+        }
+
+        let Some(first_index) = self
+            .blocks
+            .iter()
+            .position(|block| by_block.iter().any(|(id, _)| *id == block.id))
+        else {
+            tx.clear_text_selection();
+
+            return false;
+        };
+
+        let first_id = self.blocks[first_index].id.clone();
+        let mut next_blocks = Vec::with_capacity(self.blocks.len());
+        let mut first_kept = false;
+        let mut caret = 0;
+        let mut before_first: Option<String> = None;
+        let mut after_first: Option<(String, usize)> = None;
+
+        for (index, mut block) in self.blocks.drain(..).enumerate() {
+            let Some((_, ranges)) = by_block.iter().find(|(id, _)| *id == block.id) else {
+                if index < first_index {
+                    before_first = Some(block.id.clone());
+                } else if after_first.is_none() {
+                    let read = markdown::block_read(block.kind, &block.edit.text, &kit);
+                    let at = read.raw_at(&block.edit.text, 0);
+
+                    after_first = Some((block.id.clone(), at));
+                }
+
+                next_blocks.push(block);
+                continue;
+            };
+
+            let text = block.edit.text.clone();
+            let len = text.len();
+            let mut ranges: Vec<(usize, usize)> = ranges
+                .iter()
+                .map(|(from, to)| ((*from).min(len), (*to).min(len)))
+                .filter(|(from, to)| from < to)
+                .collect();
+
+            ranges.sort_by_key(|(from, _)| *from);
+            let mut merged: Vec<(usize, usize)> = Vec::new();
+
+            for (from, to) in ranges {
+                match merged.last_mut() {
+                    Some(last) if from <= last.1 => last.1 = last.1.max(to),
+                    _ => merged.push((from, to)),
+                }
+            }
+
+            if merged.is_empty() {
+                if index < first_index {
+                    before_first = Some(block.id.clone());
+                } else if index > first_index && after_first.is_none() {
+                    let read = markdown::block_read(block.kind, &block.edit.text, &kit);
+                    let at = read.raw_at(&block.edit.text, 0);
+
+                    after_first = Some((block.id.clone(), at));
+                }
+
+                next_blocks.push(block);
+                continue;
+            }
+
+            let read = markdown::block_read(block.kind, &text, &kit);
+            let whole_from = read.raw_at(&text, 0);
+            let whole_to = read.raw_end(&text, read.shown.len());
+            let covers_all = whole_from < whole_to
+                && merged.first().is_some_and(|(from, _)| *from <= whole_from)
+                && merged.last().is_some_and(|(_, to)| *to >= whole_to);
+            let is_first = index == first_index;
+
+            if is_first && !insert.is_empty() {
+                let at = merged.first().map_or(0, |(from, _)| *from);
+                let (next, at) = match covers_all {
+                    true => (insert.to_string(), insert.len()),
+                    false => {
+                        let mut next = text;
+
+                        for (from, to) in merged.iter().rev() {
+                            next.replace_range(*from..*to, "");
+                        }
+
+                        let at = at.min(next.len());
+
+                        next.insert_str(at, insert);
+                        (next, at + insert.len())
+                    }
+                };
+
+                block.edit.amend_text(next);
+                block.edit.set_selection(at, at);
+                caret = at;
+                first_kept = true;
+                next_blocks.push(block);
+                continue;
+            }
+
+            if covers_all {
+                continue;
+            }
+
+            let mut next = text;
+
+            for (from, to) in merged.iter().rev() {
+                next.replace_range(*from..*to, "");
+            }
+
+            let at = merged.first().map_or(0, |(from, _)| *from);
+
+            if is_first {
+                block.edit.amend_text(next);
+                block.edit.set_selection(at, at);
+                caret = at;
+                first_kept = true;
+                next_blocks.push(block);
+                continue;
+            }
+
+            // The words left after a selection that ends mid-block belong to the same line as
+            // the words it left before it began, so they join the kept first block.
+            if first_kept {
+                if let Some(kept) = next_blocks.iter_mut().find(|block| block.id == first_id) {
+                    let mut joined = kept.edit.text.clone();
+
+                    joined.push_str(&next);
+                    kept.edit.amend_text(joined);
+                    kept.edit.set_selection(caret, caret);
+                }
+
+                continue;
+            }
+
+            block.edit.amend_text(next);
+            let at = at.min(block.edit.text.len());
+
+            block.edit.set_caret(at);
+
+            if index > first_index && after_first.is_none() {
+                after_first = Some((block.id.clone(), at));
+            }
+
+            next_blocks.push(block);
+        }
+
+        self.blocks = next_blocks;
+
+        let target = match first_kept {
+            true => Some((first_id, caret)),
+            false => match after_first {
+                Some((id, at)) => Some((id, at)),
+                None => before_first.map(|id| {
+                    let len = self
+                        .blocks
+                        .iter()
+                        .find(|block| block.id == id)
+                        .map_or(0, |block| block.edit.text.len());
+
+                    (id, len)
+                }),
+            },
+        };
+
+        if self.blocks.is_empty() {
+            let fresh = self.fresh_block();
+
+            self.blocks.push(fresh);
+        }
+
+        let (id, at) = match target {
+            Some((id, at)) if self.blocks.iter().any(|block| block.id == id) => (id, at),
+            _ => {
+                let block = &self.blocks[0];
+
+                (block.id.clone(), block.edit.text.len())
+            }
+        };
+
+        self.focus_block(&id, at);
+        self.only_block_focus(&id);
+        self.menu_closed = true;
+        self.menu_ready = false;
+        self.menu_spot.set(None);
+        self.menu_seen = self.selection_signature();
+        tx.clear_text_selection();
+        self.pending_typing =
+            (!insert.is_empty()).then(|| (id.clone(), insert.chars().any(char::is_whitespace)));
+
+        true
+    }
+
+    /// The focused block when it holds a block and no words yet: the block a placeholder names.
+    pub fn empty_block(&self) -> Option<Block> {
+        let block = self.focused()?;
+
+        if block.edit.anchor != block.edit.focus {
+            return None;
+        }
+
+        match block.kind {
+            Block::Text | Block::Image | Block::Video => None,
+            _ => block.edit.text.trim().is_empty().then_some(block.kind),
+        }
+    }
+
+    /// Backspace in an empty block takes the block off and leaves a text block behind. Answers
+    /// whether the key was consumed.
+    pub fn drop_empty_block(&mut self) -> bool {
+        if self.empty_block().is_none() {
+            return false;
+        }
+
+        if let Some(block) = self.focused_mut() {
+            block.kind = Block::Text;
+            block.raw_kind = None;
+            block.edit.amend_text("");
+            block.edit.set_caret(0);
+        }
+
+        true
+    }
+
+    /// Enter splits the focused block at the caret: what follows starts a new block under it, a
+    /// list item continuing its list and everything else starting as text.
+    pub fn split_block(&mut self, id: &str) {
+        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
+            return;
+        };
+        let (a, b, right_kind) = {
+            let block = &self.blocks[index];
+            let a = block.edit.anchor.min(block.edit.focus);
+            let b = block.edit.anchor.max(block.edit.focus);
+            let kind = match block.kind {
+                Block::Bullet => Block::Bullet,
+                Block::Numbered => Block::Numbered,
+                _ => Block::Text,
+            };
+
+            (a, b, kind)
+        };
+        let text = self.blocks[index].edit.text.clone();
+        let left = text[..a].to_string();
+        let right = text[b..].to_string();
+
+        self.blocks[index].edit.amend_text(left.clone());
+        self.blocks[index].edit.set_caret(left.len());
+
+        let new_id = self.new_block_id();
+        let mut edit = TextEdit::new(&right);
+
+        edit.set_caret(0);
+        self.blocks.insert(
+            index + 1,
+            LiveBlock {
+                id: new_id.clone(),
+                kind: right_kind,
+                raw_kind: None,
+                edit,
+                region: None,
+                owner: None,
+                alt: None,
+            },
+        );
+        self.focused_block = Some(new_id.clone());
+        self.pending_focus = Some(new_id);
+    }
+
+    /// Backspace at the head of a block joins it to the one above and puts the caret at the join.
+    /// After a kind that cannot join, it only steps up into that block's end.
+    pub fn backspace_at_start(&mut self, id: &str) -> bool {
+        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
+            return false;
+        };
+
+        if index == 0 {
+            return false;
+        }
+
+        let block = &self.blocks[index];
+
+        if block.edit.anchor != block.edit.focus || block.edit.focus != 0 {
+            return false;
+        }
+
+        let previous = &self.blocks[index - 1];
+
+        match previous.kind {
+            Block::Code | Block::Table | Block::Image | Block::Video => {
+                let end = previous.edit.text.len();
+                let previous_id = previous.id.clone();
+
+                self.focus_block(&previous_id, end);
+
+                true
+            }
+            _ => {
+                let joined_at = self.blocks[index - 1].edit.text.len();
+                let tail = self.blocks[index].edit.text.clone();
+                let mut head = self.blocks[index - 1].edit.text.clone();
+
+                head.push_str(&tail);
+                self.blocks[index - 1].edit.amend_text(head);
+                self.blocks.remove(index);
+
+                let previous_id = self.blocks[index - 1].id.clone();
+
+                self.focus_block(&previous_id, joined_at);
+
+                true
+            }
+        }
+    }
+
+    /// Whether the caret stands on the first line of its block.
+    pub fn caret_first_line(&self, id: &str) -> bool {
+        self.blocks
+            .iter()
+            .find(|block| block.id == id)
+            .is_some_and(|block| {
+                !block.edit.text[..block.edit.focus.min(block.edit.text.len())].contains('\n')
+            })
+    }
+
+    /// Whether the caret stands on the last line of its block.
+    pub fn caret_last_line(&self, id: &str) -> bool {
+        self.blocks
+            .iter()
+            .find(|block| block.id == id)
+            .is_some_and(|block| {
+                !block.edit.text[block.edit.focus.min(block.edit.text.len())..].contains('\n')
+            })
+    }
+
+    /// Moves the caret to the block above or below, keeping the column it stood in.
+    pub fn move_focus(&mut self, id: &str, by: isize) -> bool {
+        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
+            return false;
+        };
+        let target = index as isize + by;
+
+        if target < 0 || target as usize >= self.blocks.len() {
+            return false;
+        }
+
+        let target = target as usize;
+        let column = {
+            let text = &self.blocks[index].edit.text;
+            let at = self.blocks[index].edit.focus.min(text.len());
+            let start = text[..at].rfind('\n').map_or(0, |found| found + 1);
+
+            at - start
+        };
+        let (line_start, line_end) = {
+            let text = &self.blocks[target].edit.text;
+
+            match by {
+                -1 => {
+                    let start = text.rfind('\n').map_or(0, |found| found + 1);
+
+                    (start, text.len())
+                }
+                _ => {
+                    let end = text.find('\n').unwrap_or(text.len());
+
+                    (0, end)
+                }
+            }
+        };
+        let caret = (line_start + column).min(line_end);
+        let target_id = self.blocks[target].id.clone();
+
+        self.focus_block(&target_id, caret);
+
+        true
+    }
+
+    // The title takes a name the row came back with, unless the person is typing in it.
+    pub(super) fn follow_title(&mut self) {
+        let held = self
+            .open
+            .clone()
+            .and_then(|id| self.name_of(&Row::Document(id)));
+
+        if let Some(name) = held
+            && self.title.text == self.title_name
+            && name != self.title_name
+        {
+            // A name that lands while the field holds the keyboard keeps it, and the whole name
+            // stays taken, so the next keystroke replaces it.
+            let typing = self.title.focused;
+
+            self.title = TextEdit::new(&name);
+            self.title.focused = typing;
+            self.title_name = name;
+            self.title_sent = None;
+
+            if typing {
+                let len = self.title.text.len();
+
+                self.title.set_selection(0, len);
+            }
+        }
+    }
+
+    /// Saves the title's name, which is the name the tree, the tab and the search read. Called
+    /// when the keyboard leaves the title field, and on Enter.
+    pub fn commit_title(&mut self) {
+        let Some(id) = self.open.clone() else {
+            return;
+        };
+
+        if self.title.text.trim().is_empty() {
+            // A document always has a name, so an emptied title goes back to the one it had.
+            self.title = TextEdit::new(&self.title_name);
+
+            return;
+        }
+
+        let name = self.title.text.trim().to_string();
+
+        if name == self.title_name || self.title_sent.as_deref() == Some(name.as_str()) {
+            return;
+        }
+
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let screen = self.handle();
+        let typed = name.clone();
+
+        self.title_sent = Some(name.clone());
+
+        sync::runtime().spawn(async move {
+            let result =
+                sync::ask(async move { http::documents::rename(&base, &id, &typed).await }).await;
+
+            screen.update_if(move |s, _| {
+                // A slower answer for a name the person already changed again is dropped.
+                if s.title_sent.as_deref() != Some(name.as_str()) {
+                    return false;
+                }
+
+                match result {
+                    Ok(_) => {
+                        s.title_name = name;
+                        s.title_sent = None;
+                        s.fresh = None;
+                        s.refresh();
+                    }
+                    Err(error) => {
+                        s.fail(error);
+                    }
+                }
+
+                true
+            });
+        });
+    }
+
+    /// Escape in the title takes back a document that was never named. The title holding the name
+    /// the row came with is what "never named" means now.
+    pub fn cancel_title(&mut self) {
+        let Some(id) = self.open.clone() else {
+            return;
+        };
+        let row = Row::Document(id.clone());
+
+        if self.title.text.trim() != self.title_name
+            || self.fresh.take().filter(|fresh| *fresh == row).is_none()
+        {
+            return;
+        }
+
+        self.open = None;
+        self.delete_document(id);
+    }
+}
