@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import { createServer } from 'node:http'
+import { pathToFileURL } from 'node:url'
 
 // A model that answers one tool call and then a line of text, so a flow can run an agent
 // without a key. It prints its own url and is killed with its parent.
@@ -14,9 +15,9 @@ const CARD = process.env.STUB_CARD ?? ''
 const DELAY = Number(process.env.STUB_DELAY ?? 0)
 
 type Body = { messages?: unknown }
-type Message = { role?: string; content?: unknown; tool_calls?: unknown[] }
+export type Message = { role?: string; content?: unknown; tool_calls?: unknown[] }
 
-function completion(message: Message) {
+export function completion(message: Message) {
   return {
     id: 'chatcmpl-stub',
     object: 'chat.completion',
@@ -27,7 +28,7 @@ function completion(message: Message) {
   }
 }
 
-function call(id: string, name: string, args: unknown): Message {
+export function call(id: string, name: string, args: unknown): Message {
   return {
     role: 'assistant',
     content: null,
@@ -131,6 +132,10 @@ const server = createServer((request, response) => {
   })
 })
 
-server.listen(0, '127.0.0.1', () => {
-  console.log(`http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`)
-})
+const entry = process.argv[1]
+
+if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
+  server.listen(0, '127.0.0.1', () => {
+    console.log(`http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`)
+  })
+}

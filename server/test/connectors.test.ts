@@ -1,82 +1,22 @@
 import type { AddressInfo } from 'node:net'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { BOARD_LINK, CARD, CARD_LINK, COMMENTS, ID, PLANTED, PLANTED_ID } from './trello-card.ts'
-
-// Every request the connector makes, so a test can count them.
-const asked: { path: string; key: string | null }[] = []
+import type { Source } from '../src/connectors/sources.ts'
+import { createTrello } from './stub-trello.ts'
+import { client } from './support.ts'
+import { BOARD_LINK, CARD_LINK, ID, PLANTED_ID } from './trello-card.ts'
 
 // A Trello that holds one card and one board, and refuses a key that is not `good`.
-const trello = createServer((request, response) => {
-  const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-  const key = url.searchParams.get('key')
+const stub = createTrello({ key: 'good', token: 'token-1' })
+const asked = stub.asked
 
-  asked.push({ path: url.pathname, key })
-
-  const answer = (body: unknown) => {
-    response.setHeader('content-type', 'application/json')
-    response.end(JSON.stringify(body))
-  }
-
-  if (key !== 'good') {
-    response.statusCode = 401
-    answer({ message: 'invalid key' })
-
-    return
-  }
-
-  if (url.pathname === '/1/members/me') {
-    return answer({ username: 'ana' })
-  }
-
-  if (url.pathname === `/1/cards/${ID}`) {
-    // A card takes `members` as a boolean, as Trello does, so a bad filter fails the read here.
-    const members = url.searchParams.get('members')
-
-    if (members !== null && members !== 'true' && members !== 'false') {
-      response.statusCode = 400
-      answer({ message: 'invalid value for members' })
-
-      return
-    }
-
-    return answer(CARD)
-  }
-
-  if (url.pathname === `/1/cards/${ID}/actions`) {
-    return answer(COMMENTS)
-  }
-
-  if (url.pathname === `/1/cards/${PLANTED_ID}`) {
-    return answer(PLANTED)
-  }
-
-  if (url.pathname === '/1/boards/bDb12XyZ/lists') {
-    return answer([
-      { id: 'l1', name: 'Doing' },
-      { id: 'l2', name: 'Done' },
-    ])
-  }
-
-  if (url.pathname === '/1/boards/bDb12XyZ/cards') {
-    return answer([
-      { name: 'Ship it', shortUrl: CARD_LINK, idList: 'l1' },
-      { name: 'Shipped', shortUrl: 'https://trello.com/c/zZz99', idList: 'l2' },
-    ])
-  }
-
-  response.statusCode = 404
-  answer({})
-})
-
-await new Promise<void>((resolve) => trello.listen(0, '127.0.0.1', resolve))
+await new Promise<void>((resolve) => stub.server.listen(0, '127.0.0.1', resolve))
 
 // The connector calls the real host, and this harness is what points it here instead.
-process.env.STUB_TRELLO = `http://127.0.0.1:${(trello.address() as AddressInfo).port}`
+process.env.STUB_TRELLO = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`
 await import('./fake-trello.ts')
 
 process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-connectors-'))
@@ -87,25 +27,14 @@ const { listCards, readCard } = await import('../src/connectors/trello.ts')
 const { ExternalResource } = await import('../src/db/entities/ExternalResource.ts')
 
 const app = await start()
+const call = client(app)
 
 after(async () => {
-  trello.close()
+  stub.server.close()
   await app.stop()
 })
 
-type Answer = { status: number; body: Record<string, unknown> }
 type Held = { id: string; name: string; source: string; values: Record<string, string> }
-
-async function call(method: string, path: string, payload?: unknown): Promise<Answer> {
-  const response = await fetch(`${app.url}${path}`, {
-    method,
-    headers: payload === undefined ? {} : { 'content-type': 'application/json' },
-    body: payload === undefined ? undefined : JSON.stringify(payload),
-  })
-  const text = await response.text()
-
-  return { status: response.status, body: text === '' ? {} : JSON.parse(text) }
-}
 
 async function held(): Promise<Held[]> {
   const { body } = await call('GET', '/connectors')
@@ -295,6 +224,33 @@ test('a service this build does not know is refused', async () => {
 
   assert.equal(refused.status, 400)
   assert.equal((refused.body.error as { code: string }).code, 'unknown_source')
+})
+
+test('a row holding an unknown service is refused instead of failing', async () => {
+  await device()
+  const { Connector } = await import('../src/db/entities/Connector.ts')
+  const { newId } = await import('../src/db/ids.ts')
+  const id = newId<'Connector'>()
+  const unknown: string = 'jira'
+
+  await app.orm.em.fork().insert(Connector, {
+    id,
+    ownerId: app.owner,
+    source: unknown as Source,
+    name: 'Old',
+    values: {},
+    createdAt: new Date(),
+  })
+
+  const saved = await call('PATCH', `/connectors/${id}`, { values: { key: 'x' } })
+
+  assert.equal(saved.status, 400)
+  assert.equal((saved.body.error as { code: string }).code, 'unknown_source')
+
+  const checked = await call('POST', `/connectors/${id}/check`, { values: {} })
+
+  assert.equal(checked.status, 400)
+  assert.equal((checked.body.error as { code: string }).code, 'unknown_source')
 })
 
 test('a rename onto a taken name takes the next free one', async () => {
