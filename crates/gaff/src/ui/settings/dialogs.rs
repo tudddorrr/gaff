@@ -1,22 +1,74 @@
-use rune::{El, TextEdit, Tx, col, el, icon, row, text};
+use rune::{El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Dialog, Kit};
 
 use crate::http::agent::Check as Asked;
 use crate::http::connector::Check;
-use crate::icons as marks;
 use crate::screen::{Field, Screen};
 use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 
 use super::forms::{
-    Look, Tone, button, console_link, effort_picker, eye, field, field_input, field_with,
-    model_picker, multiline,
+    DIALOG_PAD, Look, Tone, button, console_link, effort_picker, eye, field, field_box,
+    field_input, field_with, model_picker, multiline, outward_link,
 };
 
 /// One layer of dialogs over the page: the agent form, and the connector's.
 pub fn dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
     agent_dialog(s, k, layer);
     connector_dialog(s, k, layer);
+}
+
+enum Outcome<'a> {
+    Ok,
+    Refused(&'a str),
+    Unreachable,
+}
+
+/// What a check answered, and the line it draws under the form. A check still running says so.
+fn show_outcome(
+    mut body: El,
+    k: &Kit,
+    key: &str,
+    who: &str,
+    result: Option<Outcome<'_>>,
+    checking: bool,
+) -> El {
+    if let Some(result) = result {
+        let (message, color) = match result {
+            Outcome::Ok => (Message::Checked, k.c.success.fg),
+            Outcome::Refused(status) => (
+                Message::Refused {
+                    who: who.to_string(),
+                    status: status.to_string(),
+                },
+                k.c.danger.fg,
+            ),
+            Outcome::Unreachable => (
+                Message::Silent {
+                    who: who.to_string(),
+                },
+                k.c.danger.fg,
+            ),
+        };
+
+        body = body.child(
+            text(words::text(message).into_owned())
+                .key(key)
+                .font(k.ty.small)
+                .color(color),
+        );
+    }
+
+    if checking {
+        body = body.child(
+            text(words::text(Message::Checking).into_owned())
+                .key(key)
+                .font(k.ty.small)
+                .color(k.c.text_muted),
+        );
+    }
+
+    body
 }
 
 /// The form an agent's pencil opens, and the one Add agent opens under the subscription a person
@@ -45,9 +97,9 @@ fn agent_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
         .gap(space::LG)
         .child(field(
             k,
+            "field-name",
             Message::Name,
             &form.name,
-            None,
             s.error(Field::Name),
             Some(Message::NameHint),
             |s: &mut Screen| {
@@ -67,9 +119,9 @@ fn agent_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
 
     body = body.child(multiline(
         k,
+        "field-instructions",
         Message::Instructions,
         &form.instructions,
-        None,
         Some(Message::InstructionsHint),
         |s: &mut Screen| &mut s.form.as_mut().expect("the form is open").instructions,
     ));
@@ -80,10 +132,10 @@ fn agent_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
         .gap(space::SM)
         .child(field_with(
             k,
+            "field-api-key",
             Message::ApiKey,
             &form.key,
             Look {
-                note: None,
                 error: s.error(Field::Key),
                 hint: None,
                 secure: !form.reveal,
@@ -118,53 +170,13 @@ fn agent_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
     body = body.child(keys);
 
     // What the check answered, standing under the key it was about.
-    match &form.result {
-        Some(Asked::Ok) => {
-            body = body.child(
-                text(words::text(Message::Checked).into_owned())
-                    .key("agent-result")
-                    .font(k.ty.small)
-                    .color(k.c.success.fg),
-            );
-        }
-        Some(Asked::Refused { status }) => {
-            body = body.child(
-                text(
-                    words::text(Message::Refused {
-                        who: provider.clone(),
-                        status: status.clone(),
-                    })
-                    .into_owned(),
-                )
-                .key("agent-result")
-                .font(k.ty.small)
-                .color(k.c.danger.fg),
-            );
-        }
-        Some(Asked::Unreachable) => {
-            body = body.child(
-                text(
-                    words::text(Message::Silent {
-                        who: provider.clone(),
-                    })
-                    .into_owned(),
-                )
-                .key("agent-result")
-                .font(k.ty.small)
-                .color(k.c.danger.fg),
-            );
-        }
-        None => {}
-    }
-
-    if form.checking {
-        body = body.child(
-            text(words::text(Message::Checking).into_owned())
-                .key("agent-result")
-                .font(k.ty.small)
-                .color(k.c.text_muted),
-        );
-    }
+    let result = match &form.result {
+        Some(Asked::Ok) => Some(Outcome::Ok),
+        Some(Asked::Refused { status }) => Some(Outcome::Refused(status.as_str())),
+        Some(Asked::Unreachable) => Some(Outcome::Unreachable),
+        None => None,
+    };
+    body = show_outcome(body, k, "agent-result", &provider, result, form.checking);
 
     let foot = dialog_foot(
         k,
@@ -173,11 +185,9 @@ fn agent_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
         |s: &mut Screen, _| s.close_form(),
         |s: &mut Screen, _| s.save_agent(),
     );
-    let mut own = Vec::new();
-
     form_dialog(
         k,
-        &mut own,
+        layer,
         "agent-dialog",
         title,
         |s: &mut Screen| s.close_form(),
@@ -185,7 +195,6 @@ fn agent_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
         foot,
     );
 
-    layer.extend(own);
     layer.extend(openings);
 }
 
@@ -237,6 +246,16 @@ fn form_dialog(
     body: El,
     foot: El,
 ) {
+    let mut dialog_kit = k.clone();
+    let base = k
+        .metrics
+        .dialog
+        .unwrap_or_else(|| rune_kit::DialogMetrics::kit(k));
+    dialog_kit.metrics.dialog = Some(rune_kit::DialogMetrics {
+        padding: DIALOG_PAD,
+        ..base
+    });
+
     Dialog::new(key, title)
         .open(true)
         .fit()
@@ -246,7 +265,7 @@ fn form_dialog(
         .footer(foot)
         .on_close(close)
         .child(body)
-        .build(k, layer);
+        .build(&dialog_kit, layer);
 }
 
 /// The dialog a connector's pencil opens: the name, the service's boxes, what a check answered,
@@ -279,9 +298,9 @@ fn connector_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
         .gap(space::LG)
         .child(field(
             k,
+            "field-name",
             Message::Name,
             &edit.name,
-            None,
             match edit.unnamed {
                 true => Some(Message::Required),
                 false => None,
@@ -393,55 +412,23 @@ fn connector_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
     }
 
     // What the check answered when it named no box, and the line a check that never got there says.
-    match &edit.result {
-        Some(Check::Ok) => {
-            body = body.child(
-                text(words::text(Message::Checked).into_owned())
-                    .key("dialog-result")
-                    .font(k.ty.small)
-                    .color(k.c.success.fg),
-            );
-        }
-        Some(Check::Refused { status, field }) => {
-            if field.is_none() {
-                body = body.child(
-                    text(
-                        words::text(Message::Refused {
-                            who: edit.service.clone(),
-                            status: status.clone(),
-                        })
-                        .into_owned(),
-                    )
-                    .key("dialog-result")
-                    .font(k.ty.small)
-                    .color(k.c.danger.fg),
-                );
-            }
-        }
-        Some(Check::Unreachable) => {
-            body = body.child(
-                text(
-                    words::text(Message::Silent {
-                        who: edit.service.clone(),
-                    })
-                    .into_owned(),
-                )
-                .key("dialog-result")
-                .font(k.ty.small)
-                .color(k.c.danger.fg),
-            );
-        }
-        None => {}
-    }
-
-    if edit.checking {
-        body = body.child(
-            text(words::text(Message::Checking).into_owned())
-                .key("dialog-result")
-                .font(k.ty.small)
-                .color(k.c.text_muted),
-        );
-    }
+    let result = match &edit.result {
+        Some(Check::Ok) => Some(Outcome::Ok),
+        Some(Check::Refused {
+            status,
+            field: None,
+        }) => Some(Outcome::Refused(status.as_str())),
+        Some(Check::Unreachable) => Some(Outcome::Unreachable),
+        _ => None,
+    };
+    body = show_outcome(
+        body,
+        k,
+        "dialog-result",
+        &edit.service,
+        result,
+        edit.checking,
+    );
 
     form_dialog(
         k,
@@ -458,34 +445,18 @@ fn connector_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
 /// box still empty says which one to fill and opens nothing.
 fn step_link(k: &Kit, label: &str, href: &str) -> El {
     let href = href.to_string();
+    let label = words::text(Message::Field(label.to_string())).into_owned();
 
-    row()
-        .key("step-link")
-        .role("button")
-        .label(words::text(Message::Field(label.to_string())).into_owned())
-        .gap(space::XS)
-        .items_center()
-        .cursor(rune::Cursor::Pointer)
-        .on_press(move |s: &mut Screen, tx: &mut Tx| {
-            match s.link(&href) {
-                Some(url) => {
-                    let _ = tx.open_url(&url);
-                }
-                None => s.need_api_key(),
+    outward_link(k, "step-link", label, move |s: &mut Screen, tx: &mut Tx| {
+        match s.link(&href) {
+            Some(url) => {
+                let _ = tx.open_url(&url);
             }
+            None => s.need_api_key(),
+        }
 
-            tx.instant();
-        })
-        .child(
-            text(words::text(Message::Field(label.to_string())).into_owned())
-                .font(k.ty.ui)
-                .color(k.c.text_accent),
-        )
-        .child(
-            icon(&marks::EXTERNAL, theme::font::SM)
-                .color(k.c.text_accent)
-                .a11y_hidden(),
-        )
+        tx.instant();
+    })
 }
 
 /// The box a step fills: no label row, because the step over it says what it is.
@@ -519,21 +490,10 @@ fn input_box(
         },
     );
 
-    let mut box_el = row()
-        .key("field-box")
-        .w_full()
-        .h(theme::space::XXXL)
-        .px(space::MD)
-        // Air before a control at the box's end, so a long value never runs into the eye.
-        .gap(space::SM)
-        .items_center()
-        .radius(k.radius.sm)
-        .fill(k.c.bg_base)
-        .child(input);
+    let box_el = field_box(k, "field-box", false).child(input);
 
-    if let Some(trailing) = trailing {
-        box_el = box_el.child(trailing);
+    match trailing {
+        Some(trailing) => box_el.child(trailing),
+        None => box_el,
     }
-
-    box_el
 }

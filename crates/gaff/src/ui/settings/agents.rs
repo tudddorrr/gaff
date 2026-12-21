@@ -7,7 +7,7 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 
 use super::forms::{Tone, button, mark_button};
-use super::top;
+use super::{empty, group, top};
 
 // The page: the Add agent button at its head, then one group per subscription that holds a row.
 // A device with no agent says what one is, and grows the button from the middle of the page.
@@ -16,7 +16,17 @@ pub(super) fn agents(s: &Screen, k: &Kit) -> El {
     let page = col().key("agent-page").w_full().gap(space::XXL);
 
     if s.agents.is_empty() {
-        return page.child(row().grow(1.0).child(agent_empty(s, k)));
+        let action = row()
+            .mt(space::MD)
+            .child(subscriptions(s).trigger(add_button(k)).build_trigger(k));
+
+        return page.child(row().grow(1.0).child(empty(
+            k,
+            "agent-empty",
+            Message::NoAgentsYet,
+            Message::NoAgentText,
+            Some(action),
+        )));
     }
 
     for provider in s.providers() {
@@ -26,34 +36,12 @@ pub(super) fn agents(s: &Screen, k: &Kit) -> El {
             continue;
         }
 
-        let mut group = col()
-            .key(format!("group/{}", provider.name))
-            .w_full()
-            .gap(space::SM)
-            .child(
-                row()
-                    .key("group-head")
-                    .w_full()
-                    .h(theme::ROW_HEIGHT)
-                    .px(space::SM)
-                    .items_center()
-                    .child(
-                        text(provider.name.clone())
-                            .font(rune::TextStyle {
-                                weight: 600.0,
-                                ..k.ty.ui
-                            })
-                            .color(k.c.text_base),
-                    ),
-            );
-        let mut listed = col().key("group-rows").w_full().gap(space::XS);
+        let listed = rows
+            .into_iter()
+            .map(|agent| agent_row(s, k, agent))
+            .collect();
 
-        for agent in rows {
-            listed = listed.child(agent_row(s, k, agent));
-        }
-
-        group = group.child(listed);
-        groups = groups.child(group);
+        groups = groups.child(group(k, &provider.name, listed));
     }
 
     page.child(top(subscriptions(s)
@@ -78,7 +66,6 @@ pub(super) fn subscriptions(s: &Screen) -> Menu {
         .open(s.adding)
         .placement(rune_kit::Placement::BottomEnd)
         .padding(space::SM)
-        // The same width and gap the services menu keeps, so the two menus look alike.
         .min_width(theme::MENU)
         .gutter(space::XS)
         .on_close(|s: &mut Screen| s.stop_adding());
@@ -175,36 +162,5 @@ fn agent_row(s: &Screen, k: &Kit, agent: &crate::http::Agent) -> El {
                         tx.instant();
                     },
                 )),
-        )
-}
-
-// A device with no agent yet: what one does, and the button that makes one. The button stands in
-// the middle with the words, because the page's own head has nothing to hold.
-fn agent_empty(s: &Screen, k: &Kit) -> El {
-    col()
-        .key("agent-empty")
-        .w_full()
-        .grow(1.0)
-        .items_center()
-        .justify_center()
-        .gap(space::SM)
-        .child(
-            text(words::text(Message::NoAgentsYet).into_owned())
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base),
-        )
-        .child(
-            text(words::text(Message::NoAgentText).into_owned())
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .wrap()
-                .w_full()
-                .max_w(theme::MENU * 2.0)
-                .align(rune::Align::Center),
-        )
-        .child(
-            row()
-                .mt(space::MD)
-                .child(subscriptions(s).trigger(add_button(k)).build_trigger(k)),
         )
 }

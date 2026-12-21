@@ -1,4 +1,4 @@
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::Kit;
 use rune_kit::shell::SidebarRow;
 
@@ -14,7 +14,7 @@ mod dialogs;
 mod forms;
 
 use agents::{agents, subscriptions};
-use connectors::connectors;
+use connectors::{connectors, services};
 pub use dialogs::dialog;
 
 /// The settings page holds the window: a bar with the way back, a rail of pages, one column of
@@ -101,6 +101,65 @@ fn column(s: &Screen, k: &Kit) -> El {
     }
 }
 
+/// One group the page lists: the name over the rows it holds.
+pub(super) fn group(k: &Kit, name: &str, rows: Vec<El>) -> El {
+    let mut listed = col().key("group-rows").w_full().gap(space::XS);
+
+    for child in rows {
+        listed = listed.child(child);
+    }
+
+    col()
+        .key(format!("group/{name}"))
+        .w_full()
+        .gap(space::SM)
+        .child(
+            row()
+                .key("group-head")
+                .w_full()
+                .h(theme::ROW_HEIGHT)
+                .px(space::SM)
+                .items_center()
+                .child(
+                    text(name.to_string())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base),
+                ),
+        )
+        .child(listed)
+}
+
+/// A page with no row yet: what one does, and the button that makes one when the page has none at
+/// its head.
+pub(super) fn empty(k: &Kit, key: &str, title: Message, body: Message, action: Option<El>) -> El {
+    let empty = col()
+        .key(key)
+        .w_full()
+        .grow(1.0)
+        .items_center()
+        .justify_center()
+        .gap(space::SM)
+        .child(
+            text(words::text(title).into_owned())
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base),
+        )
+        .child(
+            text(words::text(body).into_owned())
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .wrap()
+                .w_full()
+                .max_w(theme::MENU * 2.0)
+                .align(rune::Align::Center),
+        );
+
+    match action {
+        Some(action) => empty.child(action),
+        None => empty,
+    }
+}
+
 // The page's own bar: the one button that starts a row, at its trailing edge.
 pub(super) fn top(button: El) -> El {
     row()
@@ -109,100 +168,18 @@ pub(super) fn top(button: El) -> El {
         .h(theme::space::XXXL)
         .px(space::SM)
         .justify_end()
-        .child(row().child(button))
+        .child(button)
 }
 
 /// The subscriptions an agent can be added under, or the services a connector can be added for,
 /// under the button that opened them. A press outside closes the menu, and so does a choice.
 pub fn menu(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
-    if s.page == Page::Agents {
-        if s.adding {
-            subscriptions(s).build_overlay(k, layer);
-        }
-
-        return;
-    }
-
     if !s.adding {
         return;
     }
 
-    let mut panel = col()
-        .key("add-menu")
-        .w(theme::MENU)
-        .padding(space::SM)
-        .gap(space::XXS)
-        .radius(k.radius.lg)
-        .border(theme::stroke::HAIRLINE, k.c.border_base)
-        .fill(k.c.bg_base);
-
-    for service in s.services() {
-        let source = service.id;
-        let label = service.label.clone();
-
-        panel = panel.child(menu_row(
-            k,
-            &label,
-            marks::service(source.as_str()),
-            move |s: &mut Screen, tx: &mut Tx| {
-                s.add_connector(source);
-                tx.instant();
-            },
-        ));
+    match s.page {
+        Page::Agents => subscriptions(s).build_overlay(k, layer),
+        Page::Connectors => services(s).build_overlay(k, layer),
     }
-
-    // Pinned to the window's corner, like the palette, and held to the page's right edge by the
-    // column's own width, so the menu hangs under the button on any window size.
-    layer.push(
-        // The layer catches a press outside the menu. It is named for that, or a pressable box the
-        // size of the window would take its name from the one row inside it.
-        row()
-            .key("menu-layer")
-            .label(words::text(Message::Dismiss).into_owned())
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .justify_center()
-            .items_start()
-            // The page starts after the rail, so the menu's column does too, or it hangs left of
-            // the button that opened it.
-            .pl(theme::SIDEBAR)
-            .pt(theme::TOPBAR + space::XXL + theme::space::XXXL + space::SM)
-            .on_press(|s: &mut Screen, tx: &mut Tx| {
-                s.stop_adding();
-                tx.instant();
-            })
-            .child(
-                // The button sits inside the page's own inset, so the menu takes the same one and
-                // its edge lands on the button's.
-                row()
-                    .w(theme::FORM)
-                    .pr(space::SM)
-                    .justify_end()
-                    .items_start()
-                    .child(panel),
-            ),
-    );
-}
-
-// One row of the add menu: a mark, then the name it adds under.
-fn menu_row(
-    k: &Kit,
-    label: &str,
-    mark: &'static rune::Icon,
-    press: impl Fn(&mut Screen, &mut Tx) + 'static,
-) -> El {
-    row()
-        .key(format!("menu/{label}"))
-        .w_full()
-        .h(theme::ROW_HEIGHT)
-        .px(space::SM)
-        .gap(space::SM)
-        .items_center()
-        .radius(k.radius.sm)
-        .hover_fill(k.c.hover)
-        .cursor(rune::Cursor::Pointer)
-        .on_press(press)
-        .child(icon(mark, theme::font::SM).color(k.c.text_muted))
-        .child(text(label.to_string()).font(k.ty.ui).color(k.c.text_base))
 }
