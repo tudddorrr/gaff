@@ -16,6 +16,7 @@ pub const SCENES: &[Scene] = &[
     ("settings", settings),
     ("agent-streaming", agent_streaming),
     ("agent-form", agent_form),
+    ("quotes", quotes),
 ];
 
 // ui::view shows the workspace only when a base exists, and no scene calls a server.
@@ -165,6 +166,46 @@ fn agent_form(s: &mut Screen) {
         model_pick: ComboboxState::default(),
         effort_open: false,
     });
+}
+
+fn quotes(s: &mut Screen) {
+    workspace(s);
+
+    let user: UserId = USER.parse().expect("a user id");
+    let document: DocumentId = DOCUMENT.parse().expect("a document id");
+    let block = |id: &str, kind: Block, text: &str| LiveBlock {
+        id: id.to_string(),
+        kind,
+        raw_kind: None,
+        depth: 0,
+        edit: TextEdit::new(text),
+        region: None,
+        owner: None,
+        alt: None,
+    };
+
+    s.user = Some(user);
+    s.documents = vec![Document {
+        id: document.clone(),
+        title: "Styling".to_string(),
+        folder_id: None,
+        position: 1.0,
+    }];
+    s.open = Some(document.clone());
+    s.tabs = vec![document.clone()];
+    s.focused_on = Some(document);
+    s.focused_block = None;
+    s.pending_focus = None;
+    s.follow_title();
+    s.blocks = vec![
+        block("b1", Block::Heading(2), "Quoting"),
+        block(
+            "b2",
+            Block::Quote,
+            "A blockquote with a trailing attribution.\n\n> And a nested quote inside it.\n\n— Somebody",
+        ),
+    ];
+    s.notice = None;
 }
 
 #[cfg(test)]

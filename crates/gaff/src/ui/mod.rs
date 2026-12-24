@@ -13,6 +13,7 @@ mod editor;
 mod editor_lists;
 pub(crate) mod markdown;
 pub(crate) mod offline;
+mod quote;
 mod search;
 mod settings;
 pub(crate) mod sidebar;

@@ -335,6 +335,8 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
             .spans(drawn.spans.clone())
             .conceal(drawn.hidden.clone())
             .replace_ranges(drawn.shown.clone())
+            .line_layouts(drawn.line_layouts.clone())
+            .line_fills(drawn.line_fills.clone())
             .on_edit({
                 let id = id.clone();
 
@@ -383,15 +385,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         markdown::Block::Bullet | markdown::Block::Numbered | markdown::Block::Task(_) => {
             super::editor_lists::row_content(k, block, &id, numbered, locked, body)
         }
-        markdown::Block::Quote => col().w_full().child(
-            row()
-                .key("quote-row")
-                .w_full()
-                .fill(k.c.layer_01)
-                .border_sides([stroke::MARKER, 0.0, 0.0, 0.0], k.c.border_strong)
-                .pl(space::SM)
-                .child(col().key("quote-field").grow(1.0).min_w(0.0).child(body)),
-        ),
+        markdown::Block::Quote => super::quote::block(k, body),
         markdown::Block::Code => col().w_full().child(
             col()
                 .key("code-box")
@@ -616,6 +610,15 @@ fn read(
         })
         .spans(spans)
         .strikes(strikes)
+        .line_layouts(match empty {
+            true => Vec::new(),
+            false => read.line_layouts.clone(),
+        })
+        // The field paints the nested bars while it is edited, so the read text draws none over it.
+        .line_fills(match (empty, over) {
+            (true, _) | (_, true) => Vec::new(),
+            (false, false) => read.line_fills.clone(),
+        })
         .w_full()
         .wrap()
         .selectable(true)
