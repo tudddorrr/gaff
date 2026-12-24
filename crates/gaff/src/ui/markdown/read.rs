@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use rune::Span;
+use rune::{LineFill, LineLayout, Span};
 use rune_kit::Kit;
 
 use super::Block;
@@ -20,6 +20,8 @@ pub struct BlockRead {
     // own text.
     hidden: Vec<Range<usize>>,
     raw_len: usize,
+    pub line_layouts: Vec<LineLayout>,
+    pub line_fills: Vec<LineFill>,
 }
 
 // Walks the boundaries of `raw`, reporting each with the block's own byte, the read text's byte,
@@ -125,6 +127,8 @@ pub fn block_read(kind: Block, text: &str, k: &Kit) -> BlockRead {
             links: drawn.links,
             hidden: Vec::new(),
             raw_len: text.len(),
+            line_layouts: drawn.line_layouts,
+            line_fills: drawn.line_fills,
         };
     }
 
@@ -148,6 +152,8 @@ pub fn block_read(kind: Block, text: &str, k: &Kit) -> BlockRead {
         links: Vec::new(),
         hidden,
         raw_len: text.len(),
+        line_layouts: drawn.line_layouts,
+        line_fills: Vec::new(),
     };
     let map = |source: usize| read.shown_pos(text, source);
 
@@ -184,10 +190,25 @@ pub fn block_read(kind: Block, text: &str, k: &Kit) -> BlockRead {
         })
         .collect();
 
+    let line_fills = drawn
+        .line_fills
+        .iter()
+        .filter_map(|fill| {
+            let range = read.shown_range(fill.range());
+
+            (!range.is_empty()).then_some(LineFill {
+                start: range.start as u32,
+                end: range.end as u32,
+                ..*fill
+            })
+        })
+        .collect();
+
     BlockRead {
         spans: styled,
         strikes,
         links,
+        line_fills,
         ..read
     }
 }

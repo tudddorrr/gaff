@@ -1,11 +1,12 @@
 use std::ops::Range;
 
-use rune::Span;
+use rune::{LineFill, LineLayout, Span};
 use rune_kit::Kit;
 
 use super::Block;
 use super::inline::inline;
-use super::parse::heading_size;
+use super::parse::{heading_size, quote_mark};
+use crate::theme::space;
 
 /// Everything the pane draws over one block's text.
 #[derive(Default)]
@@ -18,6 +19,9 @@ pub struct BlockDraw {
     // What a range draws instead of its own bytes: the space an empty heading holds, drawn as a
     // zero-width space so it measures at the heading's size and shows nothing.
     pub shown: Vec<(Range<usize>, String)>,
+    // Quote lines draw nested steps and bars from these, indexed by source line.
+    pub line_layouts: Vec<LineLayout>,
+    pub line_fills: Vec<LineFill>,
 }
 
 impl BlockDraw {
@@ -49,6 +53,48 @@ pub fn block_draw(kind: Block, text: &str, k: &Kit) -> BlockDraw {
         }
         Block::Code | Block::Table => {
             out.spans.push(Span::new(0, text.len()).mono());
+        }
+        Block::Quote => {
+            let mut at = 0;
+
+            for line in text.split('\n') {
+                let mut mark = 0;
+
+                while let Some(len) = quote_mark(&line[mark..]) {
+                    mark += len;
+                }
+
+                if mark > 0 {
+                    out.hide(at, at + mark);
+                    // LineFill draws every bar at the field edge, so a run of `>` marks steps in once.
+                    let inset = space::LG;
+
+                    out.line_layouts.push(LineLayout {
+                        first_line_x: inset,
+                        wrap_x: inset,
+                        nowrap: false,
+                    });
+
+                    if mark < line.len() {
+                        out.line_fills.push(
+                            LineFill::new(at, at + line.len()).left_bar(space::XXS, k.c.text_faint),
+                        );
+                    }
+                } else {
+                    out.line_layouts.push(LineLayout::default());
+                }
+
+                inline(&line[mark..], at + mark, k, &mut out);
+                at += line.len() + 1;
+            }
+
+            while out
+                .line_layouts
+                .last()
+                .is_some_and(|layout| layout.is_default())
+            {
+                out.line_layouts.pop();
+            }
         }
         _ => {
             if matches!(kind, Block::Task(true)) && !text.is_empty() {

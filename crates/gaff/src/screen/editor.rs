@@ -570,7 +570,7 @@ impl Screen {
     }
 
     // The title takes a name the row came back with, unless the person is typing in it.
-    pub(super) fn follow_title(&mut self) {
+    pub(crate) fn follow_title(&mut self) {
         let held = self
             .open
             .clone()
