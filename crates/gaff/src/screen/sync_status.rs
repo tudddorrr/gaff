@@ -128,6 +128,7 @@ impl Screen {
             if then.id != now.id
                 || then.kind != now.kind
                 || then.raw_kind != now.raw_kind
+                || then.depth != now.depth
                 || then.region != now.region
                 || then.owner != now.owner
                 || then.alt != now.alt
@@ -218,6 +219,7 @@ impl Screen {
         self.chosen.clear();
         self.selection_marks.clear();
         self.selection_text.clear();
+        self.selection_hold = false;
         self.restored_marks.clear();
         self.restored_text.clear();
     }
@@ -236,7 +238,7 @@ impl Screen {
         )
     }
 
-    pub(super) fn restore_selection(&self, chosen: &[Chosen], tx: &mut rune::Tx) -> bool {
+    pub(crate) fn restore_selection(&self, chosen: &[Chosen], tx: &mut rune::Tx) -> bool {
         let kit = crate::theme::kit(true);
         let covers = |block: &LiveBlock, piece: &Chosen| {
             let (from, to) = self.visible_span(block, &kit);
@@ -310,10 +312,11 @@ impl Screen {
 
     pub(super) fn block_digest(block: &LiveBlock) -> String {
         format!(
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
             block.id,
             block.kind.name(),
             block.raw_kind,
+            block.depth,
             block.edit.text,
             block.region,
             block.owner,

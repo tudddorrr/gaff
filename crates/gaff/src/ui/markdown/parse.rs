@@ -9,13 +9,45 @@ pub fn remark_block(kind: Block, text: &str) -> Option<(Block, String, usize)> {
         _ => {}
     }
 
+    if kind == Block::Bullet
+        && let Some((checked, len)) = task_mark(text)
+    {
+        return Some((Block::Task(checked), text[len..].to_string(), len));
+    }
+
     let (next, mark) = prefix(text)?;
 
-    if next == kind {
+    if next.same_kind(kind) {
         return None;
     }
 
     Some((next, text[mark..].to_string(), mark))
+}
+
+// The `[ ]` or `[x]` a task item opens with, and the space after it.
+pub(super) fn task_mark(text: &str) -> Option<(bool, usize)> {
+    for (mark, checked) in [("[ ]", false), ("[x]", true), ("[X]", true)] {
+        if let Some(rest) = text.strip_prefix(mark)
+            && rest.starts_with(' ')
+        {
+            return Some((checked, mark.len() + 1));
+        }
+    }
+
+    None
+}
+
+// A task mark typed at the head of a line: `- [ ] ` or `- [x] `.
+fn task_line(line: &str) -> Option<(bool, usize)> {
+    for marker in ["- ", "* ", "+ "] {
+        if let Some(rest) = line.strip_prefix(marker)
+            && let Some((checked, len)) = task_mark(rest)
+        {
+            return Some((checked, marker.len() + len));
+        }
+    }
+
+    None
 }
 
 // The kind a line's typed mark asks for and how many bytes the mark takes.
@@ -26,6 +58,10 @@ pub(super) fn prefix(line: &str) -> Option<(Block, usize)> {
 
     if let Some(len) = quote_mark(line) {
         return Some((Block::Quote, len));
+    }
+
+    if let Some((checked, len)) = task_line(line) {
+        return Some((Block::Task(checked), len));
     }
 
     if let Some(len) = list_mark(line) {

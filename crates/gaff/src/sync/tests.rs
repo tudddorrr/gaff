@@ -30,6 +30,7 @@ fn block(id: &str, kind: &str, text: &str) -> StoredBlock {
         id: id.to_string(),
         kind: kind.to_string(),
         text: text.to_string(),
+        depth: 0,
         region: None,
         owner: None,
         alt: None,

@@ -10,6 +10,7 @@ use crate::tree::{Drop, Row};
 pub(crate) mod blocks;
 pub(crate) mod chat;
 mod editor;
+mod editor_lists;
 pub(crate) mod markdown;
 pub(crate) mod offline;
 mod search;
@@ -265,6 +266,21 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.open.is_some() && !s.searching && s.linking.is_none() && !s.chosen.is_empty() {
         let plain = !event.mods.cmd && !event.mods.ctrl && !event.mods.alt;
 
+        if plain
+            && event.key == Key::Tab
+            && let Some(changed) = s.shift_selected_lists(match event.mods.shift {
+                true => -1,
+                false => 1,
+            })
+        {
+            if changed {
+                keep_shifted_selection(s, tx);
+                tx.instant();
+            }
+
+            return true;
+        }
+
         if plain && matches!(event.key, Key::Backspace | Key::Delete) {
             if s.replace_selection("", tx) {
                 tx.instant();
@@ -346,6 +362,66 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
     tx.instant();
 
     true
+}
+
+fn keep_shifted_selection(s: &mut Screen, tx: &mut Tx) {
+    s.selection_hold = false;
+
+    if s.restore_chosen_selection(tx) {
+        return;
+    }
+
+    let kit = theme::kit(true);
+    let mut list_paths = Vec::new();
+
+    editor_lists::list_paths(&s.blocks, |id, path| {
+        list_paths.push((id.to_string(), path))
+    });
+
+    let mut marks = Vec::new();
+
+    for piece in &s.chosen {
+        let Some(block) = s.blocks.iter().find(|block| block.id == piece.block) else {
+            continue;
+        };
+        let key = format!("read-{}", piece.block);
+        let old = s
+            .selection_marks
+            .iter()
+            .find(|mark| mark.path().split('/').any(|segment| segment == key));
+        let path = match block.kind.is_list() {
+            true => {
+                let Some((_, relative)) = list_paths.iter().find(|(id, _)| id == &piece.block)
+                else {
+                    continue;
+                };
+                let Some(head) = old.and_then(|mark| mark.path().split("/blocks/").next()) else {
+                    continue;
+                };
+
+                format!("{head}/blocks/{relative}")
+            }
+            false => match old {
+                Some(mark) => mark.path().to_string(),
+                None => continue,
+            },
+        };
+        let read = markdown::block_read(block.kind, &block.edit.text, &kit);
+        let range = read.shown_range(piece.from..piece.to);
+        let Some(text) = read.shown.get(range.clone()) else {
+            continue;
+        };
+
+        marks.push(rune::TextMark::new(path, range, text.to_string()));
+    }
+
+    if marks.is_empty() {
+        return;
+    }
+
+    s.restored_marks = marks;
+    s.restored_text = s.selection_text.clone();
+    s.selection_hold = true;
 }
 
 fn run(s: &mut Screen, action: Action) {

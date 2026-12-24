@@ -10,6 +10,7 @@ mod edit_together;
 mod format_a_selection;
 mod move_documents_and_folders;
 mod name_a_document;
+mod nest_a_list;
 mod organise_documents;
 mod reopen_the_app;
 mod reorder_documents;

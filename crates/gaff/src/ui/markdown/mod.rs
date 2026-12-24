@@ -25,6 +25,7 @@ pub enum Block {
     Heading(usize),
     Bullet,
     Numbered,
+    Task(bool),
     Quote,
     Code,
     Table,
@@ -34,7 +35,7 @@ pub enum Block {
 
 /// The kinds the menus offer, in order. Headings stop at four, as Notion's do: a deeper heading
 /// reads smaller than the words around it and is no block a person picks.
-pub const BLOCKS: [Block; 9] = [
+pub const BLOCKS: [Block; 10] = [
     Block::Text,
     Block::Heading(1),
     Block::Heading(2),
@@ -42,6 +43,7 @@ pub const BLOCKS: [Block; 9] = [
     Block::Heading(4),
     Block::Bullet,
     Block::Numbered,
+    Block::Task(false),
     Block::Quote,
     Block::Code,
 ];
@@ -59,6 +61,8 @@ impl Block {
             Block::Heading(_) => "heading6",
             Block::Bullet => "bullet",
             Block::Numbered => "numbered",
+            Block::Task(true) => "taskChecked",
+            Block::Task(false) => "task",
             Block::Quote => "quote",
             Block::Code => "code",
             Block::Table => "table",
@@ -79,6 +83,8 @@ impl Block {
             "heading6" => Block::Heading(6),
             "bullet" => Block::Bullet,
             "numbered" => Block::Numbered,
+            "task" => Block::Task(false),
+            "taskChecked" => Block::Task(true),
             "quote" => Block::Quote,
             "code" => Block::Code,
             "table" => Block::Table,
@@ -91,5 +97,37 @@ impl Block {
     /// The block a line's typed mark stands for, or Text when the line opens with no mark.
     pub fn of_line(line: &str) -> Block {
         prefix(line).map_or(Block::Text, |(kind, _)| kind)
+    }
+
+    /// Whether the block is a list item, which nests and carries a mark.
+    pub fn is_list(self) -> bool {
+        matches!(self, Block::Bullet | Block::Numbered | Block::Task(_))
+    }
+
+    /// Which list family a kind belongs to; checked and unchecked tasks are one family.
+    pub fn list_family(self) -> Option<u8> {
+        match self {
+            Block::Bullet => Some(0),
+            Block::Numbered => Some(1),
+            Block::Task(_) => Some(2),
+            _ => None,
+        }
+    }
+
+    /// Whether two kinds name the same list family, with task check state ignored.
+    pub fn same_kind(self, other: Block) -> bool {
+        match (self, other) {
+            (Block::Task(_), Block::Task(_)) => true,
+            _ => self == other,
+        }
+    }
+
+    /// The kind a menu and the selection highlight compare against: a task is always the
+    /// unchecked menu entry, so a checked item still marks the row in force.
+    pub fn menu_kind(self) -> Block {
+        match self {
+            Block::Task(_) => Block::Task(false),
+            other => other,
+        }
     }
 }

@@ -17,6 +17,8 @@ export type BlockKind =
   | 'heading6'
   | 'bullet'
   | 'numbered'
+  | 'task'
+  | 'taskChecked'
   | 'quote'
   | 'code'
   | 'table'
@@ -27,6 +29,8 @@ export type StoredBlock = {
   id: string
   kind: BlockKind
   text: string
+  // The depth of a list item; absent means the top level.
+  depth?: number
   // The agent region a block written by a run belongs to, and who owns it.
   region?: string
   owner?: string
@@ -57,6 +61,7 @@ const HEADING = /^(#{1,6})\s+(.*?)\s*$/
 const HEADING_EMPTY = /^(#{1,6})\s*$/
 const BULLET = /^[-*+]\s+(.*)$/
 const NUMBERED = /^\d+\.\s+(.*)$/
+const TASK = /^[-*+]\s+\[([ xX])\](?:\s+(.*))?$/
 const QUOTE = /^>\s?(.*)$/
 const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$/
 const VIDEO = /^https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be|vimeo\.com)\/\S+$/
@@ -68,17 +73,51 @@ export function newBlockId(): string {
 }
 
 function startsBlock(line: string): boolean {
+  const list = line.trimStart()
+
   return (
     AGENT_OPEN.test(line.trim()) ||
     line.startsWith('```') ||
     HEADING.test(line) ||
     HEADING_EMPTY.test(line) ||
-    BULLET.test(line) ||
-    NUMBERED.test(line) ||
+    TASK.test(list) ||
+    BULLET.test(list) ||
+    NUMBERED.test(list) ||
     QUOTE.test(line) ||
     IMAGE.test(line) ||
     VIDEO.test(line)
   )
+}
+
+function listIndent(line: string): number {
+  let width = 0
+
+  for (const ch of line) {
+    if (ch === ' ') width += 1
+    else if (ch === '\t') width += 2
+    else break
+  }
+
+  return width
+}
+
+// One indent step of 2, 3 or 4 spaces, or a tab, nests one level deeper. A shallower indent
+// returns to the level it matches, so a document using 4 spaces per level reads the same way.
+function listDepth(stack: number[], line: string): number {
+  const indent = listIndent(line)
+
+  if (stack.length === 0) {
+    stack.push(indent)
+    return 0
+  }
+
+  if (indent < stack[0]!) stack[0] = indent
+
+  while (stack.length > 1 && indent < stack[stack.length - 1]!) stack.pop()
+
+  if (indent > stack[stack.length - 1]!) stack.push(indent)
+
+  return Math.min(stack.length - 1, 8)
 }
 
 // Markdown into blocks. A blank line separates blocks and is not kept: the client puts the air
@@ -91,6 +130,7 @@ export function parseMarkdown(
   const lines = markdown.split('\n')
   const lineAt = (index: number) => lines[index] ?? ''
   const out: StoredBlock[] = []
+  const listStack: number[] = []
   let at = 0
 
   const push = (kind: BlockKind, text: string, extra?: Partial<StoredBlock>) => {
@@ -101,6 +141,9 @@ export function parseMarkdown(
       ...(mark === undefined ? {} : { region: mark.region, owner: mark.owner }),
       ...extra,
     })
+  }
+  const pushed = () => {
+    listStack.length = 0
   }
 
   while (at < lines.length) {
@@ -114,6 +157,7 @@ export function parseMarkdown(
     const region = AGENT_OPEN.exec(line.trim())
 
     if (region !== null) {
+      pushed()
       const body: string[] = []
 
       at += 1
@@ -124,16 +168,19 @@ export function parseMarkdown(
       at += 1
 
       out.push(...parseMarkdown(body.join('\n'), makeId, { region: region[2]!, owner: region[1]! }))
+      pushed()
       continue
     }
 
     // A closing marker with no opening marker in front of it is no words of the document.
     if (line.trim() === AGENT_CLOSE) {
+      pushed()
       at += 1
       continue
     }
 
     if (line.startsWith('```')) {
+      pushed()
       const body: string[] = []
 
       at += 1
@@ -150,6 +197,7 @@ export function parseMarkdown(
     const heading = HEADING.exec(line) ?? HEADING_EMPTY.exec(line)
 
     if (heading !== null) {
+      pushed()
       push(`heading${heading[1]!.length}` as BlockKind, heading[2] ?? '')
       at += 1
       continue
@@ -158,18 +206,21 @@ export function parseMarkdown(
     const image = IMAGE.exec(line)
 
     if (image !== null) {
+      pushed()
       push('image', image[2]!, { alt: image[1]! })
       at += 1
       continue
     }
 
     if (VIDEO.test(line.trim())) {
+      pushed()
       push('video', line.trim())
       at += 1
       continue
     }
 
     if (TABLE_HEAD.test(line) && at + 1 < lines.length && TABLE_RULE.test(lineAt(at + 1))) {
+      pushed()
       const body: string[] = []
 
       while (at < lines.length && TABLE_HEAD.test(lineAt(at))) {
@@ -182,6 +233,7 @@ export function parseMarkdown(
     }
 
     if (QUOTE.test(line)) {
+      pushed()
       const body: string[] = []
 
       while (at < lines.length && QUOTE.test(lineAt(at))) {
@@ -193,21 +245,42 @@ export function parseMarkdown(
       continue
     }
 
-    const bullet = BULLET.exec(line)
+    const listLine = line.trimStart()
+    const task = TASK.exec(listLine)
+
+    if (task !== null) {
+      const depth = listDepth(listStack, line)
+
+      push(
+        task[1] === ' ' ? 'task' : 'taskChecked',
+        task[2] ?? '',
+        depth > 0 ? { depth } : undefined,
+      )
+      at += 1
+      continue
+    }
+
+    const bullet = BULLET.exec(listLine)
 
     if (bullet !== null) {
-      push('bullet', bullet[1]!)
+      const depth = listDepth(listStack, line)
+
+      push('bullet', bullet[1]!, depth > 0 ? { depth } : undefined)
       at += 1
       continue
     }
 
-    const numbered = NUMBERED.exec(line)
+    const numbered = NUMBERED.exec(listLine)
 
     if (numbered !== null) {
-      push('numbered', numbered[1]!)
+      const depth = listDepth(listStack, line)
+
+      push('numbered', numbered[1]!, depth > 0 ? { depth } : undefined)
       at += 1
       continue
     }
+
+    pushed()
 
     const body: string[] = []
 
@@ -227,9 +300,14 @@ export function parseMarkdown(
   return out
 }
 
+function listIndentText(depth: number | undefined): string {
+  return '  '.repeat(Math.max(0, Math.min(depth ?? 0, 8)))
+}
+
 function blockMarkdown(block: StoredBlock, numberedAt: number): string {
   const text = block.kind === 'code' ? block.text : stripAgentMarkers(block.text)
   const lines = text.split('\n')
+  const indent = listIndentText(block.depth)
 
   switch (block.kind) {
     case 'heading1':
@@ -240,9 +318,15 @@ function blockMarkdown(block: StoredBlock, numberedAt: number): string {
     case 'heading6':
       return `${'#'.repeat(Number(block.kind.slice(-1)))} ${text}`
     case 'bullet':
-      return lines.map((line, index) => (index === 0 ? `- ${line}` : line)).join('\n')
+      return lines.map((line, index) => (index === 0 ? `${indent}- ${line}` : line)).join('\n')
     case 'numbered':
-      return lines.map((line, index) => (index === 0 ? `${numberedAt}. ${line}` : line)).join('\n')
+      return lines
+        .map((line, index) => (index === 0 ? `${indent}${numberedAt}. ${line}` : line))
+        .join('\n')
+    case 'task':
+      return lines.map((line, index) => (index === 0 ? `${indent}- [ ] ${line}` : line)).join('\n')
+    case 'taskChecked':
+      return lines.map((line, index) => (index === 0 ? `${indent}- [x] ${line}` : line)).join('\n')
     case 'quote':
       return lines.map((line) => (line === '' ? '>' : `> ${line}`)).join('\n')
     case 'code':
@@ -254,22 +338,45 @@ function blockMarkdown(block: StoredBlock, numberedAt: number): string {
   }
 }
 
-const LIST_KINDS = new Set(['bullet', 'numbered'])
+const LIST_KINDS = new Set(['bullet', 'numbered', 'task', 'taskChecked'])
+
+// The number each ordered item takes, counted per nesting level and restarted when a shallower
+// item or another kind interrupts its level.
+function listNumbers(blocks: StoredBlock[]): number[] {
+  const counters = new Array<number>(9).fill(0)
+
+  return blocks.map((block) => {
+    if (!LIST_KINDS.has(block.kind)) {
+      counters.fill(0)
+      return 0
+    }
+
+    const depth = Math.max(0, Math.min(block.depth ?? 0, 8))
+
+    for (let level = depth + 1; level <= 8; level += 1) counters[level] = 0
+
+    if (block.kind === 'numbered') {
+      counters[depth] = (counters[depth] ?? 0) + 1
+      return counters[depth]!
+    }
+
+    counters[depth] = 0
+    return 0
+  })
+}
 
 // Blocks back into the markdown a reader or a model reads. List items stay on their own lines;
 // everything else is set apart by a blank line.
 export function toMarkdown(blocks: StoredBlock[]): string {
-  let numbered = 0
+  const numbers = listNumbers(blocks)
   let out = ''
 
   blocks.forEach((block, index) => {
-    numbered = block.kind === 'numbered' ? numbered + 1 : 0
-
     if (index > 0) {
       out += LIST_KINDS.has(block.kind) && LIST_KINDS.has(blocks[index - 1]!.kind) ? '\n' : '\n\n'
     }
 
-    out += blockMarkdown(block, numbered)
+    out += blockMarkdown(block, numbers[index] ?? 0)
   })
 
   return out
@@ -298,14 +405,13 @@ export function blockHandle(id: string, blocks: StoredBlock[]): string {
 
 // The document as the model reads it: markdown with each block's handle in front of it.
 export function toHandledMarkdown(blocks: StoredBlock[]): string {
-  let numbered = 0
+  const numbers = listNumbers(blocks)
 
   return blocks
-    .map((block) => {
-      numbered = block.kind === 'numbered' ? numbered + 1 : 0
-
-      return `[${blockHandle(block.id, blocks)}] ${blockMarkdown(block, numbered)}`
-    })
+    .map(
+      (block, index) =>
+        `[${blockHandle(block.id, blocks)}] ${blockMarkdown(block, numbers[index] ?? 0)}`,
+    )
     .join('\n\n')
 }
 
@@ -328,11 +434,13 @@ export function readBlocks(doc: Y.Doc): StoredBlock[] {
     const region = item.get('region')
     const owner = item.get('owner')
     const alt = item.get('alt')
+    const depth = item.get('depth')
 
     out.push({
       id,
       kind: kind as BlockKind,
       text,
+      ...(typeof depth === 'number' && depth > 0 ? { depth: Math.min(Math.floor(depth), 8) } : {}),
       ...(typeof region === 'string' ? { region } : {}),
       ...(typeof owner === 'string' ? { owner } : {}),
       ...(typeof alt === 'string' ? { alt } : {}),
@@ -351,6 +459,7 @@ export function blockMap(block: StoredBlock): Y.Map<unknown> {
   map.set('kind', block.kind)
   map.set('text', text)
 
+  if (block.depth !== undefined && block.depth > 0) map.set('depth', Math.min(block.depth, 8))
   if (block.region !== undefined) map.set('region', block.region)
   if (block.owner !== undefined) map.set('owner', block.owner)
   if (block.alt !== undefined) map.set('alt', block.alt)

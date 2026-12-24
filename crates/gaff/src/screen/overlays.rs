@@ -214,6 +214,11 @@ impl Screen {
         block_now.edit.amend_text(without);
         block_now.kind = block;
         block_now.raw_kind = None;
+
+        if !block.is_list() {
+            block_now.depth = 0;
+        }
+
         block_now.edit.set_caret(slash.at);
     }
 

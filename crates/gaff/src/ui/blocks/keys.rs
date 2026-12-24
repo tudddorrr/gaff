@@ -22,6 +22,27 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> 
         return true;
     }
 
+    if event.key == Key::Tab && !event.mods.cmd && !event.mods.ctrl && !event.mods.alt {
+        let list = s
+            .blocks
+            .iter()
+            .find(|block| block.id == id)
+            .is_some_and(|block| block.kind.is_list());
+
+        if list {
+            let changed = match event.mods.shift {
+                true => s.outdent_list(id),
+                false => s.indent_list(id),
+            };
+
+            if changed {
+                tx.instant();
+            }
+
+            return true;
+        }
+    }
+
     if event.is_command('a')
         && s.slash.is_none()
         && let Some(block) = s.focused()
@@ -83,6 +104,25 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> 
     }
 
     if event.key == Key::Backspace {
+        let outdent = s
+            .blocks
+            .iter()
+            .find(|block| block.id == id)
+            .is_some_and(|block| {
+                block.kind.is_list()
+                    && block.depth > 0
+                    && block.edit.anchor == block.edit.focus
+                    && block.edit.focus == 0
+            });
+
+        if outdent {
+            if s.outdent_list(id) {
+                tx.instant();
+            }
+
+            return true;
+        }
+
         if s.drop_empty_block() {
             return true;
         }
@@ -99,6 +139,12 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> 
     // Enter splits the block. Inside code it stays a plain newline, and with shift held it does
     // too, so a block can hold its own lines.
     if event.key == Key::Enter && !event.mods.shift && !s.in_code_block() {
+        if s.enter_list_break(id) {
+            tx.instant();
+
+            return true;
+        }
+
         s.split_block(id);
         // The block under the caret swaps to a field at once, without fading in.
         tx.instant();

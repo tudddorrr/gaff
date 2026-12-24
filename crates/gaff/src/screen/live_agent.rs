@@ -177,6 +177,7 @@ pub struct LiveBlock {
     pub id: String,
     pub kind: Block,
     pub raw_kind: Option<String>,
+    pub depth: u8,
     pub edit: TextEdit,
     pub region: Option<String>,
     pub owner: Option<String>,
@@ -200,6 +201,7 @@ impl LiveBlock {
             Some(_) => None,
             None => Some(stored.kind.clone()),
         };
+        self.depth = stored.depth.min(crate::screen::MAX_LIST_DEPTH);
         self.region = stored.region.clone();
         self.owner = stored.owner.clone();
         self.alt = stored.alt.clone();
@@ -222,6 +224,7 @@ impl LiveBlock {
             id: stored.id.clone(),
             kind: Block::Text,
             raw_kind: None,
+            depth: 0,
             edit: TextEdit::default(),
             region: None,
             owner: None,
@@ -240,6 +243,7 @@ impl LiveBlock {
                 .clone()
                 .unwrap_or_else(|| self.kind.name().to_string()),
             text: self.edit.text.clone(),
+            depth: self.depth.min(crate::screen::MAX_LIST_DEPTH),
             region: self.region.clone(),
             owner: self.owner.clone(),
             alt: self.alt.clone(),

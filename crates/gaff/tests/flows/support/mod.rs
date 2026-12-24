@@ -51,24 +51,37 @@ pub fn begin(server: Option<&str>, user: Option<&str>, data_dir: &Path) -> Start
 /// The committed blocks as markdown, mirroring the server's toMarkdown for flow assertions.
 pub fn markdown(screen: &Screen) -> String {
     let blocks = screen.committed();
+    let list = |kind: &str| matches!(kind, "bullet" | "numbered" | "task" | "taskChecked");
+    let mut counters = [0usize; 9];
     let mut out = String::new();
-    let mut numbered = 0usize;
 
     for (index, block) in blocks.iter().enumerate() {
-        numbered = match block.kind == "numbered" {
-            true => numbered + 1,
-            false => 0,
-        };
+        if !list(&block.kind) {
+            counters.fill(0);
+        } else {
+            let depth = (block.depth as usize).min(8);
+
+            for counter in counters.iter_mut().skip(depth + 1) {
+                *counter = 0;
+            }
+
+            if block.kind == "numbered" {
+                counters[depth] += 1;
+            } else {
+                counters[depth] = 0;
+            }
+        }
 
         if index > 0 {
-            let list = |kind: &str| kind == "bullet" || kind == "numbered";
-
             out.push_str(match list(&block.kind) && list(&blocks[index - 1].kind) {
                 true => "\n",
                 false => "\n\n",
             });
         }
 
+        let depth = (block.depth as usize).min(8);
+        let indent = "  ".repeat(depth);
+        let numbered = counters[depth];
         let lines: Vec<&str> = block.text.split('\n').collect();
 
         match block.kind.as_str() {
@@ -85,7 +98,7 @@ pub fn markdown(screen: &Screen) -> String {
                     }
 
                     match i {
-                        0 => out.push_str(&format!("- {line}")),
+                        0 => out.push_str(&format!("{indent}- {line}")),
                         _ => out.push_str(line),
                     }
                 }
@@ -97,7 +110,24 @@ pub fn markdown(screen: &Screen) -> String {
                     }
 
                     match i {
-                        0 => out.push_str(&format!("{numbered}. {line}")),
+                        0 => out.push_str(&format!("{indent}{numbered}. {line}")),
+                        _ => out.push_str(line),
+                    }
+                }
+            }
+            "task" | "taskChecked" => {
+                let box_mark = match block.kind == "taskChecked" {
+                    true => "x",
+                    false => " ",
+                };
+
+                for (i, line) in lines.iter().enumerate() {
+                    if i > 0 {
+                        out.push('\n');
+                    }
+
+                    match i {
+                        0 => out.push_str(&format!("{indent}- [{box_mark}] {line}")),
                         _ => out.push_str(line),
                     }
                 }

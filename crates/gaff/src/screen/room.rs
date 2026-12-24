@@ -323,6 +323,11 @@ impl Screen {
 
                 block.kind = next_kind;
                 block.raw_kind = None;
+
+                if !next_kind.is_list() {
+                    block.depth = 0;
+                }
+
                 block.edit.amend_text(rest);
                 block.edit.set_caret(caret.saturating_sub(stripped));
                 changed = true;

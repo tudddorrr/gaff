@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as Y from 'yjs'
 import type { UserId } from '../src/db/ids.ts'
-import { migrate, parseMarkdown, readBlocks, toMarkdown } from '../src/sync/blocks.ts'
+import { migrate, parseMarkdown, readBlocks, toMarkdown, writeBlocks } from '../src/sync/blocks.ts'
 
 function ids() {
   let next = 0
@@ -49,6 +49,95 @@ test('an agent region becomes blocks that keep its name', () => {
   )
   assert.equal(blocks[1]?.owner, owner)
   assert.equal(toMarkdown(blocks), 'intro\n\n# Head\n\nbody')
+})
+
+test('nested lists and tasks keep their depth through markdown', () => {
+  const markdown = [
+    '- top',
+    '  - child',
+    '    - deep',
+    '1. one',
+    '  1. nested one',
+    '  2. nested two',
+    '2. two',
+    '- [x] done',
+    '- [ ] open',
+  ].join('\n')
+
+  const blocks = parseMarkdown(markdown, ids())
+
+  assert.deepEqual(
+    blocks.map((block) => [block.kind, block.text, block.depth ?? 0]),
+    [
+      ['bullet', 'top', 0],
+      ['bullet', 'child', 1],
+      ['bullet', 'deep', 2],
+      ['numbered', 'one', 0],
+      ['numbered', 'nested one', 1],
+      ['numbered', 'nested two', 1],
+      ['numbered', 'two', 0],
+      ['taskChecked', 'done', 0],
+      ['task', 'open', 0],
+    ],
+  )
+  assert.equal(
+    toMarkdown(blocks),
+    [
+      '- top',
+      '  - child',
+      '    - deep',
+      '1. one',
+      '  1. nested one',
+      '  2. nested two',
+      '2. two',
+      '- [x] done',
+      '- [ ] open',
+    ].join('\n'),
+  )
+})
+
+test('four-space and tab indents parse as nesting too', () => {
+  const markdown = ['- top', '    - four', '\t- tab', '  - two'].join('\n')
+  const blocks = parseMarkdown(markdown, ids())
+
+  assert.deepEqual(
+    blocks.map((block) => [block.text, block.depth ?? 0]),
+    [
+      ['top', 0],
+      ['four', 1],
+      ['tab', 1],
+      ['two', 1],
+    ],
+  )
+})
+
+test('a list indented at the start and outdented later keeps the new baseline', () => {
+  const markdown = ['  - top', '- next', '  - child'].join('\n')
+  const blocks = parseMarkdown(markdown, ids())
+
+  assert.deepEqual(
+    blocks.map((block) => [block.text, block.depth ?? 0]),
+    [
+      ['top', 0],
+      ['next', 0],
+      ['child', 1],
+    ],
+  )
+})
+
+test('a stored block writes its depth to the room and reads it back', () => {
+  const doc = new Y.Doc()
+  writeBlocks(doc, [
+    { id: 'b1', kind: 'bullet', text: 'child', depth: 2 },
+    { id: 'b2', kind: 'task', text: 'open' },
+  ])
+
+  assert.deepEqual(readBlocks(doc), [
+    { id: 'b1', kind: 'bullet', text: 'child', depth: 2 },
+    { id: 'b2', kind: 'task', text: 'open' },
+  ])
+
+  doc.destroy()
 })
 
 test('a document written as text migrates to blocks once', () => {
