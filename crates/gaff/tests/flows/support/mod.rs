@@ -51,7 +51,8 @@ pub fn begin(server: Option<&str>, user: Option<&str>, data_dir: &Path) -> Start
 /// The committed blocks as markdown, mirroring the server's toMarkdown for flow assertions.
 pub fn markdown(screen: &Screen) -> String {
     let blocks = screen.committed();
-    let mut numbered = 0usize;
+    let is_list = |kind: &str| matches!(kind, "bullet" | "numbered" | "task" | "taskChecked");
+    let mut counters = [0usize; 9];
     let mut pieces: Vec<(usize, &str, String)> = Vec::new();
 
     for (index, block) in blocks.iter().enumerate() {
@@ -59,14 +60,28 @@ pub fn markdown(screen: &Screen) -> String {
             block.text.trim().is_empty() && !matches!(block.kind.as_str(), "image" | "video");
 
         if empty {
-            numbered = 0;
+            counters.fill(0);
             continue;
         }
 
-        numbered = match block.kind == "numbered" {
-            true => numbered + 1,
-            false => 0,
-        };
+        if !is_list(&block.kind) {
+            counters.fill(0);
+        } else {
+            let depth = (block.depth as usize).min(8);
+
+            for counter in counters.iter_mut().skip(depth + 1) {
+                *counter = 0;
+            }
+
+            if block.kind == "numbered" {
+                counters[depth] += 1;
+            } else {
+                counters[depth] = 0;
+            }
+        }
+
+        let depth = (block.depth as usize).min(8);
+        let numbered = counters[depth];
         pieces.push((index, block.kind.as_str(), block_markdown(block, numbered)));
     }
 
@@ -77,8 +92,11 @@ pub fn markdown(screen: &Screen) -> String {
             let (previous, previous_kind, _) = &pieces[at - 1];
             let empties = index - previous - 1;
             let list = empties == 0
-                && matches!(kind, &"bullet" | &"numbered")
-                && matches!(previous_kind, &"bullet" | &"numbered");
+                && matches!(kind, &"bullet" | &"numbered" | &"task" | &"taskChecked")
+                && matches!(
+                    previous_kind,
+                    &"bullet" | &"numbered" | &"task" | &"taskChecked"
+                );
 
             out.push_str(match list {
                 true => "\n",
@@ -99,6 +117,8 @@ pub fn markdown(screen: &Screen) -> String {
 fn block_markdown(block: &gaff::sync::StoredBlock, numbered: usize) -> String {
     let mut out = String::new();
     let lines: Vec<&str> = block.text.split('\n').collect();
+    let depth = (block.depth as usize).min(8);
+    let indent = "  ".repeat(depth);
 
     match block.kind.as_str() {
         "heading1" => out.push_str(&format!("# {}", block.text)),
@@ -114,7 +134,7 @@ fn block_markdown(block: &gaff::sync::StoredBlock, numbered: usize) -> String {
                 }
 
                 match i {
-                    0 => out.push_str(&format!("- {line}")),
+                    0 => out.push_str(&format!("{indent}- {line}")),
                     _ => out.push_str(line),
                 }
             }
@@ -126,7 +146,24 @@ fn block_markdown(block: &gaff::sync::StoredBlock, numbered: usize) -> String {
                 }
 
                 match i {
-                    0 => out.push_str(&format!("{numbered}. {line}")),
+                    0 => out.push_str(&format!("{indent}{numbered}. {line}")),
+                    _ => out.push_str(line),
+                }
+            }
+        }
+        "task" | "taskChecked" => {
+            let box_mark = match block.kind == "taskChecked" {
+                true => "x",
+                false => " ",
+            };
+
+            for (i, line) in lines.iter().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+
+                match i {
+                    0 => out.push_str(&format!("{indent}- [{box_mark}] {line}")),
                     _ => out.push_str(line),
                 }
             }

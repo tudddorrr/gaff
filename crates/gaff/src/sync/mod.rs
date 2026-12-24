@@ -27,6 +27,7 @@ pub struct StoredBlock {
     pub id: String,
     pub kind: String,
     pub text: String,
+    pub depth: u8,
     pub region: Option<String>,
     pub owner: Option<String>,
     pub alt: Option<String>,

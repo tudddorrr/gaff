@@ -404,11 +404,20 @@ fn stored<T: ReadTxn>(txn: &T, item: Out) -> Option<StoredBlock> {
         Some(Out::Any(yrs::Any::String(found))) => Some(found.to_string()),
         _ => None,
     };
+    let depth = match map.get(txn, "depth") {
+        Some(Out::Any(yrs::Any::Number(number))) => number
+            .as_i64()
+            .unwrap_or(0)
+            .clamp(0, crate::screen::MAX_LIST_DEPTH as i64)
+            as u8,
+        _ => 0,
+    };
 
     Some(StoredBlock {
         id: id.to_string(),
         kind: kind.to_string(),
         text,
+        depth,
         region: word("region"),
         owner: word("owner"),
         alt: word("alt"),
@@ -423,9 +432,30 @@ fn fill(txn: &mut TransactionMut, map: &MapRef, want: &StoredBlock) {
     let text: TextRef = map.get_or_init(txn, "text");
     set_text(txn, &text, &want.text);
 
+    set_depth(txn, map, want.depth);
     set_optional(txn, map, "region", want.region.as_deref());
     set_optional(txn, map, "owner", want.owner.as_deref());
     set_optional(txn, map, "alt", want.alt.as_deref());
+}
+
+fn set_depth(txn: &mut TransactionMut, map: &MapRef, depth: u8) {
+    let want = depth.min(crate::screen::MAX_LIST_DEPTH);
+    let current = match map.get(txn, "depth") {
+        Some(Out::Any(yrs::Any::Number(number))) => number.as_i64().unwrap_or(0),
+        _ => 0,
+    };
+
+    if want == 0 {
+        if map.get(txn, "depth").is_some() {
+            map.remove(txn, "depth");
+        }
+
+        return;
+    }
+
+    if current != i64::from(want) {
+        map.insert(txn, "depth", i64::from(want));
+    }
 }
 
 fn set_word(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &str) {

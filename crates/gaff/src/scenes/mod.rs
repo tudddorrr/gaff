@@ -116,6 +116,7 @@ fn agent_streaming(s: &mut Screen) {
         id: "b0".to_string(),
         kind: Block::Text,
         raw_kind: None,
+        depth: 0,
         edit: TextEdit::new("The agent is drafting this section."),
         region: None,
         owner: None,

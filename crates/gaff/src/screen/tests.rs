@@ -103,6 +103,7 @@ fn a_stored_block_applies_without_moving_the_caret() {
         id: "b1".to_string(),
         kind: Block::Text,
         raw_kind: None,
+        depth: 0,
         edit: TextEdit::new("hello"),
         region: None,
         owner: None,
@@ -115,6 +116,7 @@ fn a_stored_block_applies_without_moving_the_caret() {
         id: "b1".to_string(),
         kind: "heading2".to_string(),
         text: "hello".to_string(),
+        depth: 0,
         region: Some("r1".to_string()),
         owner: None,
         alt: None,
@@ -130,6 +132,7 @@ fn a_stored_block_applies_without_moving_the_caret() {
         id: "b1".to_string(),
         kind: "unknown".to_string(),
         text: String::new(),
+        depth: 0,
         region: None,
         owner: None,
         alt: None,
@@ -175,6 +178,7 @@ fn opening_the_open_document_keeps_its_blocks() {
         id: "b1".to_string(),
         kind: Block::Text,
         raw_kind: None,
+        depth: 0,
         edit: TextEdit::new("keep"),
         region: None,
         owner: None,
@@ -205,11 +209,194 @@ fn renaming_a_missing_row_does_nothing() {
 }
 
 #[test]
+fn a_task_toggles_between_open_and_done() {
+    let (mut rt, dir) = fixture("task");
+    let s = &mut rt.state;
+
+    s.blocks = vec![LiveBlock {
+        id: "b1".to_string(),
+        kind: Block::Task(false),
+        raw_kind: None,
+        depth: 2,
+        edit: TextEdit::new("ship it"),
+        region: None,
+        owner: None,
+        alt: None,
+    }];
+
+    s.toggle_task("b1");
+    assert_eq!(s.blocks[0].kind, Block::Task(true));
+    assert_eq!(s.blocks[0].depth, 2);
+
+    s.toggle_task("b1");
+    assert_eq!(s.blocks[0].kind, Block::Task(false));
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_nested_list_selects_its_children_but_not_a_shallower_item() {
+    let (mut rt, dir) = fixture("list-span");
+    let s = &mut rt.state;
+
+    s.blocks = vec![
+        LiveBlock {
+            id: "a".to_string(),
+            kind: Block::Bullet,
+            raw_kind: None,
+            depth: 0,
+            edit: TextEdit::new("top"),
+            region: None,
+            owner: None,
+            alt: None,
+        },
+        LiveBlock {
+            id: "b".to_string(),
+            kind: Block::Bullet,
+            raw_kind: None,
+            depth: 1,
+            edit: TextEdit::new("child"),
+            region: None,
+            owner: None,
+            alt: None,
+        },
+        LiveBlock {
+            id: "c".to_string(),
+            kind: Block::Numbered,
+            raw_kind: None,
+            depth: 2,
+            edit: TextEdit::new("grandchild"),
+            region: None,
+            owner: None,
+            alt: None,
+        },
+        LiveBlock {
+            id: "d".to_string(),
+            kind: Block::Bullet,
+            raw_kind: None,
+            depth: 1,
+            edit: TextEdit::new("sibling"),
+            region: None,
+            owner: None,
+            alt: None,
+        },
+        LiveBlock {
+            id: "e".to_string(),
+            kind: Block::Numbered,
+            raw_kind: None,
+            depth: 0,
+            edit: TextEdit::new("next list"),
+            region: None,
+            owner: None,
+            alt: None,
+        },
+    ];
+
+    assert_eq!(s.list_key("a").as_deref(), Some("list-a"));
+    assert_eq!(s.list_key("b").as_deref(), Some("list-b"));
+    assert_eq!(s.list_key("c").as_deref(), Some("list-c"));
+    assert_eq!(s.list_key("d").as_deref(), Some("list-b"));
+    assert_eq!(s.list_key("e").as_deref(), Some("list-e"));
+    assert!(!s.list_single("b"));
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_list_whose_parents_are_gone_keeps_its_own_key() {
+    let (mut rt, dir) = fixture("list-orphan");
+    let s = &mut rt.state;
+
+    s.blocks = vec![
+        LiveBlock {
+            id: "c".to_string(),
+            kind: Block::Bullet,
+            raw_kind: None,
+            depth: 2,
+            edit: TextEdit::new("deep"),
+            region: None,
+            owner: None,
+            alt: None,
+        },
+        LiveBlock {
+            id: "d".to_string(),
+            kind: Block::Bullet,
+            raw_kind: None,
+            depth: 1,
+            edit: TextEdit::new("shallower"),
+            region: None,
+            owner: None,
+            alt: None,
+        },
+    ];
+
+    assert_eq!(s.list_key("c").as_deref(), Some("list-c"));
+    assert_eq!(s.list_key("d").as_deref(), Some("list-d"));
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn selected_list_items_shift_once_with_their_children() {
+    let (mut rt, dir) = fixture("list-shift-selected");
+    let s = &mut rt.state;
+
+    s.blocks = ["x", "y", "a", "b", "c"]
+        .into_iter()
+        .zip([0u8, 1, 1, 2, 1])
+        .map(|(id, depth)| LiveBlock {
+            id: id.to_string(),
+            kind: Block::Bullet,
+            raw_kind: None,
+            depth,
+            edit: TextEdit::new(id),
+            region: None,
+            owner: None,
+            alt: None,
+        })
+        .collect();
+    s.chosen = ["a", "b"]
+        .into_iter()
+        .map(|id| Chosen {
+            block: id.to_string(),
+            from: 0,
+            to: 1,
+        })
+        .collect();
+
+    assert_eq!(s.shift_selected_lists(1), Some(true));
+    assert_eq!(
+        s.blocks.iter().map(|block| block.depth).collect::<Vec<_>>(),
+        [0, 1, 2, 3, 1]
+    );
+
+    assert_eq!(s.shift_selected_lists(-1), Some(true));
+    assert_eq!(
+        s.blocks.iter().map(|block| block.depth).collect::<Vec<_>>(),
+        [0, 1, 1, 2, 1]
+    );
+
+    s.chosen = vec![Chosen {
+        block: "x".to_string(),
+        from: 0,
+        to: 1,
+    }];
+    assert_eq!(s.shift_selected_lists(-1), Some(false));
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_heading_placeholder_space_leaves_the_history_digest_alone() {
     let heading = |text: &str| LiveBlock {
         id: "b1".to_string(),
         kind: Block::Heading(1),
         raw_kind: None,
+        depth: 0,
         edit: TextEdit::new(text),
         region: None,
         owner: None,

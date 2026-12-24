@@ -60,6 +60,8 @@ fn a_kind_name_round_trips() {
         Block::Heading(2),
         Block::Bullet,
         Block::Numbered,
+        Block::Task(false),
+        Block::Task(true),
         Block::Quote,
         Block::Code,
         Block::Table,
@@ -89,6 +91,18 @@ fn a_typed_mark_turns_the_block() {
         Some((Block::Bullet, String::new(), 2))
     );
     assert_eq!(remark_block(Block::Bullet, "- item"), None);
+    assert_eq!(
+        remark_block(Block::Bullet, "[ ] task"),
+        Some((Block::Task(false), "task".to_string(), 4))
+    );
+    assert_eq!(
+        remark_block(Block::Bullet, "[x] done"),
+        Some((Block::Task(true), "done".to_string(), 4))
+    );
+    assert_eq!(
+        remark_block(Block::Text, "- [ ] task"),
+        Some((Block::Task(false), "task".to_string(), 6))
+    );
     assert_eq!(remark_block(Block::Text, "words"), None);
     assert_eq!(remark_block(Block::Code, "# "), None);
 }

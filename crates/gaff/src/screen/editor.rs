@@ -6,6 +6,7 @@ impl Screen {
             id: self.new_block_id(),
             kind: Block::Text,
             raw_kind: None,
+            depth: 0,
             edit: TextEdit::default(),
             region: None,
             owner: None,
@@ -107,6 +108,22 @@ impl Screen {
     // The blocks the selection covers, else the focused block.
     pub(super) fn selected_blocks(&self) -> Vec<String> {
         if !self.chosen.is_empty() {
+            let first = self
+                .blocks
+                .iter()
+                .position(|block| self.chosen.iter().any(|piece| piece.block == block.id));
+            let last = self
+                .blocks
+                .iter()
+                .rposition(|block| self.chosen.iter().any(|piece| piece.block == block.id));
+
+            if let (Some(first), Some(last)) = (first, last) {
+                return self.blocks[first..=last]
+                    .iter()
+                    .map(|block| block.id.clone())
+                    .collect();
+            }
+
             let mut ids = Vec::new();
 
             for piece in &self.chosen {
@@ -127,7 +144,7 @@ impl Screen {
             self.blocks
                 .iter()
                 .find(|block| block.id == id)
-                .map(|block| block.kind)
+                .map(|block| block.kind.menu_kind())
         });
         let first = kinds.next()?;
 
@@ -140,46 +157,6 @@ impl Screen {
             .first()
             .and_then(|id| self.blocks.iter().find(|block| &block.id == id))
             .map_or(Block::Text, |block| block.kind)
-    }
-
-    /// The element key of the bullet or numbered list the block sits in, when it sits in one.
-    pub fn list_key(&self, id: &str) -> Option<String> {
-        let index = self.blocks.iter().position(|block| block.id == id)?;
-        let kind = self.blocks[index].kind;
-
-        if !matches!(kind, Block::Bullet | Block::Numbered) {
-            return None;
-        }
-
-        let mut start = index;
-
-        while start > 0 && self.blocks[start - 1].kind == kind {
-            start -= 1;
-        }
-
-        Some(format!("list-{}", self.blocks[start].id))
-    }
-
-    /// Whether the block is the only item of its list.
-    pub fn list_single(&self, id: &str) -> bool {
-        let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
-            return false;
-        };
-        let kind = self.blocks[index].kind;
-
-        if !matches!(kind, Block::Bullet | Block::Numbered) {
-            return false;
-        }
-
-        let before = index
-            .checked_sub(1)
-            .is_some_and(|at| self.blocks[at].kind == kind);
-        let after = self
-            .blocks
-            .get(index + 1)
-            .is_some_and(|block| block.kind == kind);
-
-        !before && !after
     }
 
     /// Replaces a cross-block selection with `insert`, leaving the caret at the join.
@@ -213,6 +190,11 @@ impl Screen {
 
             return false;
         };
+        let last_index = self
+            .blocks
+            .iter()
+            .rposition(|block| by_block.iter().any(|(id, _)| *id == block.id))
+            .unwrap_or(first_index);
 
         let first_id = self.blocks[first_index].id.clone();
         let mut next_blocks = Vec::with_capacity(self.blocks.len());
@@ -223,6 +205,10 @@ impl Screen {
 
         for (index, mut block) in self.blocks.drain(..).enumerate() {
             let Some((_, ranges)) = by_block.iter().find(|(id, _)| *id == block.id) else {
+                if index > first_index && index < last_index && block.edit.text.trim().is_empty() {
+                    continue;
+                }
+
                 if index < first_index {
                     before_first = Some(block.id.clone());
                 } else if after_first.is_none() {
@@ -417,7 +403,8 @@ impl Screen {
         if let Some(block) = self.focused_mut() {
             block.kind = Block::Text;
             block.raw_kind = None;
-            block.edit.amend_text("");
+            block.depth = 0;
+            block.edit.amend_text(String::new());
             block.edit.set_caret(0);
         }
 
@@ -429,17 +416,18 @@ impl Screen {
         let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
             return;
         };
-        let (a, b, right_kind) = {
+        let (a, b, right_kind, depth) = {
             let block = &self.blocks[index];
             let a = block.edit.anchor.min(block.edit.focus);
             let b = block.edit.anchor.max(block.edit.focus);
             let kind = match block.kind {
                 Block::Bullet => Block::Bullet,
                 Block::Numbered => Block::Numbered,
+                Block::Task(_) => Block::Task(false),
                 _ => Block::Text,
             };
 
-            (a, b, kind)
+            (a, b, kind, block.depth)
         };
         let text = self.blocks[index].edit.text.clone();
         let left = text[..a].to_string();
@@ -458,6 +446,7 @@ impl Screen {
                 id: new_id.clone(),
                 kind: right_kind,
                 raw_kind: None,
+                depth,
                 edit,
                 region: None,
                 owner: None,

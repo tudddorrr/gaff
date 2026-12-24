@@ -51,6 +51,11 @@ pub fn block_draw(kind: Block, text: &str, k: &Kit) -> BlockDraw {
             out.spans.push(Span::new(0, text.len()).mono());
         }
         _ => {
+            if matches!(kind, Block::Task(true)) && !text.is_empty() {
+                out.spans
+                    .push(Span::new(0, text.len()).color(k.c.text_muted));
+            }
+
             let mut at = 0;
 
             for line in text.split('\n') {

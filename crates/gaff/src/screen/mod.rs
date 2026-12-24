@@ -22,6 +22,7 @@ mod agents;
 mod connectors;
 mod editing;
 mod editor;
+mod lists;
 mod live_agent;
 mod overlays;
 mod room;
@@ -35,6 +36,10 @@ pub use editing::{Edit, Filled, Form, Mark};
 pub use live_agent::{AgentBarView, AgentMark, Chosen, LiveBlock};
 pub use overlays::{Act, Confirm, Field, HoveredLink, Linking, Notice, Page, Slash, Where};
 pub use sync_status::Status;
+
+// How deep a list item can sit. Deeper levels stop at the cap, so one document cannot grow an
+// endless indent.
+pub const MAX_LIST_DEPTH: u8 = 8;
 
 use sync_status::{DocumentSnapshot, DocumentStep, refusal, status};
 
@@ -108,6 +113,8 @@ pub struct Screen {
     // The live selection's marks and copy text, kept for undo across blocks.
     pub(crate) selection_marks: Vec<rune::TextMark>,
     pub(crate) selection_text: String,
+    // Keeps one selection clear from dropping a selection a list shift painted back itself.
+    pub(crate) selection_hold: bool,
     pub(crate) restored_marks: Vec<rune::TextMark>,
     pub(crate) restored_text: String,
     // Whether the title's own heading was taken off the top of this document's blocks.
@@ -240,6 +247,7 @@ impl Screen {
                 id: "b0".to_string(),
                 kind: Block::Text,
                 raw_kind: None,
+                depth: 0,
                 edit: TextEdit::default(),
                 region: None,
                 owner: None,
@@ -268,6 +276,7 @@ impl Screen {
             pending_typing: None,
             selection_marks: Vec::new(),
             selection_text: String::new(),
+            selection_hold: false,
             restored_marks: Vec::new(),
             restored_text: String::new(),
             stripped: false,

@@ -18,36 +18,41 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
         cx.mark_texts(s.restored_marks().iter().cloned());
     }
 
-    let mut numbered = 0usize;
+    let numbers = super::editor_lists::numbers(&s.blocks);
+
     let mut views: Vec<El> = Vec::with_capacity(s.blocks.len());
     let mut index = 0;
 
     while index < s.blocks.len() {
-        let kind = s.blocks[index].kind;
+        if s.blocks[index].kind.is_list() {
+            let run_start = index;
+            let mut groups = Vec::new();
 
-        if matches!(kind, markdown::Block::Bullet | markdown::Block::Numbered) {
-            let start = index;
-            let mut items = Vec::new();
-
-            while index < s.blocks.len() && s.blocks[index].kind == kind {
-                numbered = match kind == markdown::Block::Numbered {
-                    true => numbered + 1,
-                    false => 0,
+            while index < s.blocks.len() && s.blocks[index].kind.is_list() {
+                let depth = s.blocks[index].depth;
+                let Some(family) = s.blocks[index].kind.list_family() else {
+                    break;
                 };
-                items.push(block_view(s, k, index, numbered));
-                index += 1;
+
+                groups.push(super::editor_lists::group(
+                    s, k, &numbers, &mut index, depth, family,
+                ));
             }
 
-            let key = format!("list-{}", s.blocks[start].id);
-
-            views.push(col().key(key).w_full().children(items));
-            numbered = 0;
+            views.push(
+                col()
+                    .key(format!("lists-{}", s.blocks[run_start].id))
+                    .w_full()
+                    .gap(space::LG)
+                    .pt(theme::block::LIST_BEFORE)
+                    .pb(theme::block::LIST_AFTER)
+                    .children(groups),
+            );
 
             continue;
         }
 
-        numbered = 0;
-        views.push(block_view(s, k, index, numbered));
+        views.push(block_view(s, k, index, numbers[index]));
         index += 1;
     }
 
@@ -94,7 +99,9 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
         .fill(k.c.page)
         .justify_center()
         .child(doc);
-
+    if !s.restored_marks().is_empty() {
+        pane = pane.on_press(|s: &mut Screen, _: &mut Tx| s.clear_selection());
+    }
     // The agent's bar floats over the foot of the middle column, so the page never shifts when
     // a run starts or stops.
     if let Some((name, step, rise)) = s.agent_bar() {
@@ -209,7 +216,7 @@ fn selection_changed(s: &mut Screen, change: &rune::SelectionChange, tx: &mut Tx
     let Some(selection) = change.selection() else {
         // The link prompt keeps the formatting menu's selection snapshot until it closes, and
         // the one clear left over from its focus does not drop it either.
-        if s.linking.is_none() && !s.take_link_hold() {
+        if s.linking.is_none() && !s.take_link_hold() && !std::mem::take(&mut s.selection_hold) {
             s.chosen.clear();
             s.selection_marks.clear();
             s.selection_text.clear();
@@ -219,6 +226,7 @@ fn selection_changed(s: &mut Screen, change: &rune::SelectionChange, tx: &mut Tx
 
         return;
     };
+    s.selection_hold = false;
     let k = theme::kit(true);
     let mut chosen = Vec::new();
 
@@ -299,7 +307,7 @@ fn selection_changed(s: &mut Screen, change: &rune::SelectionChange, tx: &mut Tx
 // One block with its own air: a heading stands off the block above it, a list item carries its
 // mark in a column of its own, a quote its bar, and code its band. An image, a table and a video
 // are drawn whole; their text is stored on the block and edited later.
-fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
+pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
     let block = &s.blocks[index];
     let id = block.id.clone();
     let agent = s.agent_marks_block(index);
@@ -372,26 +380,8 @@ fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
 
     let content = match block.kind {
         markdown::Block::Heading(_) => col().w_full().child(body),
-        markdown::Block::Bullet | markdown::Block::Numbered => {
-            let mark = match block.kind {
-                markdown::Block::Bullet => words::text(Message::BulletMark).into_owned(),
-                _ => format!("{numbered}."),
-            };
-
-            col().w_full().child(
-                row()
-                    .key("list-row")
-                    .w_full()
-                    .items_start()
-                    .child(
-                        col()
-                            .key("list-mark")
-                            .w(space::XXL)
-                            .center()
-                            .child(text(mark).font(k.ty.ui).color(k.c.text_muted).max_lines(1)),
-                    )
-                    .child(col().key("list-field").grow(1.0).min_w(0.0).child(body)),
-            )
+        markdown::Block::Bullet | markdown::Block::Numbered | markdown::Block::Task(_) => {
+            super::editor_lists::row_content(k, block, &id, numbered, locked, body)
         }
         markdown::Block::Quote => col().w_full().child(
             row()
@@ -475,8 +465,8 @@ fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> El {
     };
     let (before, after) = match block.kind {
         markdown::Block::Heading(_) => (theme::block::HEADING_BEFORE, theme::block::HEADING_AFTER),
-        markdown::Block::Bullet | markdown::Block::Numbered => {
-            (theme::block::LIST_BEFORE, theme::block::LIST_AFTER)
+        markdown::Block::Bullet | markdown::Block::Numbered | markdown::Block::Task(_) => {
+            (0.0, 0.0)
         }
         markdown::Block::Quote
         | markdown::Block::Code

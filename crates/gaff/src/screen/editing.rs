@@ -199,8 +199,16 @@ impl Screen {
     pub fn set_block(&mut self, block: Block) {
         for id in self.selected_blocks() {
             if let Some(current) = self.blocks.iter_mut().find(|block| block.id == id) {
+                if block == Block::Task(false) && matches!(current.kind, Block::Task(_)) {
+                    continue;
+                }
+
                 current.kind = block;
                 current.raw_kind = None;
+
+                if !block.is_list() {
+                    current.depth = 0;
+                }
             }
         }
 
