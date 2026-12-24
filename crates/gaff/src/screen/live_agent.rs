@@ -236,13 +236,18 @@ impl LiveBlock {
     }
 
     pub(super) fn stored(&self) -> StoredBlock {
+        let text = match Self::is_heading(self.kind) && self.edit.text == " " {
+            true => String::new(),
+            false => self.edit.text.clone(),
+        };
+
         StoredBlock {
             id: self.id.clone(),
             kind: self
                 .raw_kind
                 .clone()
                 .unwrap_or_else(|| self.kind.name().to_string()),
-            text: self.edit.text.clone(),
+            text,
             depth: self.depth.min(crate::screen::MAX_LIST_DEPTH),
             region: self.region.clone(),
             owner: self.owner.clone(),

@@ -389,3 +389,22 @@ fn selected_list_items_shift_once_with_their_children() {
     drop(rt);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_heading_placeholder_space_leaves_the_history_digest_alone() {
+    let heading = |text: &str| LiveBlock {
+        id: "b1".to_string(),
+        kind: Block::Heading(1),
+        raw_kind: None,
+        depth: 0,
+        edit: TextEdit::new(text),
+        region: None,
+        owner: None,
+        alt: None,
+    };
+
+    assert_eq!(
+        Screen::committed_digest(&[heading("")]),
+        Screen::committed_digest(&[heading(" ")])
+    );
+}

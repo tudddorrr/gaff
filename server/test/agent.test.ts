@@ -16,7 +16,8 @@ process.env.GAFF_PORT = '0'
 
 const { CHAT } = await import('../src/agent/chat.ts')
 const { LOCKS, claimsOf, lockBlocks, unlockBlocks } = await import('../src/agent/locks.ts')
-const { readBlocks, toMarkdown } = await import('../src/sync/blocks.ts')
+const { BLOCKS, blockMap, newBlockId, readBlocks, toMarkdown } =
+  await import('../src/sync/blocks.ts')
 const { token } = await import('../src/sync/token.ts')
 const { AgentEditSource } = await import('../src/db/entities/AgentEditSource.ts')
 const { DocumentUpdate } = await import('../src/db/entities/DocumentUpdate.ts')
@@ -576,4 +577,54 @@ test('the writer of a chat line is named by the users route', async () => {
     (users.body.users as { id: UserId }[]).map((user) => user.id),
     [app.owner],
   )
+})
+
+test('the first write into a document holding only a blank block replaces it', async () => {
+  await setup()
+  const documentId = await document('Blank before write')
+  const doc = new Y.Doc()
+  const provider = new HocuspocusProvider({
+    url: app.url.replace(/^http/, 'ws'),
+    name: documentId,
+    token: token(app.owner, 'user'),
+    document: doc,
+  })
+
+  try {
+    await waitFor('the observing window to sync', async () => provider.synced)
+    doc.transact(() => {
+      doc.getArray(BLOCKS).push([blockMap({ id: newBlockId(), kind: 'text', text: '' })])
+    })
+    await waitFor(
+      'the blank block in the room',
+      async () => (await replayed(documentId)).blocks.length === 1,
+    )
+
+    script.push(
+      () =>
+        called('edit_document', {
+          edits: [{ op: 'insert', markdown: '# Fresh\n\nbody' }],
+        }),
+      () => said('Written.'),
+    )
+
+    assert.equal((await ask(documentId, 'Write it')).status, 202)
+    await waitFor(
+      'the reply in the chat',
+      async () => (await replayed(documentId)).chat.length === 2,
+    )
+
+    const { blocks } = await replayed(documentId)
+
+    assert.deepEqual(
+      blocks.map((block) => [block.kind, block.text]),
+      [
+        ['heading1', 'Fresh'],
+        ['text', 'body'],
+      ],
+    )
+  } finally {
+    provider.destroy()
+    doc.destroy()
+  }
 })

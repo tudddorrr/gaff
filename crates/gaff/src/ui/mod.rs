@@ -589,7 +589,6 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
 
     // The caret steps out of a mark it cannot see before a keystroke can land in front of one.
     s.settle_caret();
-    // An empty block the caret left is no block, so it leaves the pane.
     let had_focus = s.focused_block.is_some();
 
     changed |= s.settle_blocks();

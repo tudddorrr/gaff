@@ -108,6 +108,22 @@ impl Screen {
     // The blocks the selection covers, else the focused block.
     pub(super) fn selected_blocks(&self) -> Vec<String> {
         if !self.chosen.is_empty() {
+            let first = self
+                .blocks
+                .iter()
+                .position(|block| self.chosen.iter().any(|piece| piece.block == block.id));
+            let last = self
+                .blocks
+                .iter()
+                .rposition(|block| self.chosen.iter().any(|piece| piece.block == block.id));
+
+            if let (Some(first), Some(last)) = (first, last) {
+                return self.blocks[first..=last]
+                    .iter()
+                    .map(|block| block.id.clone())
+                    .collect();
+            }
+
             let mut ids = Vec::new();
 
             for piece in &self.chosen {
@@ -174,6 +190,11 @@ impl Screen {
 
             return false;
         };
+        let last_index = self
+            .blocks
+            .iter()
+            .rposition(|block| by_block.iter().any(|(id, _)| *id == block.id))
+            .unwrap_or(first_index);
 
         let first_id = self.blocks[first_index].id.clone();
         let mut next_blocks = Vec::with_capacity(self.blocks.len());
@@ -184,6 +205,10 @@ impl Screen {
 
         for (index, mut block) in self.blocks.drain(..).enumerate() {
             let Some((_, ranges)) = by_block.iter().find(|(id, _)| *id == block.id) else {
+                if index > first_index && index < last_index && block.edit.text.trim().is_empty() {
+                    continue;
+                }
+
                 if index < first_index {
                     before_first = Some(block.id.clone());
                 } else if after_first.is_none() {
@@ -454,6 +479,10 @@ impl Screen {
             Block::Code | Block::Table | Block::Image | Block::Video => {
                 let end = previous.edit.text.len();
                 let previous_id = previous.id.clone();
+
+                if self.blocks[index].edit.text.trim().is_empty() {
+                    self.blocks.remove(index);
+                }
 
                 self.focus_block(&previous_id, end);
 

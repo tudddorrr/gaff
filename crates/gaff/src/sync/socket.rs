@@ -241,7 +241,12 @@ fn receive(document: &DocumentId, replica: &Replica, bytes: &[u8]) -> Result<Vec
 
                 Ok(vec![sync_frame(document, &reply)])
             }
-            SyncMessage::SyncStep2(update) | SyncMessage::Update(update) => {
+            SyncMessage::SyncStep2(update) => {
+                replica.apply(&update)?;
+                replica.mark_ready();
+                Ok(vec![])
+            }
+            SyncMessage::Update(update) => {
                 replica.apply(&update)?;
                 Ok(vec![])
             }

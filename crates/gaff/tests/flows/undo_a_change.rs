@@ -105,16 +105,19 @@ fn undo_restores_a_selection_removed_across_blocks() {
 
     assert_eq!(support::markdown(&test.inner.state), "alpha\n\nbeta");
 
+    // Enter closes a typing run, so it undoes as its own step before the words above it.
+    press_keys(&mut test, "mod+z".parse().expect("the undo chord"));
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "alpha\n\nbeta");
+
     // It keeps walking back through the blocks that were typed in before that.
-    press_keys(&mut test, "mod+z".parse().expect("the undo chord"));
-    settle(&mut test);
+    for expected in ["alpha", "alpha", ""] {
+        press_keys(&mut test, "mod+z".parse().expect("the undo chord"));
+        settle(&mut test);
 
-    assert_eq!(support::markdown(&test.inner.state), "alpha");
-
-    press_keys(&mut test, "mod+z".parse().expect("the undo chord"));
-    settle(&mut test);
-
-    assert_eq!(support::markdown(&test.inner.state), "");
+        assert_eq!(support::markdown(&test.inner.state), expected);
+    }
 
     drop(server);
 }
@@ -443,13 +446,19 @@ fn redo_keeps_going_after_undoing_blocks() {
         "alpha\n\nbeta\n\ngamma"
     );
 
-    for expected in ["alpha\n\nbeta", "alpha", ""] {
+    for expected in ["alpha\n\nbeta", "alpha\n\nbeta", "alpha", "alpha", ""] {
         press_keys(&mut test, "mod+z".parse().expect("the undo chord"));
         settle(&mut test);
         assert_eq!(support::markdown(&test.inner.state), expected);
     }
 
-    for expected in ["alpha", "alpha\n\nbeta", "alpha\n\nbeta\n\ngamma"] {
+    for expected in [
+        "alpha",
+        "alpha",
+        "alpha\n\nbeta",
+        "alpha\n\nbeta",
+        "alpha\n\nbeta\n\ngamma",
+    ] {
         press_keys(&mut test, "mod+shift+z".parse().expect("the redo chord"));
         settle(&mut test);
         assert_eq!(support::markdown(&test.inner.state), expected);

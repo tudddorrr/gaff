@@ -1,8 +1,8 @@
 use rune::{Cx, El, Link, ScrollSpec, TextStyle, Transition, Tx, col, el, row, text};
-use rune_kit::{Button, Checkbox, ControlSize, Kit, TextArea, TextInput};
+use rune_kit::{Button, ControlSize, Kit, TextArea, TextInput};
 
 use crate::icons as marks;
-use crate::screen::{Chosen, HoveredLink, Screen};
+use crate::screen::{Chosen, HoveredLink, LiveBlock, Screen};
 use crate::text::{self as words, Message};
 use crate::theme::{self, font, space, stroke};
 use crate::ui::blocks;
@@ -367,59 +367,21 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
             content = content.child(field().pin(Some(0.0), Some(0.0), Some(0.0), None).w_full());
         }
 
-        content.child(read(k, block.kind, &block.edit.text, &id, focused, locked))
+        content.child(read(
+            k,
+            block.kind,
+            &block.edit.text,
+            &id,
+            focused,
+            locked,
+            copy_breaks(s, index),
+        ))
     };
 
     let content = match block.kind {
         markdown::Block::Heading(_) => col().w_full().child(body),
         markdown::Block::Bullet | markdown::Block::Numbered | markdown::Block::Task(_) => {
-            let mark: El = match block.kind {
-                markdown::Block::Task(checked) => {
-                    let name = match block.edit.text.trim() {
-                        "" => words::text(Message::TaskList).into_owned(),
-                        text => text.to_string(),
-                    };
-                    let toggled = id.clone();
-
-                    Checkbox::new(checked)
-                        .hide_label()
-                        .disabled(locked)
-                        .on_toggle(move |s: &mut Screen| s.toggle_task(&toggled))
-                        .build(k)
-                        .label(name)
-                        .key(format!("check-{id}"))
-                }
-                markdown::Block::Numbered => {
-                    text(super::editor_lists::ordered_mark(numbered, block.depth))
-                        .font(theme::body_style(k))
-                        .color(k.c.text_muted)
-                        .max_lines(1)
-                        .a11y_hidden()
-                }
-                _ => text(words::text(Message::BulletMark).into_owned())
-                    .font(theme::body_style(k))
-                    .color(k.c.text_muted)
-                    .max_lines(1)
-                    .a11y_hidden(),
-            };
-            col().w_full().child(
-                row()
-                    .key("list-row")
-                    .w_full()
-                    .pl(block.depth as f32 * theme::INDENT)
-                    .gap(space::SM)
-                    .items_start()
-                    .child(
-                        row()
-                            .key("list-mark")
-                            .w(space::XXL)
-                            .h(font::SM * theme::LINE)
-                            .justify_center()
-                            .items_center()
-                            .child(mark),
-                    )
-                    .child(col().key("list-field").grow(1.0).min_w(0.0).child(body)),
-            )
+            super::editor_lists::row_content(k, block, &id, numbered, locked, body)
         }
         markdown::Block::Quote => col().w_full().child(
             row()
@@ -580,13 +542,32 @@ fn select_embed(s: &mut Screen, tx: &mut Tx, id: &str, locked: bool) {
     tx.instant();
 }
 
-fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool, locked: bool) -> El {
+fn copy_breaks(s: &Screen, index: usize) -> (u8, u8) {
+    let empty = |block: &&LiveBlock| block.edit.text.trim().is_empty();
+    let before = s.blocks[..index].iter().rev().take_while(empty).count();
+    let after = s.blocks[index + 1..].iter().take_while(empty).count();
+
+    (
+        (2 + before).min(u8::MAX as usize) as u8,
+        (2 + after).min(u8::MAX as usize) as u8,
+    )
+}
+
+fn read(
+    k: &Kit,
+    kind: markdown::Block,
+    content: &str,
+    id: &str,
+    over: bool,
+    locked: bool,
+    breaks: (u8, u8),
+) -> El {
     let read = markdown::block_read(kind, content, k);
     let empty = content.trim().is_empty();
     let shown = match empty {
-        // The node stays in the view with a glyph that draws nothing, so it never fades in when
-        // the first word lands. An empty block keeps one line for a press.
-        true => "\u{200b}".to_string(),
+        // The node stays in the view with no text, so it never fades in when the first word
+        // lands, and its fixed height keeps one line for a press.
+        true => String::new(),
         false => read.shown.clone(),
     };
     let spans = match empty {
@@ -616,6 +597,10 @@ fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool, loc
         .collect();
     let key = format!("read-{id}");
     let style = theme::body_style(k);
+    let line = match kind {
+        markdown::Block::Heading(level) => markdown::heading_size(level) * theme::LINE,
+        _ => font::SM * theme::LINE,
+    };
     let link_parts = read.links.clone();
     let hover_links: Vec<(std::ops::Range<usize>, String)> = link_parts
         .iter()
@@ -634,8 +619,8 @@ fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool, loc
         .w_full()
         .wrap()
         .selectable(true)
-        // Blocks copy with a blank line between them, as they read.
-        .copy_breaks(2, 2)
+        // Blocks copy with a blank line between them, and each blank block adds another.
+        .copy_breaks(breaks.0, breaks.1)
         // A press leaves the keyboard where it is. A drag never blinks the field away, and a
         // press on one block doesn't take the keyboard before its release moves it.
         .preserve_focus_on_press(true)
@@ -690,6 +675,10 @@ fn read(k: &Kit, kind: markdown::Block, content: &str, id: &str, over: bool, loc
                 );
             }
         });
+
+    if empty {
+        view = view.h(line);
+    }
 
     if !link_parts.is_empty() {
         for (index, (label, _, _)) in link_parts.iter().enumerate() {

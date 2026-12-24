@@ -311,25 +311,22 @@ impl Screen {
     }
 
     pub(super) fn block_digest(block: &LiveBlock) -> String {
+        let stored = block.stored();
+
         format!(
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
-            block.id,
-            block.kind.name(),
-            block.raw_kind,
-            block.depth,
-            block.edit.text,
-            block.region,
-            block.owner,
-            block.alt
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            stored.id,
+            stored.kind,
+            stored.text,
+            stored.depth,
+            stored.region,
+            stored.owner,
+            stored.alt
         )
     }
 
     pub(super) fn committed_digest(blocks: &[LiveBlock]) -> Vec<String> {
-        blocks
-            .iter()
-            .filter(|block| !block.edit.text.trim().is_empty())
-            .map(Self::block_digest)
-            .collect()
+        blocks.iter().map(Self::block_digest).collect()
     }
 
     pub(super) fn refresh_restored_marks(&mut self) {

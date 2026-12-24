@@ -214,6 +214,106 @@ fn backspace_and_delete_trim_the_edges_of_a_selection_across_blocks() {
 }
 
 #[test]
+fn deleting_a_selection_spanning_a_blank_block_removes_the_blank_block() {
+    shows("A selection across a blank block deletes it with the fully covered blocks around it.");
+
+    let dir = temp_dir("editor-delete-blank");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("alpha beta");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("gamma delta");
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner
+            .state
+            .blocks
+            .iter()
+            .map(|block| block.edit.text.clone())
+            .collect::<Vec<_>>(),
+        ["alpha beta", "", "gamma delta"]
+    );
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+
+    let boxes = read_boxes(&mut test);
+    assert_eq!(boxes.len(), 3, "the blank block did not draw: {boxes:?}");
+
+    let start = (
+        boxes[0][0] as f64 + 40.0,
+        (boxes[0][1] + boxes[0][3] / 2.0) as f64,
+    );
+    let end = (
+        boxes[2][0] as f64 + 40.0,
+        (boxes[2][1] + boxes[2][3] / 2.0) as f64,
+    );
+
+    test.move_cursor(start);
+    test.press_cursor(start);
+    test.inner.frame(0.0);
+
+    for step in 1..=4 {
+        let along = f64::from(step) / 4.0;
+        let at = (
+            start.0 + (end.0 - start.0) * along,
+            start.1 + (end.1 - start.1) * along,
+        );
+
+        test.move_cursor(at);
+        test.inner.frame(0.0);
+    }
+
+    test.release_cursor(end);
+    settle(&mut test);
+
+    let picked = test
+        .inner
+        .selected_text()
+        .expect("a selection across the blank block");
+    let (left, right) = picked
+        .split_once('\n')
+        .expect("newlines between the two blocks");
+    let right = right.trim_start_matches('\n');
+    let prefix = "alpha beta"
+        .strip_suffix(left)
+        .expect("the selection starts inside the first block");
+    let suffix = "gamma delta"
+        .strip_prefix(right)
+        .expect("the selection ends inside the last block");
+
+    assert!(
+        !prefix.is_empty() && !suffix.is_empty(),
+        "the drag did not leave both ends partial: {picked:?}"
+    );
+
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+
+    assert_eq!(
+        test.inner.state.blocks.len(),
+        1,
+        "the blank block stayed behind"
+    );
+    assert_eq!(
+        test.inner.state.blocks[0].edit.text,
+        format!("{prefix}{suffix}")
+    );
+
+    drop(server);
+}
+
+#[test]
 fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
     shows(
         "Backspace or typing over a selection that starts and ends inside blocks keeps one block with the surviving prefix and suffix joined, and leaves the caret at the join.",

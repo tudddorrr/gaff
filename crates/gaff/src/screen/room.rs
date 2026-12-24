@@ -4,6 +4,7 @@ impl Screen {
     fn reset_room(&mut self) {
         self.replica = None;
         self.synced.clear();
+        self.room_loaded = false;
         self.blocks.clear();
         self.history_undo.clear();
         self.history_redo.clear();
@@ -118,11 +119,11 @@ impl Screen {
         let stored = replica.blocks();
         let mut changed = false;
 
+        if replica.ready() {
+            self.room_loaded = true;
+        }
+
         if stored != self.synced {
-            let focused = self.focused_block.clone();
-            let focused_at = focused
-                .as_ref()
-                .and_then(|id| self.blocks.iter().position(|block| &block.id == id));
             let mut next_blocks: Vec<LiveBlock> = Vec::with_capacity(stored.len() + 1);
 
             for want in &stored {
@@ -135,20 +136,6 @@ impl Screen {
                     }
                     None => next_blocks.push(LiveBlock::from_stored(want)),
                 }
-            }
-
-            // An empty focused block stays at its place because the room never holds it.
-            if !self.synced.is_empty()
-                && let Some(id) = &focused
-                && !stored.iter().any(|block| &block.id == id)
-                && let Some(old) = self.blocks.iter().find(|block| &block.id == id).cloned()
-                && old.edit.text.trim().is_empty()
-            {
-                let at = focused_at
-                    .unwrap_or(next_blocks.len())
-                    .min(next_blocks.len());
-
-                next_blocks.insert(at, old);
             }
 
             if next_blocks.is_empty() {
@@ -245,7 +232,7 @@ impl Screen {
         changed
     }
 
-    /// Tells the room what the pane holds; a block with no words is not told.
+    /// Tells the room what the pane holds, blank blocks included.
     pub fn pushed(&mut self) -> bool {
         let Some(replica) = self.replica.clone() else {
             return false;
@@ -257,22 +244,24 @@ impl Screen {
             return false;
         }
 
+        // The blank block a window opens on waits for the room's own state, so a document that
+        // already holds blocks never takes a second empty one in front.
+        if !self.room_loaded && next.len() == 1 && next[0].text.trim().is_empty() {
+            return false;
+        }
+
         replica.set_blocks(&next);
         self.synced = next;
 
         true
     }
 
-    /// The blocks as the room holds them: every block that holds words.
+    /// The blocks as the room holds them, in the order the pane shows them.
     pub fn committed(&self) -> Vec<StoredBlock> {
-        self.blocks
-            .iter()
-            .filter(|block| !block.edit.text.trim().is_empty())
-            .map(LiveBlock::stored)
-            .collect()
+        self.blocks.iter().map(LiveBlock::stored).collect()
     }
 
-    /// Turns a mark at a block's head into its block and drops empty unfocused blocks.
+    /// Turns a mark at a block's head into its block.
     pub fn settle_blocks(&mut self) -> bool {
         let mut changed = false;
 
@@ -332,18 +321,6 @@ impl Screen {
                 block.edit.set_caret(caret.saturating_sub(stripped));
                 changed = true;
             }
-        }
-
-        let focused = self.focused_block.clone();
-        let before = self.blocks.len();
-
-        // An empty block exists only while focused; a document keeps one when it has nothing else.
-        self.blocks.retain(|block| {
-            focused.as_deref() == Some(block.id.as_str()) || !block.edit.text.trim().is_empty()
-        });
-
-        if self.blocks.len() != before {
-            changed = true;
         }
 
         if self.blocks.is_empty() {

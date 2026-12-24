@@ -1,10 +1,11 @@
-use rune::{El, col};
-use rune_kit::Kit;
+use rune::{El, col, row, text};
+use rune_kit::{Checkbox, Kit};
 
 use super::editor::block_view;
 use super::markdown;
 use crate::screen::{LiveBlock, Screen};
-use crate::theme::space;
+use crate::text::{self as words, Message};
+use crate::theme::{self, font, space};
 
 // The number each ordered item takes, counted per nesting level and restarted when a shallower
 // item or another kind interrupts its level.
@@ -13,7 +14,7 @@ pub(super) fn numbers(blocks: &[LiveBlock]) -> Vec<usize> {
     let mut counters = [0usize; crate::screen::MAX_LIST_DEPTH as usize + 1];
 
     for (index, block) in blocks.iter().enumerate() {
-        if !block.kind.is_list() {
+        if block.edit.text.trim().is_empty() || !block.kind.is_list() {
             counters.fill(0);
             continue;
         }
@@ -87,6 +88,69 @@ fn roman(mut number: usize) -> String {
     }
 
     out
+}
+
+pub(super) fn row_content(
+    k: &Kit,
+    block: &LiveBlock,
+    id: &str,
+    numbered: usize,
+    locked: bool,
+    body: El,
+) -> El {
+    let mark: El = match block.kind {
+        markdown::Block::Task(checked) => {
+            let name = match block.edit.text.trim() {
+                "" => words::text(Message::TaskList).into_owned(),
+                text => text.to_string(),
+            };
+            let toggled = id.to_string();
+
+            Checkbox::new(checked)
+                .hide_label()
+                .disabled(locked)
+                .on_toggle(move |s: &mut Screen| s.toggle_task(&toggled))
+                .build(k)
+                .label(name)
+                .key(format!("check-{id}"))
+        }
+        markdown::Block::Numbered => {
+            let mark = match block.edit.text.trim() {
+                "" => String::new(),
+                _ => ordered_mark(numbered, block.depth),
+            };
+
+            text(mark)
+                .font(theme::body_style(k))
+                .color(k.c.text_muted)
+                .max_lines(1)
+                .a11y_hidden()
+        }
+        _ => text(words::text(Message::BulletMark).into_owned())
+            .font(theme::body_style(k))
+            .color(k.c.text_muted)
+            .max_lines(1)
+            .a11y_hidden(),
+    };
+
+    col().w_full().child(
+        row()
+            .key("list-row")
+            .w_full()
+            .pl(block.depth as f32 * theme::INDENT)
+            .gap(space::SM)
+            .items_start()
+            .child(
+                row()
+                    .key("list-mark")
+                    .w(space::XXL)
+                    .h(font::SM * theme::LINE)
+                    .justify_center()
+                    .items_center()
+                    .child(mark),
+            )
+            .child(col().key("list-field").grow(1.0).min_w(0.0).child(body)),
+    )
 }
 
 // Mirrors `group`: each read text path lets a shift repaint a selection the runtime drops.
@@ -241,5 +305,42 @@ mod tests {
         assert_eq!(ordered_mark(1, 3), "1.");
         assert_eq!(ordered_mark(2, 4), "b.");
         assert_eq!(ordered_mark(3, 5), "iii.");
+    }
+
+    #[test]
+    fn blank_numbered_items_clear_counters_like_markdown() {
+        let blocks = [("one", 0), ("", 0), ("three", 0)]
+            .into_iter()
+            .enumerate()
+            .map(|(at, (text, depth))| LiveBlock {
+                id: format!("b{}", at + 1),
+                kind: markdown::Block::Numbered,
+                raw_kind: None,
+                depth,
+                edit: rune::TextEdit::new(text),
+                region: None,
+                owner: None,
+                alt: None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(numbers(&blocks), vec![1, 0, 1]);
+
+        let nested = [("one", 0), ("child", 1), ("", 1), ("two", 0)]
+            .into_iter()
+            .enumerate()
+            .map(|(at, (text, depth))| LiveBlock {
+                id: format!("b{}", at + 1),
+                kind: markdown::Block::Numbered,
+                raw_kind: None,
+                depth,
+                edit: rune::TextEdit::new(text),
+                region: None,
+                owner: None,
+                alt: None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(numbers(&nested), vec![1, 1, 0, 1]);
     }
 }
