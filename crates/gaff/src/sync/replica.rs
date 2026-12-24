@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::Waker;
 use serde::Deserialize;
@@ -31,6 +32,7 @@ pub struct Replica {
     steps: std::sync::Mutex<VecDeque<Peer>>,
     outbox: mpsc::UnboundedSender<Sent>,
     live: std::sync::Mutex<Live>,
+    ready: AtomicBool,
     // Asks the window for a frame, because an idle window draws nothing and the room answers on
     // a thread of its own.
     waker: Waker,
@@ -61,6 +63,7 @@ impl Replica {
             steps: std::sync::Mutex::new(VecDeque::new()),
             outbox,
             live: std::sync::Mutex::new(Live::Opening),
+            ready: AtomicBool::new(false),
             waker,
         }
     }
@@ -338,6 +341,14 @@ impl Replica {
 
     pub(super) fn missing(&self, known: &StateVector) -> Vec<u8> {
         self.doc.transact().encode_state_as_update_v1(known)
+    }
+
+    pub(super) fn mark_ready(&self) {
+        self.ready.store(true, Ordering::Release);
+    }
+
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
     }
 
     pub(super) fn apply(&self, update: &[u8]) -> Result<(), Error> {

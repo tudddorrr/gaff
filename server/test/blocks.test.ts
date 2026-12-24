@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as Y from 'yjs'
 import type { UserId } from '../src/db/ids.ts'
-import { migrate, parseMarkdown, readBlocks, toMarkdown } from '../src/sync/blocks.ts'
+import {
+  blockMap,
+  migrate,
+  parseMarkdown,
+  readBlocks,
+  toHandledMarkdown,
+  toMarkdown,
+} from '../src/sync/blocks.ts'
 
 function ids() {
   let next = 0
@@ -113,6 +120,49 @@ test('an existing block holding a marker line loses it on load', () => {
       ['b1', 'text', 'first\nsecond'],
       ['b3', 'code', '<!-- /agent -->'],
     ],
+  )
+
+  doc.destroy()
+})
+
+test('blank blocks add a blank line to the markdown', () => {
+  const blocks = [
+    { id: 'b1', kind: 'text' as const, text: 'one' },
+    { id: 'b2', kind: 'text' as const, text: '' },
+    { id: 'b3', kind: 'text' as const, text: '' },
+    { id: 'b4', kind: 'text' as const, text: 'two' },
+    { id: 'b5', kind: 'text' as const, text: '' },
+  ]
+
+  assert.equal(toMarkdown(blocks), 'one\n\n\n\ntwo')
+
+  const numbered = [
+    { id: 'b1', kind: 'numbered' as const, text: 'one' },
+    { id: 'b2', kind: 'numbered' as const, text: '' },
+    { id: 'b3', kind: 'numbered' as const, text: 'three' },
+  ]
+  const handled = toHandledMarkdown(numbered)
+
+  assert.match(handled, /1\. three$/)
+  assert.doesNotMatch(handled, /3\. three/)
+})
+
+test('a blank block holding a newline survives a room load', () => {
+  const doc = new Y.Doc()
+
+  doc
+    .getArray('blocks')
+    .push([
+      blockMap({ id: 'b1', kind: 'text', text: 'a' }),
+      blockMap({ id: 'b2', kind: 'text', text: '\n' }),
+      blockMap({ id: 'b3', kind: 'text', text: 'b' }),
+    ])
+
+  migrate(doc)
+
+  assert.deepEqual(
+    readBlocks(doc).map((block) => block.text),
+    ['a', '\n', 'b'],
   )
 
   doc.destroy()

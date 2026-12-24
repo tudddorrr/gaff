@@ -47,11 +47,12 @@ function isAgentMarker(line: string): boolean {
 // A block written before markers were kept as metadata can still hold a marker line in its
 // text. The line goes whole, and the blank line it stood on goes with it.
 export function stripAgentMarkers(text: string): string {
-  return text
-    .split('\n')
-    .filter((line) => !isAgentMarker(line))
-    .join('\n')
-    .replace(/^\n+|\n+$/g, '')
+  const lines = text.split('\n')
+  const kept = lines.filter((line) => !isAgentMarker(line))
+
+  if (kept.length === lines.length) return text
+
+  return kept.join('\n').replace(/^\n+|\n+$/g, '')
 }
 const HEADING = /^(#{1,6})\s+(.*?)\s*$/
 const HEADING_EMPTY = /^(#{1,6})\s*$/
@@ -227,7 +228,15 @@ export function parseMarkdown(
   return out
 }
 
+function blankBlock(block: StoredBlock): boolean {
+  const text = block.kind === 'code' ? block.text : stripAgentMarkers(block.text)
+
+  return text.trim() === '' && block.kind !== 'image' && block.kind !== 'video'
+}
+
 function blockMarkdown(block: StoredBlock, numberedAt: number): string {
+  if (blankBlock(block)) return ''
+
   const text = block.kind === 'code' ? block.text : stripAgentMarkers(block.text)
   const lines = text.split('\n')
 
@@ -257,19 +266,35 @@ function blockMarkdown(block: StoredBlock, numberedAt: number): string {
 const LIST_KINDS = new Set(['bullet', 'numbered'])
 
 // Blocks back into the markdown a reader or a model reads. List items stay on their own lines;
-// everything else is set apart by a blank line.
+// everything else is set apart by a blank line, and each blank block adds another.
 export function toMarkdown(blocks: StoredBlock[]): string {
   let numbered = 0
-  let out = ''
+  const pieces: { block: StoredBlock; index: number; markdown: string }[] = []
 
   blocks.forEach((block, index) => {
-    numbered = block.kind === 'numbered' ? numbered + 1 : 0
-
-    if (index > 0) {
-      out += LIST_KINDS.has(block.kind) && LIST_KINDS.has(blocks[index - 1]!.kind) ? '\n' : '\n\n'
+    if (blankBlock(block)) {
+      numbered = 0
+      return
     }
 
-    out += blockMarkdown(block, numbered)
+    numbered = block.kind === 'numbered' ? numbered + 1 : 0
+    pieces.push({ block, index, markdown: blockMarkdown(block, numbered) })
+  })
+
+  let out = ''
+
+  pieces.forEach((piece, at) => {
+    if (at > 0) {
+      const previous = pieces[at - 1]!
+      const empties = piece.index - previous.index - 1
+      const list =
+        empties === 0 && LIST_KINDS.has(piece.block.kind) && LIST_KINDS.has(previous.block.kind)
+
+      out += list ? '\n' : '\n\n'
+      out += '\n'.repeat(empties)
+    }
+
+    out += piece.markdown
   })
 
   return out
@@ -302,6 +327,12 @@ export function toHandledMarkdown(blocks: StoredBlock[]): string {
 
   return blocks
     .map((block) => {
+      if (blankBlock(block)) {
+        numbered = 0
+
+        return `[${blockHandle(block.id, blocks)}] `
+      }
+
       numbered = block.kind === 'numbered' ? numbered + 1 : 0
 
       return `[${blockHandle(block.id, blocks)}] ${blockMarkdown(block, numbered)}`

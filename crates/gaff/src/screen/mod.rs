@@ -69,7 +69,7 @@ pub struct Screen {
     pub open: Option<DocumentId>,
     // The documents open in the top bar, in the order they were opened.
     pub tabs: Vec<DocumentId>,
-    // The document as blocks; an empty block exists only here while the caret is in it.
+    // The document as blocks; an empty block is a blank block the room keeps too.
     pub blocks: Vec<LiveBlock>,
     // The block the caret stands in, and the block a split or a menu asked the keyboard for.
     pub focused_block: Option<String>,
@@ -97,6 +97,8 @@ pub struct Screen {
     title_sent: Option<String>,
     // The blocks the room has already been told, so a keystroke sends only its own change.
     pub synced: Vec<StoredBlock>,
+    // Whether the first room state has been read, so a fresh blank block never reaches it early.
+    room_loaded: bool,
     // Every settled change with the blocks, selection and caret either side.
     history_undo: Vec<DocumentStep>,
     history_redo: Vec<DocumentStep>,
@@ -259,6 +261,7 @@ impl Screen {
             title_name: String::new(),
             title_sent: None,
             synced: Vec::new(),
+            room_loaded: false,
             history_undo: Vec::new(),
             history_redo: Vec::new(),
             history_tracked: None,

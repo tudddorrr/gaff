@@ -491,6 +491,10 @@ impl Screen {
                 let end = previous.edit.text.len();
                 let previous_id = previous.id.clone();
 
+                if self.blocks[index].edit.text.trim().is_empty() {
+                    self.blocks.remove(index);
+                }
+
                 self.focus_block(&previous_id, end);
 
                 true

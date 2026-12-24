@@ -1,7 +1,8 @@
 use crate::support;
 
 use crate::support::{
-    Server, begin, click_field, eventually, runner, seed, settle, shows, temp_dir,
+    EMPTY_ROOM, Server, begin, click_field, eventually, press_keys, runner, seed, settle, shows,
+    temp_dir,
 };
 use gaff::text::{Message, text};
 use rune::Key;
@@ -437,8 +438,10 @@ fn an_empty_heading_names_itself_until_backspace_takes_the_block_off() {
 
     assert_eq!(test.inner.state.blocks[0].kind.name(), "heading1");
     assert_eq!(support::markdown(&test.inner.state), "");
-    // Erased back to the placeholder, the heading leaves the room again.
-    assert!(test.inner.state.synced.is_empty());
+    // Erased back to the placeholder, the empty heading stays in the room as a blank block.
+    assert_eq!(test.inner.state.synced.len(), 1);
+    assert_eq!(test.inner.state.synced[0].kind, "heading1");
+    assert_eq!(test.inner.state.synced[0].text, "");
     eventually(&mut test, "the block's own name again", |screen| {
         screen.contains(text(Message::Heading(1)).as_ref())
     });
@@ -457,9 +460,7 @@ fn an_empty_heading_names_itself_until_backspace_takes_the_block_off() {
 
 #[test]
 fn a_backspace_on_an_empty_block_keeps_the_lines_under_it() {
-    shows(
-        "An empty heading lives only while the caret is in it, and Backspace on it keeps the lines below.",
-    );
+    shows("An empty heading stays as a blank block, and Backspace on it keeps the lines below.");
 
     let dir = temp_dir("editor-drop-block");
     let server = Server::spawn(&dir);
@@ -501,7 +502,7 @@ fn a_backspace_on_an_empty_block_keeps_the_lines_under_it() {
     settle(&mut test);
     assert_eq!(support::markdown(&test.inner.state), "para\n\nrest");
 
-    // A heading typed and left behind is no block in the room.
+    // A heading typed and left behind stays as a blank block, and its mark stays out of markdown.
     test.press_key(Key::Enter);
     settle(&mut test);
     test.write_text("## ");
@@ -510,7 +511,8 @@ fn a_backspace_on_an_empty_block_keeps_the_lines_under_it() {
     test.press_key(Key::Up);
     settle(&mut test);
     assert_eq!(support::markdown(&test.inner.state), "para\n\nrest");
-    assert_eq!(test.inner.state.blocks.len(), 2);
+    assert_eq!(test.inner.state.blocks.len(), 3);
+    assert_eq!(test.inner.state.blocks[2].kind.name(), "heading2");
 
     drop(server);
 }
@@ -584,6 +586,65 @@ fn enter_leaves_a_blank_line_between_blocks() {
     settle(&mut test);
 
     assert_eq!(support::markdown(&test.inner.state), "# Head\n\nwords");
+
+    drop(server);
+}
+
+#[test]
+fn enter_splits_again_from_the_line_it_just_made() {
+    shows("Enter makes a new line, and Enter again makes another.");
+
+    let dir = temp_dir("editor-enter-twice");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let start = begin(Some(&base), Some(user.as_str()), &dir);
+    let mut test = runner(start.clone());
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("one");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    assert_eq!(
+        test.inner
+            .state
+            .blocks
+            .iter()
+            .map(|block| block.edit.text.clone())
+            .collect::<Vec<_>>(),
+        ["one", "", ""]
+    );
+    test.write_text("two");
+    settle(&mut test);
+
+    assert_eq!(support::markdown(&test.inner.state), "one\n\n\ntwo");
+
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+    press_keys(&mut test, "mod+a".parse().expect("the select all chord"));
+    assert_eq!(test.inner.selected_text().as_deref(), Some("one\n\n\ntwo"));
+
+    drop(test);
+    let mut again = runner(start);
+    eventually(&mut again, "the blank block after a reopen", |screen| {
+        screen.contains("one") && screen.contains("two")
+    });
+    settle(&mut again);
+    assert_eq!(
+        again
+            .inner
+            .state
+            .blocks
+            .iter()
+            .map(|block| block.edit.text.clone())
+            .collect::<Vec<_>>(),
+        ["one", "", "two"]
+    );
 
     drop(server);
 }

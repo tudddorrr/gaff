@@ -51,83 +51,111 @@ pub fn begin(server: Option<&str>, user: Option<&str>, data_dir: &Path) -> Start
 /// The committed blocks as markdown, mirroring the server's toMarkdown for flow assertions.
 pub fn markdown(screen: &Screen) -> String {
     let blocks = screen.committed();
-    let mut out = String::new();
     let mut numbered = 0usize;
+    let mut pieces: Vec<(usize, &str, String)> = Vec::new();
 
     for (index, block) in blocks.iter().enumerate() {
+        let empty =
+            block.text.trim().is_empty() && !matches!(block.kind.as_str(), "image" | "video");
+
+        if empty {
+            numbered = 0;
+            continue;
+        }
+
         numbered = match block.kind == "numbered" {
             true => numbered + 1,
             false => 0,
         };
+        pieces.push((index, block.kind.as_str(), block_markdown(block, numbered)));
+    }
 
-        if index > 0 {
-            let list = |kind: &str| kind == "bullet" || kind == "numbered";
+    let mut out = String::new();
 
-            out.push_str(match list(&block.kind) && list(&blocks[index - 1].kind) {
+    for (at, (index, kind, body)) in pieces.iter().enumerate() {
+        if at > 0 {
+            let (previous, previous_kind, _) = &pieces[at - 1];
+            let empties = index - previous - 1;
+            let list = empties == 0
+                && matches!(kind, &"bullet" | &"numbered")
+                && matches!(previous_kind, &"bullet" | &"numbered");
+
+            out.push_str(match list {
                 true => "\n",
                 false => "\n\n",
             });
+
+            for _ in 0..empties {
+                out.push('\n');
+            }
         }
 
-        let lines: Vec<&str> = block.text.split('\n').collect();
+        out.push_str(body);
+    }
 
-        match block.kind.as_str() {
-            "heading1" => out.push_str(&format!("# {}", block.text)),
-            "heading2" => out.push_str(&format!("## {}", block.text)),
-            "heading3" => out.push_str(&format!("### {}", block.text)),
-            "heading4" => out.push_str(&format!("#### {}", block.text)),
-            "heading5" => out.push_str(&format!("##### {}", block.text)),
-            "heading6" => out.push_str(&format!("###### {}", block.text)),
-            "bullet" => {
-                for (i, line) in lines.iter().enumerate() {
-                    if i > 0 {
-                        out.push('\n');
-                    }
+    out
+}
 
-                    match i {
-                        0 => out.push_str(&format!("- {line}")),
-                        _ => out.push_str(line),
-                    }
+fn block_markdown(block: &gaff::sync::StoredBlock, numbered: usize) -> String {
+    let mut out = String::new();
+    let lines: Vec<&str> = block.text.split('\n').collect();
+
+    match block.kind.as_str() {
+        "heading1" => out.push_str(&format!("# {}", block.text)),
+        "heading2" => out.push_str(&format!("## {}", block.text)),
+        "heading3" => out.push_str(&format!("### {}", block.text)),
+        "heading4" => out.push_str(&format!("#### {}", block.text)),
+        "heading5" => out.push_str(&format!("##### {}", block.text)),
+        "heading6" => out.push_str(&format!("###### {}", block.text)),
+        "bullet" => {
+            for (i, line) in lines.iter().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+
+                match i {
+                    0 => out.push_str(&format!("- {line}")),
+                    _ => out.push_str(line),
                 }
             }
-            "numbered" => {
-                for (i, line) in lines.iter().enumerate() {
-                    if i > 0 {
-                        out.push('\n');
-                    }
-
-                    match i {
-                        0 => out.push_str(&format!("{numbered}. {line}")),
-                        _ => out.push_str(line),
-                    }
-                }
-            }
-            "quote" => {
-                for (i, line) in lines.iter().enumerate() {
-                    if i > 0 {
-                        out.push('\n');
-                    }
-
-                    match line.is_empty() {
-                        true => out.push('>'),
-                        false => out.push_str(&format!("> {line}")),
-                    }
-                }
-            }
-            "code" => {
-                if block.text.is_empty() {
-                    out.push_str("```\n```");
-                } else {
-                    out.push_str(&format!("```\n{}\n```", block.text));
-                }
-            }
-            "image" => out.push_str(&format!(
-                "![{}]({})",
-                block.alt.as_deref().unwrap_or(""),
-                block.text
-            )),
-            _ => out.push_str(&block.text),
         }
+        "numbered" => {
+            for (i, line) in lines.iter().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+
+                match i {
+                    0 => out.push_str(&format!("{numbered}. {line}")),
+                    _ => out.push_str(line),
+                }
+            }
+        }
+        "quote" => {
+            for (i, line) in lines.iter().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+
+                match line.is_empty() {
+                    true => out.push('>'),
+                    false => out.push_str(&format!("> {line}")),
+                }
+            }
+        }
+        "code" => {
+            if block.text.is_empty() {
+                out.push_str("```\n```");
+            } else {
+                out.push_str(&format!("```\n{}\n```", block.text));
+            }
+        }
+        "image" => out.push_str(&format!(
+            "![{}]({})",
+            block.alt.as_deref().unwrap_or(""),
+            block.text
+        )),
+        _ => out.push_str(&block.text),
     }
 
     out
