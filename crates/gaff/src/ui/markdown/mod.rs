@@ -7,6 +7,7 @@ mod inline;
 mod marks;
 mod parse;
 mod read;
+pub mod table;
 #[cfg(test)]
 mod tests;
 
@@ -14,6 +15,7 @@ pub use draw::*;
 pub use marks::*;
 pub use parse::*;
 pub use read::*;
+pub use table::{Table, parse_layout};
 
 use parse::prefix;
 
@@ -35,7 +37,7 @@ pub enum Block {
 
 /// The kinds the menus offer, in order. Headings stop at four, as Notion's do: a deeper heading
 /// reads smaller than the words around it and is no block a person picks.
-pub const BLOCKS: [Block; 10] = [
+pub const BLOCKS: [Block; 11] = [
     Block::Text,
     Block::Heading(1),
     Block::Heading(2),
@@ -46,6 +48,7 @@ pub const BLOCKS: [Block; 10] = [
     Block::Task(false),
     Block::Quote,
     Block::Code,
+    Block::Table,
 ];
 
 impl Block {

@@ -27,6 +27,7 @@ mod live_agent;
 mod overlays;
 mod room;
 mod sync_status;
+pub(crate) mod tables;
 mod tree;
 
 #[cfg(test)]
@@ -34,12 +35,44 @@ mod tests;
 
 pub use editing::{Edit, Filled, Form, Mark};
 pub use live_agent::{AgentBarView, AgentMark, Chosen, LiveBlock};
-pub use overlays::{Act, Confirm, Field, HoveredLink, Linking, Notice, Page, Slash, Where};
+pub use overlays::{Act, Confirm, Field, Notice, Page, Where};
 pub use sync_status::Status;
+pub use tables::TableEdit;
 
 // How deep a list item can sit. Deeper levels stop at the cap, so one document cannot grow an
 // endless indent.
 pub const MAX_LIST_DEPTH: u8 = 8;
+
+/// A link the pointer rests on, with the rectangle of its words.
+#[derive(Clone)]
+pub struct HoveredLink {
+    pub block: String,
+    pub url: String,
+    pub raw: std::ops::Range<usize>,
+    pub rect: [f32; 4],
+}
+
+/// The link a selection waits for: the words it will wrap, and the address typed for it.
+pub struct Linking {
+    pub url: TextEdit,
+    pub pieces: Vec<Chosen>,
+    // Where the link mark stood when pressed, in window points.
+    pub anchor: Option<(f32, f32)>,
+    // The words of the link a hover card opened the prompt from.
+    pub from_hover: Option<[f32; 4]>,
+    // The block the keyboard came from and the selection it left.
+    back: Option<(String, usize, usize)>,
+}
+
+/// The slash a person typed to open the block menu, and the block its menu has under the pointer.
+pub struct Slash {
+    // The block the slash was typed in, and where in it the slash stands.
+    pub block: String,
+    pub at: usize,
+    pub pick: usize,
+    // The query the pick was counted against, so narrowing starts again at the top.
+    query: String,
+}
 
 use sync_status::{DocumentSnapshot, DocumentStep, refusal, status};
 
@@ -79,6 +112,8 @@ pub struct Screen {
     // The block the caret stands in, and the block a split or a menu asked the keyboard for.
     pub focused_block: Option<String>,
     pub pending_focus: Option<String>,
+    // The table cell the keyboard stands in, while the focused block is a table.
+    pub table_edit: Option<TableEdit>,
     // The blocks' stretches a selection across blocks covers.
     pub chosen: Vec<Chosen>,
     // The link prompt, while a selection waits for its address.
@@ -255,6 +290,7 @@ impl Screen {
             }],
             focused_block: Some("b0".to_string()),
             pending_focus: None,
+            table_edit: None,
             chosen: Vec::new(),
             linking: None,
             link_hover: None,

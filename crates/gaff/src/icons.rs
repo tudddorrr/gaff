@@ -109,6 +109,26 @@ mark!(
     r#"<path d="M4 4h16v16H4z"/><path d="M4 10h16"/><path d="M4 16h16"/><path d="M10 4v16"/><path d="M16 4v16"/>"#
 );
 mark!(
+    ADD_ROW,
+    "gaff-add-row",
+    r#"<path d="M6 5h12a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1H6a1 1 0 0 1 -1 -1V6a1 1 0 0 1 1 -1z"/><path d="M12 16v6"/><path d="M9 19h6"/>"#
+);
+mark!(
+    ADD_COLUMN,
+    "gaff-add-column",
+    r#"<path d="M6 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1H6a1 1 0 0 1 -1 -1V6a1 1 0 0 1 1 -1z"/><path d="M19 9v6"/><path d="M16 12h6"/>"#
+);
+mark!(
+    REMOVE_ROW,
+    "gaff-remove-row",
+    r#"<path d="M6 5h12a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1H6a1 1 0 0 1 -1 -1V6a1 1 0 0 1 1 -1z"/><path d="M9 16l6 6"/><path d="M15 16l-6 6"/>"#
+);
+mark!(
+    REMOVE_COLUMN,
+    "gaff-remove-column",
+    r#"<path d="M6 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1H6a1 1 0 0 1 -1 -1V6a1 1 0 0 1 1 -1z"/><path d="M16 9l6 6"/><path d="M22 9l-6 6"/>"#
+);
+mark!(
     IMAGE,
     "gaff-image",
     r#"<path d="M15 8h.01"/><path d="M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2z"/><path d="M3 16l5 -5l4 4"/><path d="M14 14l1 -1l5 5"/>"#

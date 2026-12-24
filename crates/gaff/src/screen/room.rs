@@ -32,6 +32,7 @@ impl Screen {
         self.slash = None;
         self.focused_block = None;
         self.pending_focus = None;
+        self.table_edit = None;
         self.chat.clear();
         self.live = Live::Idle;
         self.peers.clear();
@@ -84,6 +85,11 @@ impl Screen {
 
         self.focused_block = self.blocks.first().map(|block| block.id.clone());
         self.pending_focus = self.focused_block.clone();
+        self.table_edit = None;
+
+        if let Some(id) = self.focused_block.clone() {
+            self.sync_table_focus(&id);
+        }
         self.chat = replica.chat();
         self.live = replica.live();
         self.peers = replica.peers();
@@ -147,6 +153,7 @@ impl Screen {
             self.blocks = next_blocks;
             self.synced = stored;
             changed = true;
+            self.reconcile_table_edit();
 
             // The heading repeating the document's name comes off once after the first block settles.
             if !self.stripped && !self.blocks.is_empty() && !self.title_name.trim().is_empty() {

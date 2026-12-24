@@ -9,37 +9,6 @@ const BLOCK_LIST_HOLD: Duration = Duration::from_millis(120);
 // How long a hovered link's popover stays after the pointer leaves the link, so it can be reached.
 const LINK_HOVER_HOLD: Duration = Duration::from_millis(140);
 
-/// A link the pointer rests on, with the rectangle of its words.
-#[derive(Clone)]
-pub struct HoveredLink {
-    pub block: String,
-    pub url: String,
-    pub raw: std::ops::Range<usize>,
-    pub rect: [f32; 4],
-}
-
-/// The link a selection waits for: the words it will wrap, and the address typed for it.
-pub struct Linking {
-    pub url: TextEdit,
-    pub pieces: Vec<Chosen>,
-    // Where the link mark stood when pressed, in window points.
-    pub anchor: Option<(f32, f32)>,
-    // The words of the link a hover card opened the prompt from.
-    pub from_hover: Option<[f32; 4]>,
-    // The block the keyboard came from and the selection it left.
-    back: Option<(String, usize, usize)>,
-}
-
-/// The slash a person typed to open the block menu, and the block its menu has under the pointer.
-pub struct Slash {
-    // The block the slash was typed in, and where in it the slash stands.
-    pub block: String,
-    pub at: usize,
-    pub pick: usize,
-    // The query the pick was counted against, so narrowing starts again at the top.
-    query: String,
-}
-
 /// Which box of the agent form a failure belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -211,9 +180,28 @@ impl Screen {
 
         without.push_str(&block_now.edit.text[..slash.at]);
         without.push_str(&block_now.edit.text[caret..]);
+        let table = (block == Block::Table).then(|| match without.trim().is_empty() {
+            true => markdown::Table::starter(),
+            false => markdown::Table::from_lines(&without),
+        });
+
         block_now.edit.amend_text(without);
         block_now.kind = block;
         block_now.raw_kind = None;
+
+        if let Some(table) = table {
+            block_now.edit.amend_text(table.serialize());
+            block_now.edit.set_caret(0);
+            block_now.depth = 0;
+            self.table_edit = None;
+
+            if let Some(id) = self.focused_block.clone() {
+                self.sync_table_focus(&id);
+                self.pending_focus = Some(id);
+            }
+
+            return;
+        }
 
         if !block.is_list() {
             block_now.depth = 0;
@@ -232,17 +220,33 @@ impl Screen {
             .collect::<Vec<_>>()
             .join("|");
 
-        (
-            focused.map_or(String::new(), |block| block.id.clone()),
-            focused.map_or(0, |block| block.edit.anchor),
-            focused.map_or(0, |block| block.edit.focus),
-            chosen,
-        )
+        let (lead, anchor, focus) = match self
+            .table_edit
+            .as_ref()
+            .filter(|edit| self.focused_block.as_deref() == Some(edit.block.as_str()))
+        {
+            Some(edit) => (
+                format!("{}:{}:{}", edit.block, edit.row, edit.col),
+                edit.edit.anchor,
+                edit.edit.focus,
+            ),
+            None => (
+                focused.map_or(String::new(), |block| block.id.clone()),
+                focused.map_or(0, |block| block.edit.anchor),
+                focused.map_or(0, |block| block.edit.focus),
+            ),
+        };
+
+        (lead, anchor, focus, chosen)
     }
 
     // Whether any text is taken, in a field or across the read text.
     pub(super) fn has_selection(&self) -> bool {
         !self.chosen.is_empty()
+            || self.table_edit.as_ref().is_some_and(|edit| {
+                self.focused_block.as_deref() == Some(edit.block.as_str())
+                    && edit.edit.anchor != edit.edit.focus
+            })
             || self.focused_block.as_ref().is_some_and(|id| {
                 self.blocks
                     .iter()
@@ -584,23 +588,46 @@ impl Screen {
                 let Some(id) = self.focused_block.clone() else {
                     return false;
                 };
-                let Some(block) = self.focused() else {
-                    return false;
-                };
-                let (a, b) = (
-                    block.edit.anchor.min(block.edit.focus),
-                    block.edit.anchor.max(block.edit.focus),
-                );
 
-                if a == b {
-                    return false;
+                if let Some(edit) = self.table_edit.as_ref().filter(|edit| edit.block == id) {
+                    let (a, b) = (
+                        edit.edit.anchor.min(edit.edit.focus),
+                        edit.edit.anchor.max(edit.edit.focus),
+                    );
+
+                    if a == b {
+                        return false;
+                    }
+
+                    let Some((from, to)) = self.table_block_range(&id, edit.row, edit.col, a, b)
+                    else {
+                        return false;
+                    };
+
+                    vec![Chosen {
+                        block: id,
+                        from,
+                        to,
+                    }]
+                } else {
+                    let Some(block) = self.focused() else {
+                        return false;
+                    };
+                    let (a, b) = (
+                        block.edit.anchor.min(block.edit.focus),
+                        block.edit.anchor.max(block.edit.focus),
+                    );
+
+                    if a == b {
+                        return false;
+                    }
+
+                    vec![Chosen {
+                        block: id,
+                        from: a,
+                        to: b,
+                    }]
                 }
-
-                vec![Chosen {
-                    block: id,
-                    from: a,
-                    to: b,
-                }]
             }
             false => self.chosen.clone(),
         };
@@ -709,6 +736,7 @@ impl Screen {
         self.chosen.clear();
         self.restored_marks.clear();
         self.restored_text.clear();
+        self.reconcile_table_edit();
 
         if let Some(id) = back {
             self.focused_block = Some(id.clone());
@@ -731,7 +759,14 @@ impl Screen {
     // The prompt goes and the formatting menu stays.
     pub(super) fn drop_link_prompt(&mut self, linking: Linking) {
         if let Some((id, a, b)) = linking.back {
-            if let Some(block) = self.blocks.iter_mut().find(|block| block.id == id) {
+            let table = self
+                .blocks
+                .iter()
+                .any(|block| block.id == id && block.kind == Block::Table);
+
+            if table {
+                self.select_table_raw(&id, a, b);
+            } else if let Some(block) = self.blocks.iter_mut().find(|block| block.id == id) {
                 let len = block.edit.text.len();
 
                 block.edit.set_selection(a.min(len), b.min(len));

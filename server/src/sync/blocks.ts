@@ -69,6 +69,14 @@ const VIDEO = /^https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be|vimeo\.com)\/\S+$
 const TABLE_HEAD = /^\|.*\|\s*$/
 const TABLE_RULE = /^\|?[\s:|-]+\|?$/
 
+function tableStart(lines: string[], at: number): boolean {
+  return (
+    TABLE_HEAD.test(lines[at] ?? '') &&
+    at + 1 < lines.length &&
+    TABLE_RULE.test(lines[at + 1] ?? '')
+  )
+}
+
 export function newBlockId(): string {
   return `b_${randomUUID()}`
 }
@@ -220,7 +228,7 @@ export function parseMarkdown(
       continue
     }
 
-    if (TABLE_HEAD.test(line) && at + 1 < lines.length && TABLE_RULE.test(lineAt(at + 1))) {
+    if (tableStart(lines, at)) {
       pushed()
       const body: string[] = []
 
@@ -289,7 +297,8 @@ export function parseMarkdown(
       at < lines.length &&
       lineAt(at).trim() !== '' &&
       !startsBlock(lineAt(at)) &&
-      !isAgentMarker(lineAt(at))
+      !isAgentMarker(lineAt(at)) &&
+      !tableStart(lines, at)
     ) {
       body.push(lineAt(at))
       at += 1
