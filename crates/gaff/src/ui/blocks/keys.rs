@@ -2,6 +2,7 @@ use rune::{Key, KeyEvent};
 
 use crate::keys;
 use crate::screen::Screen;
+use crate::ui::markdown::Block;
 
 /// The keys a block's field takes before the field sees them: the slash menu's keys, a split at
 /// Enter, joining at Backspace at a block's head, and movement between blocks at their edges.
@@ -23,23 +24,35 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> 
     }
 
     if event.key == Key::Tab && !event.mods.cmd && !event.mods.ctrl && !event.mods.alt {
-        let list = s
-            .blocks
-            .iter()
-            .find(|block| block.id == id)
-            .is_some_and(|block| block.kind.is_list());
+        let index = s.blocks.iter().position(|block| block.id == id);
+        let kind = index.map(|index| s.blocks[index].kind);
 
-        if list {
-            let changed = match event.mods.shift {
-                true => s.outdent_list(id),
-                false => s.indent_list(id),
-            };
+        match kind {
+            Some(kind) if kind.is_list() => {
+                let changed = match event.mods.shift {
+                    true => s.outdent_list(id),
+                    false => s.indent_list(id),
+                };
 
-            if changed {
-                tx.instant();
+                if changed {
+                    tx.instant();
+                }
+
+                return true;
             }
+            Some(Block::Code) if !index.is_some_and(|index| s.block_locked(index)) => {
+                let changed = match event.mods.shift {
+                    true => s.outdent_code(id),
+                    false => s.indent_code(id),
+                };
 
-            return true;
+                if changed {
+                    tx.instant();
+                }
+
+                return true;
+            }
+            _ => {}
         }
     }
 

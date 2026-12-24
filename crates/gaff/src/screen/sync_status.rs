@@ -189,6 +189,13 @@ impl Screen {
         self.history_redo.clear();
     }
 
+    /// Closes the open typing run so the next change undoes as its own step.
+    pub(super) fn close_typing_run(&mut self) {
+        if let Some(last) = self.history_undo.last_mut() {
+            last.closed = true;
+        }
+    }
+
     /// Records the frame's change into the one history, coalescing a typing run.
     pub(crate) fn sync_history(&mut self) {
         let current = self.document_snapshot();
