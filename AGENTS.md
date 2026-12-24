@@ -5,6 +5,7 @@ Gaff is a local-first desktop app: markdown documents, live collaboration, and a
 [PLAN.md](PLAN.md) holds what is left to build for v1. This file holds what stays true after v1.
 
 Explain concepts as if the reader has not written Rust or Rune - use plain language and don't assume prior knowledge.
+An overview of a change says what a person using the app now sees or does, and names no file path, symbol or error code unless the reader asks.
 
 ## Stack, settled
 
@@ -38,7 +39,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - `crate::theme` holds the sizes the code names as `const`s, and no colour at all. Rune owns the palette, so a colour does not land there.
 - Every length is a multiple of 4, except `space::XXS` at 2, and strokes: a 1 px hairline and a 2 px marker. Type keeps its own scale, xs 12 to 4xl 36, so a type size sits off that grid.
 - A row's left edge is its depth times the kit's indent, which `theme::INDENT` names.
-- A test for where a row lands or what the pointer is over walks every case from `docs/app.md` and names each failure.
+- A test for a behaviour with several cases, such as where a row lands, what the pointer is over or what undo puts back, walks every case from `docs/app.md` and names each failure.
 - Every sentence the app shows comes from `crate::text::text(Message::…)`. A view imports the module as `words`, because Rune's `text()` draws an element. The brand and developer text are not sentences.
 - A refusal is a code, not a sentence. The server sends `{ error: { code, params } }` and the client words it.
 - When a guardrails test fails, fix the call site, not the test.

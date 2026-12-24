@@ -17,6 +17,8 @@ To look at a flow while working, run `sh .agents/skills/demo/shot.sh <suite>` an
 
 A frame shows what no check does. Compare the parts that play one role: a title with a title, a row in one panel with a row in the next, a field with the field under it, a button with the button beside it, the two views of one pane. A size, an edge or a gap that differs is a defect the user reports back. Measure the frame, fix it, take the frame again.
 
+A change that animates shows frames between its two states. Read those frames, not only the settled one, or a missing or wrong transition passes unseen.
+
 After a follow-up, judge it yourself. Record again when the follow-up changes what a user sees or does. Skip it for a rename, a comment, a lint fix, or anything a reader could not notice.
 
 Do not run it at all when the change has nothing to watch. Say so in one line.

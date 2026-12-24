@@ -103,7 +103,6 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - Remapping a chord. `keys.rs` holds the map, one entry per action, and no surface reads it for a choice yet.
 - A start number on an ordered list. Markdown import counts every numbered level from 1, and a list stores no start of its own.
 - Indent on a plain text line. Tab nests list items only, so a paragraph keeps no indent of its own.
-- The row menu under test. The platform draws it, and a headless run cannot click it, so the chords carry the coverage and the menu shares their table.
 - A tooltip on the header icons naming their chord. The chord reaches the accessibility tree and the menu, not a hover.
 - A Settings entry in the tree. The bar's gear opens the page, so the foot of the tree holds the room's state alone and the tree's head keeps its makers.
 - The gear drawn on the page it opens. That bar holds the way back and the page's name, and no mark stands where a press would do nothing.
