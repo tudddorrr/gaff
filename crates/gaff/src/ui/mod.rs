@@ -12,6 +12,8 @@ pub(crate) mod chat;
 mod divider;
 mod editor;
 mod editor_lists;
+mod editor_read;
+mod editor_table;
 pub(crate) mod markdown;
 pub(crate) mod offline;
 mod quote;
@@ -452,13 +454,19 @@ fn run(s: &mut Screen, action: Action) {
 }
 
 // The block a focus path names, when it names a block's field: the path runs
-// `…/blocks/wrap-<id>/block-<id>/…`.
+// `…/blocks/wrap-<id>/block-<id>/…` or `…/table-field-<id>/…`.
 fn block_in(path: &str) -> Option<String> {
-    let at = path.find("/block-")?;
-    let rest = &path[at + "/block-".len()..];
-    let end = rest.find('/')?;
+    for marker in ["/table-field-", "/block-"] {
+        let Some(at) = path.find(marker) else {
+            continue;
+        };
+        let rest = &path[at + marker.len()..];
+        let end = rest.find('/')?;
 
-    Some(rest[..end].to_string())
+        return Some(rest[..end].to_string());
+    }
+
+    None
 }
 
 // Whether the document's title holds the keyboard. Its inner editor carries a key of its own, so
@@ -518,10 +526,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     // A block a split, a join, an arrow or a press asked for takes the keyboard even from the block
     // it came from. The ask repeats until the field that carries the key holds it, so a block the
     // view has not drawn yet still gets the keyboard on the frame it shows.
-    let pending = s
-        .pending_focus
-        .as_ref()
-        .map(|id| crate::screen::Screen::block_key(id));
+    let pending = s.pending_focus.as_ref().map(|id| s.focus_key(id));
     let wanted = match s.searching {
         true => Some(search::FIELD_KEY.to_string()),
         false if s.linking.is_some() => Some("link-url".to_string()),
@@ -545,7 +550,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
             || s.pending_focus.is_some();
 
         if held {
-            if let Some(id) = key.strip_prefix("block-") {
+            if let Some(id) = crate::screen::Screen::block_of_key(&key) {
                 let id = id.to_string();
 
                 s.focused_on = s.open.clone();
@@ -591,6 +596,12 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
 
     // The caret steps out of a mark it cannot see before a keystroke can land in front of one.
     s.settle_caret();
+    let table = s.table_edit.as_ref().map(|edit| edit.block.clone());
+
+    if let Some(id) = table {
+        s.edit_table_cell(&id);
+    }
+
     let had_focus = s.focused_block.is_some();
 
     changed |= s.settle_blocks();

@@ -34,6 +34,26 @@ test('markdown parses into blocks and back', () => {
   assert.equal(toMarkdown(blocks), markdown)
 })
 
+test('a table directly under a paragraph still becomes its own block', () => {
+  const markdown = 'intro\n\n| a | b |\n|:---|---:|\n| 1 | 2 |'
+  const blocks = parseMarkdown(markdown, ids())
+
+  assert.deepEqual(
+    blocks.map((block) => block.kind),
+    ['text', 'table'],
+  )
+  assert.equal(blocks[1]?.text, '| a | b |\n|:---|---:|\n| 1 | 2 |')
+  assert.equal(toMarkdown(blocks), markdown)
+
+  const tight = 'intro\n| a | b |\n|---|---|\n| 1 | 2 |'
+  const next = parseMarkdown(tight, ids())
+
+  assert.deepEqual(
+    next.map((block) => block.kind),
+    ['text', 'table'],
+  )
+})
+
 test('a divider parses and round-trips on its own line', () => {
   const markdown = 'intro\n\n---\n\noutro'
   const blocks = parseMarkdown(markdown, ids())

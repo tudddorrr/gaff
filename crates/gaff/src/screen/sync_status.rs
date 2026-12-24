@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct DocumentSnapshot {
     blocks: Vec<LiveBlock>,
     focus: Option<(String, usize)>,
+    cell: Option<(String, usize, usize, usize, usize)>,
     chosen: Vec<Chosen>,
     marks: Vec<rune::TextMark>,
     text: String,
@@ -106,6 +107,15 @@ impl Screen {
         DocumentSnapshot {
             blocks: self.blocks.clone(),
             focus,
+            cell: self.table_edit.as_ref().map(|edit| {
+                (
+                    edit.block.clone(),
+                    edit.row,
+                    edit.col,
+                    edit.edit.anchor,
+                    edit.edit.focus,
+                )
+            }),
             chosen: self.chosen.clone(),
             marks: self.selection_marks.clone(),
             text: self.selection_text.clone(),
@@ -116,11 +126,72 @@ impl Screen {
         previous: &DocumentSnapshot,
         current: &DocumentSnapshot,
     ) -> Option<(String, String)> {
-        let focused = current.focus.as_ref()?.0.clone();
-
         if previous.blocks.len() != current.blocks.len() || previous.blocks.is_empty() {
             return None;
         }
+
+        if let (Some((prev_id, prev_row, prev_col, ..)), Some((next_id, next_row, next_col, ..))) =
+            (&previous.cell, &current.cell)
+            && prev_id == next_id
+            && prev_row == next_row
+            && prev_col == next_col
+        {
+            let same = previous
+                .blocks
+                .iter()
+                .zip(&current.blocks)
+                .all(|(then, now)| {
+                    then.id == now.id
+                        && then.kind == now.kind
+                        && then.raw_kind == now.raw_kind
+                        && then.depth == now.depth
+                        && then.region == now.region
+                        && then.owner == now.owner
+                        && then.alt == now.alt
+                        && (then.id == *prev_id || then.edit.text == now.edit.text)
+                });
+
+            if !same {
+                return None;
+            }
+
+            let prev_text = &previous
+                .blocks
+                .iter()
+                .find(|block| &block.id == prev_id)?
+                .edit
+                .text;
+            let next_text = &current
+                .blocks
+                .iter()
+                .find(|block| &block.id == next_id)?
+                .edit
+                .text;
+            let prev_cell = crate::ui::markdown::parse_layout(prev_text)
+                .table
+                .rows
+                .get(*prev_row)?
+                .get(*prev_col)?
+                .clone();
+            let next_cell = crate::ui::markdown::parse_layout(next_text)
+                .table
+                .rows
+                .get(*next_row)?
+                .get(*next_col)?
+                .clone();
+
+            return next_cell
+                .strip_prefix(&prev_cell)
+                .filter(|suffix| !suffix.is_empty())
+                .map(|suffix| {
+                    (
+                        format!("{prev_id}:{prev_row}:{prev_col}"),
+                        suffix.to_string(),
+                    )
+                });
+        }
+
+        let focused = current.focus.as_ref()?.0.clone();
 
         let mut appended = None;
 
@@ -304,6 +375,20 @@ impl Screen {
         if let [piece] = chosen
             && let Some(block) = self.blocks.iter().find(|block| block.id == piece.block)
         {
+            if block.kind == Block::Table {
+                let Some((key, range)) = self.table_piece_selection(piece) else {
+                    return false;
+                };
+
+                if range.start < range.end {
+                    tx.select_text(key, range);
+
+                    return true;
+                }
+
+                return false;
+            }
+
             let read = markdown::block_read(block.kind, &block.edit.text, &kit);
             let range = read.shown_range(piece.from..piece.to);
 
@@ -350,6 +435,38 @@ impl Screen {
         let mut next = Vec::new();
 
         for (index, piece) in self.chosen.iter().enumerate() {
+            let Some(block) = self.blocks.iter().find(|block| block.id == piece.block) else {
+                continue;
+            };
+
+            if block.kind == Block::Table {
+                let Some((key, range)) = self.table_piece_selection(piece) else {
+                    continue;
+                };
+                let Some(path) = paths
+                    .iter()
+                    .find(|path| path.split('/').any(|segment| segment == key))
+                    .or_else(|| paths.get(index))
+                    .cloned()
+                else {
+                    continue;
+                };
+                let Some((_, row, col)) = crate::screen::tables::parse_cell_read_key(&key) else {
+                    continue;
+                };
+                let layout = crate::ui::markdown::parse_layout(&block.edit.text);
+                let Some(cell) = layout.table.rows.get(row).and_then(|row| row.get(col)) else {
+                    continue;
+                };
+                let read = markdown::block_read(Block::Text, cell, &kit);
+                let Some(text) = read.shown.get(range.clone()) else {
+                    continue;
+                };
+
+                next.push(rune::TextMark::new(path, range, text.to_string()));
+                continue;
+            }
+
             let key = format!("read-{}", piece.block);
             let Some(path) = paths
                 .iter()
@@ -357,9 +474,6 @@ impl Screen {
                 .or_else(|| paths.get(index))
                 .cloned()
             else {
-                continue;
-            };
-            let Some(block) = self.blocks.iter().find(|block| block.id == piece.block) else {
                 continue;
             };
             let read = markdown::block_read(block.kind, &block.edit.text, &kit);
@@ -393,6 +507,7 @@ impl Screen {
             self.restored_text.clear();
             self.focused_block = None;
             self.pending_focus = None;
+            self.table_edit = None;
             tx.blur();
 
             if !self.restore_selection(&snapshot.chosen, tx) {
@@ -430,6 +545,23 @@ impl Screen {
                 self.pending_focus = Some(id.clone());
                 self.only_block_focus(&id);
             }
+        }
+
+        if let Some((cell_block, row, col, anchor, focus)) = snapshot.cell.clone()
+            && self
+                .blocks
+                .iter()
+                .any(|block| block.id == cell_block && block.kind == Block::Table)
+        {
+            self.focus_table_cell(&cell_block, row, col, Some(focus));
+
+            if let Some(edit) = self.table_edit.as_mut() {
+                let len = edit.edit.text.len();
+
+                edit.edit.set_selection(anchor.min(len), focus.min(len));
+            }
+        } else if self.table_edit.is_some() {
+            self.reconcile_table_edit();
         }
 
         self.menu_seen = self.selection_signature();
