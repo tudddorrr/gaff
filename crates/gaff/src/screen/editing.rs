@@ -197,11 +197,18 @@ impl Form {
 impl Screen {
     /// Gives every block the selection touches the kind a menu chose.
     pub fn set_block(&mut self, block: Block) {
+        let mut focused_divider = false;
+        let mut last_divider = None;
+
         for id in self.selected_blocks() {
-            if let Some(current) = self.blocks.iter_mut().find(|block| block.id == id) {
-                if block == Block::Task(false) && matches!(current.kind, Block::Task(_)) {
+            if let Some(index) = self.blocks.iter().position(|block| block.id == id) {
+                if block == Block::Task(false) && matches!(self.blocks[index].kind, Block::Task(_))
+                {
                     continue;
                 }
+
+                let focused = self.focused_block.as_deref() == Some(id.as_str());
+                let current = &mut self.blocks[index];
 
                 current.kind = block;
                 current.raw_kind = None;
@@ -209,7 +216,21 @@ impl Screen {
                 if !block.is_list() {
                     current.depth = 0;
                 }
+
+                if block == Block::Divider {
+                    current.edit.amend_text(String::new());
+                    current.edit.set_caret(0);
+                    last_divider = Some(last_divider.map_or(index, |old: usize| old.max(index)));
+
+                    if focused {
+                        focused_divider = true;
+                    }
+                }
             }
+        }
+
+        if focused_divider && let Some(index) = last_divider {
+            self.focus_under_divider(index);
         }
 
         self.refresh_restored_marks();

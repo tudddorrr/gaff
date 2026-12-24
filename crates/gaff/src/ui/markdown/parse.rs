@@ -5,8 +5,12 @@ use crate::theme::font;
 /// after the mark. A block that already is that kind answers none.
 pub fn remark_block(kind: Block, text: &str) -> Option<(Block, String, usize)> {
     match kind {
-        Block::Code | Block::Table | Block::Image | Block::Video => return None,
+        Block::Code | Block::Table | Block::Image | Block::Video | Block::Divider => return None,
         _ => {}
+    }
+
+    if text.trim() == "---" {
+        return Some((Block::Divider, String::new(), text.len()));
     }
 
     if kind == Block::Bullet

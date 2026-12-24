@@ -9,6 +9,7 @@ use crate::tree::{Drop, Row};
 
 pub(crate) mod blocks;
 pub(crate) mod chat;
+mod divider;
 mod editor;
 mod editor_lists;
 pub(crate) mod markdown;

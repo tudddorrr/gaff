@@ -31,6 +31,7 @@ pub fn label(block: Block) -> Message {
         Block::Table => Message::TableBlock,
         Block::Image => Message::ImageBlock,
         Block::Video => Message::VideoBlock,
+        Block::Divider => Message::Divider,
     }
 }
 
@@ -61,6 +62,7 @@ pub fn block_icon(block: Block) -> &'static rune::Icon {
         Block::Table => &marks::TABLE,
         Block::Image => &marks::IMAGE,
         Block::Video => &marks::VIDEO,
+        Block::Divider => &marks::DIVIDER,
     }
 }
 

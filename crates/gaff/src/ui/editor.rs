@@ -318,7 +318,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         .find(|peer| !peer.agent && peer.block == Some(index));
     let drawn = markdown::block_draw(block.kind, &block.edit.text, k);
     let field_key = Screen::block_key(&id);
-    let embedded = matches!(block.kind, markdown::Block::Image | markdown::Block::Video);
+    let embedded = !block.kind.has_field();
     let focused = !embedded && s.focused_block.as_ref() == Some(&id);
 
     let field = || {
@@ -404,6 +404,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                 .padding(space::SM)
                 .child(body),
         ),
+        markdown::Block::Divider => col().w_full().child(super::divider::block(k, &id)),
         markdown::Block::Image | markdown::Block::Video => {
             let (icon, label) = match block.kind {
                 markdown::Block::Image => (
@@ -466,7 +467,8 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         | markdown::Block::Code
         | markdown::Block::Table
         | markdown::Block::Image
-        | markdown::Block::Video => (theme::block::EMBED_BEFORE, theme::block::EMBED_AFTER),
+        | markdown::Block::Video
+        | markdown::Block::Divider => (theme::block::EMBED_BEFORE, theme::block::EMBED_AFTER),
         markdown::Block::Text => (theme::block::TEXT_BEFORE, theme::block::TEXT_AFTER),
     };
     let mut wrap = col().key(format!("wrap-{id}")).pt(before).pb(after);
@@ -731,11 +733,8 @@ fn title(s: &Screen, k: &Kit) -> El {
         .on_edit(|s: &mut Screen| &mut s.title)
         .on_submit(|s: &mut Screen, tx: &mut rune::Tx| {
             s.commit_title();
-
-            if let Some(id) = s.blocks.first().map(|block| block.id.clone()) {
-                s.focus_block(&id, 0);
-                tx.instant();
-            }
+            s.focus_first_field();
+            tx.instant();
         })
         .on_blur(|s: &mut Screen, _: &mut rune::Tx| s.commit_title())
         // The field takes Escape before the window's key handler sees it, as a row's name does.

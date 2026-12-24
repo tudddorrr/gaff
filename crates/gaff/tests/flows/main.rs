@@ -19,3 +19,4 @@ mod resize_the_panels;
 mod select_across_blocks;
 mod type_in_a_document;
 mod undo_a_change;
+mod use_a_divider;

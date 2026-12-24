@@ -206,9 +206,10 @@ impl LiveBlock {
         self.owner = stored.owner.clone();
         self.alt = stored.alt.clone();
 
-        let next = match Self::holds_heading_space(self.kind, &stored.text) {
-            true => " ".to_string(),
-            false => stored.text.clone(),
+        let next = match self.kind {
+            Block::Divider => String::new(),
+            _ if Self::holds_heading_space(self.kind, &stored.text) => " ".to_string(),
+            _ => stored.text.clone(),
         };
 
         if self.edit.text != next {
@@ -236,9 +237,10 @@ impl LiveBlock {
     }
 
     pub(super) fn stored(&self) -> StoredBlock {
-        let text = match Self::is_heading(self.kind) && self.edit.text == " " {
-            true => String::new(),
-            false => self.edit.text.clone(),
+        let text = match self.kind {
+            Block::Divider => String::new(),
+            _ if Self::is_heading(self.kind) && self.edit.text == " " => String::new(),
+            _ => self.edit.text.clone(),
         };
 
         StoredBlock {
