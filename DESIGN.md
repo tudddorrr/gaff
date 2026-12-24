@@ -192,6 +192,9 @@ components:
     textColor: '{colors.text-accent}'
   divider-grip:
     width: 6px
+  document-divider:
+    backgroundColor: '{colors.text-faint}'
+    height: 1px
   dialog:
     backgroundColor: '{colors.layer-01}'
     rounded: '{rounded.md}'

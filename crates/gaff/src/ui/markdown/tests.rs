@@ -67,6 +67,7 @@ fn a_kind_name_round_trips() {
         Block::Table,
         Block::Image,
         Block::Video,
+        Block::Divider,
     ] {
         assert_eq!(Block::from_name(block.name()), Some(block));
     }
@@ -105,6 +106,18 @@ fn a_typed_mark_turns_the_block() {
     );
     assert_eq!(remark_block(Block::Text, "words"), None);
     assert_eq!(remark_block(Block::Code, "# "), None);
+}
+
+// Three dashes alone on a line become a divider, and a divider takes no typed mark.
+#[test]
+fn three_dashes_alone_become_a_divider() {
+    assert_eq!(
+        remark_block(Block::Text, "---"),
+        Some((Block::Divider, String::new(), 3))
+    );
+    assert_eq!(remark_block(Block::Text, "words ---"), None);
+    assert_eq!(remark_block(Block::Divider, "---"), None);
+    assert!(block_read(Block::Divider, "", &k()).shown.is_empty());
 }
 
 // Every mark the pane draws lands on the text it belongs to, and nothing else.

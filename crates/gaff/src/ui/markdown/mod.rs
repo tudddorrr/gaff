@@ -31,11 +31,12 @@ pub enum Block {
     Table,
     Image,
     Video,
+    Divider,
 }
 
 /// The kinds the menus offer, in order. Headings stop at four, as Notion's do: a deeper heading
 /// reads smaller than the words around it and is no block a person picks.
-pub const BLOCKS: [Block; 10] = [
+pub const BLOCKS: [Block; 11] = [
     Block::Text,
     Block::Heading(1),
     Block::Heading(2),
@@ -46,6 +47,7 @@ pub const BLOCKS: [Block; 10] = [
     Block::Task(false),
     Block::Quote,
     Block::Code,
+    Block::Divider,
 ];
 
 impl Block {
@@ -68,6 +70,7 @@ impl Block {
             Block::Table => "table",
             Block::Image => "image",
             Block::Video => "video",
+            Block::Divider => "divider",
         }
     }
 
@@ -90,6 +93,7 @@ impl Block {
             "table" => Block::Table,
             "image" => Block::Image,
             "video" => Block::Video,
+            "divider" => Block::Divider,
             _ => return None,
         })
     }
@@ -97,6 +101,11 @@ impl Block {
     /// The block a line's typed mark stands for, or Text when the line opens with no mark.
     pub fn of_line(line: &str) -> Block {
         prefix(line).map_or(Block::Text, |(kind, _)| kind)
+    }
+
+    /// Whether the block draws a field a person can type in.
+    pub fn has_field(self) -> bool {
+        !matches!(self, Block::Divider | Block::Image | Block::Video)
     }
 
     /// Whether the block is a list item, which nests and carries a mark.

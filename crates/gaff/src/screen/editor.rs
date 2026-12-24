@@ -24,6 +24,39 @@ impl Screen {
         format!("b{nanos:x}-{}", self.next_block)
     }
 
+    // Opens a new text line under a divider, or finds the first block that draws a field and
+    // adds one when none does.
+    pub(super) fn focus_under_divider(&mut self, index: usize) {
+        let fresh = self.fresh_block();
+        let id = fresh.id.clone();
+
+        self.blocks.insert(index + 1, fresh);
+        self.focus_block(&id, 0);
+    }
+
+    pub fn first_field_id(&mut self) -> String {
+        if let Some(id) = self
+            .blocks
+            .iter()
+            .find(|block| block.kind.has_field())
+            .map(|block| block.id.clone())
+        {
+            return id;
+        }
+
+        let fresh = self.fresh_block();
+        let id = fresh.id.clone();
+
+        self.blocks.push(fresh);
+        id
+    }
+
+    pub fn focus_first_field(&mut self) {
+        let id = self.first_field_id();
+
+        self.focus_block(&id, 0);
+    }
+
     pub fn focused(&self) -> Option<&LiveBlock> {
         let id = self.focused_block.as_ref()?;
 
@@ -69,7 +102,7 @@ impl Screen {
     }
 
     pub fn first_block_key(&self) -> String {
-        match self.blocks.first() {
+        match self.blocks.iter().find(|block| block.kind.has_field()) {
             Some(block) => Self::block_key(&block.id),
             None => "editor".to_string(),
         }
@@ -476,6 +509,12 @@ impl Screen {
         let previous = &self.blocks[index - 1];
 
         match previous.kind {
+            Block::Divider => {
+                self.blocks.remove(index - 1);
+                self.focus_block(id, 0);
+
+                true
+            }
             Block::Code | Block::Table | Block::Image | Block::Video => {
                 let end = previous.edit.text.len();
                 let previous_id = previous.id.clone();
@@ -531,13 +570,19 @@ impl Screen {
         let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
             return false;
         };
-        let target = index as isize + by;
-
-        if target < 0 || target as usize >= self.blocks.len() {
+        let target = match by < 0 {
+            true => self.blocks[..index]
+                .iter()
+                .rposition(|block| block.kind.has_field()),
+            false => self.blocks[index + 1..]
+                .iter()
+                .position(|block| block.kind.has_field())
+                .map(|offset| index + 1 + offset),
+        };
+        let Some(target) = target else {
             return false;
-        }
+        };
 
-        let target = target as usize;
         let column = {
             let text = &self.blocks[index].edit.text;
             let at = self.blocks[index].edit.focus.min(text.len());

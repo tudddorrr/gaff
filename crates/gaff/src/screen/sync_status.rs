@@ -404,14 +404,11 @@ impl Screen {
         self.restored_marks.clear();
         self.restored_text.clear();
 
-        let target = snapshot
-            .focus
-            .filter(|(id, _)| self.blocks.iter().any(|block| &block.id == id))
-            .or_else(|| {
-                self.blocks
-                    .first()
-                    .map(|block| (block.id.clone(), block.edit.focus))
-            });
+        let target = snapshot.focus.filter(|(id, _)| {
+            self.blocks
+                .iter()
+                .any(|block| &block.id == id && block.kind.has_field())
+        });
 
         match target {
             Some((id, _)) => {
@@ -420,8 +417,11 @@ impl Screen {
                 self.only_block_focus(&id);
             }
             None => {
-                self.focused_block = None;
-                self.pending_focus = None;
+                let id = self.first_field_id();
+
+                self.focused_block = Some(id.clone());
+                self.pending_focus = Some(id.clone());
+                self.only_block_focus(&id);
             }
         }
 
