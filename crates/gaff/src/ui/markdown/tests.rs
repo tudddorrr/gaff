@@ -67,6 +67,7 @@ fn a_kind_name_round_trips() {
         Block::Table,
         Block::Image,
         Block::Video,
+        Block::Divider,
     ] {
         assert_eq!(Block::from_name(block.name()), Some(block));
     }
@@ -105,6 +106,18 @@ fn a_typed_mark_turns_the_block() {
     );
     assert_eq!(remark_block(Block::Text, "words"), None);
     assert_eq!(remark_block(Block::Code, "# "), None);
+}
+
+// Three dashes alone on a line become a divider, and a divider takes no typed mark.
+#[test]
+fn three_dashes_alone_become_a_divider() {
+    assert_eq!(
+        remark_block(Block::Text, "---"),
+        Some((Block::Divider, String::new(), 3))
+    );
+    assert_eq!(remark_block(Block::Text, "words ---"), None);
+    assert_eq!(remark_block(Block::Divider, "---"), None);
+    assert!(block_read(Block::Divider, "", &k()).shown.is_empty());
 }
 
 // Every mark the pane draws lands on the text it belongs to, and nothing else.
@@ -385,4 +398,88 @@ fn clearing_a_selection_takes_every_mark_off() {
 
     let (one, _, _) = clear_marks("**bold** plain", 0, 8);
     assert_eq!(one, "bold plain");
+}
+
+// The `>` marks a nested quote carries inside one quote block stay out of the words, and the
+// nested line reads cleanly.
+#[test]
+fn a_nested_quote_hides_its_mark_and_reads_clean() {
+    let k = k();
+    let body = "A blockquote with a trailing attribution.\n\n> And a nested quote inside it.\n\n— Somebody";
+    let nested = body.find("> ").unwrap();
+    let drawn = block_draw(Block::Quote, body, &k);
+
+    assert_eq!(
+        drawn.hidden,
+        vec![nested..nested + 2],
+        "the nested mark stayed visible"
+    );
+
+    let read = block_read(Block::Quote, body, &k);
+
+    assert_eq!(
+        read.shown,
+        "A blockquote with a trailing attribution.\n\nAnd a nested quote inside it.\n\n— Somebody"
+    );
+
+    let body = "outer\n\n> *nested* words";
+    let read = block_read(Block::Quote, body, &k);
+
+    assert_eq!(read.shown, "outer\n\nnested words");
+}
+
+// Each nested quote line steps in 16 px and carries its own bar in the quote's colour.
+#[test]
+fn a_nested_quote_steps_in_and_draws_a_second_bar() {
+    let k = k();
+    let body = "Outer\n> Inner\n> > Deeper\n\nEnd";
+    let drawn = block_draw(Block::Quote, body, &k);
+
+    assert_eq!(
+        drawn.line_layouts.len(),
+        3,
+        "the quote layouts missed a line"
+    );
+    assert_eq!(drawn.line_layouts[0], rune::LineLayout::default());
+    assert_eq!(drawn.line_layouts[1].first_line_x, 16.0);
+    assert_eq!(drawn.line_layouts[1].wrap_x, 16.0);
+    assert_eq!(drawn.line_layouts[2].first_line_x, 16.0);
+    assert_eq!(drawn.line_layouts[2].wrap_x, 16.0);
+
+    let inner = body.find("> Inner").unwrap();
+    let deeper = body.find("> > Deeper").unwrap();
+
+    assert_eq!(drawn.line_fills.len(), 2, "the bars missed a nested line");
+    assert_eq!(drawn.line_fills[0].range(), inner..inner + "> Inner".len());
+    assert_eq!(
+        drawn.line_fills[1].range(),
+        deeper..deeper + "> > Deeper".len()
+    );
+
+    for fill in &drawn.line_fills {
+        let (width, color) = fill.left_bar_spec().expect("a nested line drew no bar");
+
+        assert_eq!(width, crate::theme::space::XXS);
+        assert_eq!(color, k.c.text_faint);
+    }
+
+    let read = block_read(Block::Quote, body, &k);
+    let shown_inner = read.shown.find("Inner").unwrap();
+    let shown_deeper = read.shown.find("Deeper").unwrap();
+
+    assert_eq!(read.shown, "Outer\nInner\nDeeper\n\nEnd");
+    assert_eq!(read.line_layouts, drawn.line_layouts);
+    assert_eq!(read.line_fills.len(), 2);
+    assert_eq!(read.line_fills[0].range(), shown_inner..shown_inner + 5);
+    assert_eq!(read.line_fills[1].range(), shown_deeper..shown_deeper + 6);
+}
+
+// A quote with no nested lines draws no step and no second bar.
+#[test]
+fn a_flat_quote_leaves_the_second_bar_alone() {
+    let k = k();
+    let drawn = block_draw(Block::Quote, "One line\n\nSecond para", &k);
+
+    assert!(drawn.line_layouts.is_empty());
+    assert!(drawn.line_fills.is_empty());
 }

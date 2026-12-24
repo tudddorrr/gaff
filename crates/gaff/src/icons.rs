@@ -62,6 +62,7 @@ mark!(
     "gaff-text",
     r#"<path d="M5 6h14"/><path d="M12 6l0 13"/>"#
 );
+mark!(DIVIDER, "gaff-divider", r#"<path d="M5 12l14 0"/>"#);
 mark!(
     HEADING_1,
     "gaff-heading-1",

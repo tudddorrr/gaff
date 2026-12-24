@@ -19,6 +19,7 @@ use crate::tree::Row;
 use crate::ui::markdown::{self, Block};
 
 mod agents;
+mod code;
 mod connectors;
 mod editing;
 mod editor;

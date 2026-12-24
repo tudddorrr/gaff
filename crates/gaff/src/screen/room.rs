@@ -77,14 +77,10 @@ impl Screen {
         self.synced = replica.blocks();
         self.blocks = self.synced.iter().map(LiveBlock::from_stored).collect();
 
-        if self.blocks.is_empty() {
-            let fresh = self.fresh_block();
+        let first = self.first_field_id();
 
-            self.blocks.push(fresh);
-        }
-
-        self.focused_block = self.blocks.first().map(|block| block.id.clone());
-        self.pending_focus = self.focused_block.clone();
+        self.focused_block = Some(first.clone());
+        self.pending_focus = Some(first);
         self.table_edit = None;
 
         if let Some(id) = self.focused_block.clone() {
@@ -163,24 +159,14 @@ impl Screen {
 
                 if repeats {
                     let removed = self.blocks.remove(0);
-                    let next = match self.blocks.first() {
-                        Some(block) => block.id.clone(),
-                        None => {
-                            let fresh = self.fresh_block();
-                            let id = fresh.id.clone();
-
-                            self.blocks.push(fresh);
-
-                            id
-                        }
-                    };
+                    let next = self.first_field_id();
 
                     if self.focused_block.as_deref() == Some(removed.id.as_str()) {
                         self.focused_block = Some(next.clone());
                     }
 
                     if self.pending_focus.as_deref() == Some(removed.id.as_str()) {
-                        self.pending_focus = Some(next.clone());
+                        self.pending_focus = Some(next);
                     }
 
                     self.stripped = true;
@@ -190,19 +176,23 @@ impl Screen {
                 }
             }
 
-            // A focus the room no longer holds hands the keyboard to the first block left.
-            let present =
-                |blocks: &[LiveBlock], id: &str| blocks.iter().any(|block| block.id == id);
+            // A focus the room no longer holds, or a block that stops drawing a field, hands
+            // the keyboard to the first block that draws one.
+            let focused = |blocks: &[LiveBlock], id: &str| {
+                blocks
+                    .iter()
+                    .any(|block| block.id == id && block.kind.has_field())
+            };
 
             if let Some(id) = self.focused_block.clone()
-                && !present(&self.blocks, &id)
+                && !focused(&self.blocks, &id)
             {
-                let next = self.blocks.first().map(|block| block.id.clone());
+                let next = self.first_field_id();
 
-                self.focused_block = next;
-                self.pending_focus = self.focused_block.clone();
+                self.focused_block = Some(next.clone());
+                self.pending_focus = Some(next);
             } else if let Some(id) = self.pending_focus.clone()
-                && !present(&self.blocks, &id)
+                && !focused(&self.blocks, &id)
             {
                 self.pending_focus = self.focused_block.clone();
             }
@@ -326,6 +316,11 @@ impl Screen {
 
                 block.edit.amend_text(rest);
                 block.edit.set_caret(caret.saturating_sub(stripped));
+
+                if next_kind == Block::Divider {
+                    self.focus_under_divider(index);
+                }
+
                 changed = true;
             }
         }

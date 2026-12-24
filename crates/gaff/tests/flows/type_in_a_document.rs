@@ -1,8 +1,8 @@
 use crate::support;
 
 use crate::support::{
-    EMPTY_ROOM, Server, begin, click_field, eventually, press_keys, runner, seed, settle, shows,
-    temp_dir,
+    EMPTY_ROOM, Server, begin, click_field, eventually, eventually_labels, press_keys, runner,
+    seed, settle, shows, temp_dir,
 };
 use gaff::text::{Message, text};
 use rune::Key;
@@ -645,6 +645,69 @@ fn enter_splits_again_from_the_line_it_just_made() {
             .collect::<Vec<_>>(),
         ["one", "", "two"]
     );
+
+    drop(server);
+}
+
+#[test]
+fn three_dashes_become_a_divider_and_keep_even_air() {
+    shows(
+        "Three dashes turn the line into a divider with equal air above and below, and typing carries on under it.",
+    );
+
+    let dir = temp_dir("editor-divider");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("Above");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("---");
+
+    eventually_labels(&mut test, "the divider", |labels| {
+        labels.contains(text(Message::Divider).as_ref())
+    });
+    settle(&mut test);
+    assert_eq!(support::markdown(&test.inner.state), "Above\n\n---");
+
+    test.write_text("Below");
+    settle(&mut test);
+    eventually(&mut test, "the words under the divider", |screen| {
+        screen.contains("Below")
+    });
+
+    let above = support::block_text_box(&mut test, "Above").expect("the words above the divider");
+    let below = support::block_text_box(&mut test, "Below").expect("the words below the divider");
+    let rule = support::box_of(&mut test, text(Message::Divider).as_ref());
+    let rule = rule.expect("the divider line");
+    let gap_above = rule.1 - (f64::from(above[1]) + f64::from(above[3]));
+    let gap_below = f64::from(below[1]) - (rule.1 + rule.2);
+
+    assert!(
+        (gap_above - gap_below).abs() < 2.0,
+        "the divider sat {gap_above} px under the words above and {gap_below} px over the words below"
+    );
+
+    test.press_key(Key::Home);
+    settle(&mut test);
+    test.press_key(Key::Backspace);
+    settle(&mut test);
+    eventually(
+        &mut test,
+        "the words left after the divider goes",
+        |screen| {
+            screen.contains("Above")
+                && screen.contains("Below")
+                && !screen.contains(text(Message::Divider).as_ref())
+        },
+    );
+    assert_eq!(support::markdown(&test.inner.state), "Above\n\nBelow");
 
     drop(server);
 }

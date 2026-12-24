@@ -9,12 +9,14 @@ use crate::tree::{Drop, Row};
 
 pub(crate) mod blocks;
 pub(crate) mod chat;
+mod divider;
 mod editor;
 mod editor_lists;
 mod editor_read;
 mod editor_table;
 pub(crate) mod markdown;
 pub(crate) mod offline;
+mod quote;
 mod search;
 mod settings;
 pub(crate) mod sidebar;

@@ -82,7 +82,9 @@ impl Screen {
         }
 
         match block.kind {
-            Block::Code | Block::Table | Block::Image | Block::Video => return false,
+            Block::Code | Block::Table | Block::Image | Block::Video | Block::Divider => {
+                return false;
+            }
             _ => {}
         }
 
@@ -207,7 +209,18 @@ impl Screen {
             block_now.depth = 0;
         }
 
-        block_now.edit.set_caret(slash.at);
+        let divider = block == Block::Divider;
+
+        if divider {
+            block_now.edit.amend_text(String::new());
+            block_now.edit.set_caret(0);
+        } else {
+            block_now.edit.set_caret(slash.at);
+        }
+
+        if divider {
+            self.focus_under_divider(index);
+        }
     }
 
     // What the selection menu keys on to tell one selection from the next.

@@ -414,7 +414,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         .find(|peer| !peer.agent && peer.block == Some(index));
     let drawn = markdown::block_draw(block.kind, &block.edit.text, k);
     let field_key = Screen::block_key(&id);
-    let embedded = matches!(block.kind, markdown::Block::Image | markdown::Block::Video);
+    let embedded = !block.kind.has_field();
     let focused = !embedded && s.focused_block.as_ref() == Some(&id);
 
     let field = || {
@@ -431,6 +431,8 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
             .spans(drawn.spans.clone())
             .conceal(drawn.hidden.clone())
             .replace_ranges(drawn.shown.clone())
+            .line_layouts(drawn.line_layouts.clone())
+            .line_fills(drawn.line_fills.clone())
             .on_edit({
                 let id = id.clone();
 
@@ -487,15 +489,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         markdown::Block::Bullet | markdown::Block::Numbered | markdown::Block::Task(_) => {
             super::editor_lists::row_content(k, block, &id, numbered, locked, body)
         }
-        markdown::Block::Quote => col().w_full().child(
-            row()
-                .key("quote-row")
-                .w_full()
-                .fill(k.c.layer_01)
-                .border_sides([stroke::MARKER, 0.0, 0.0, 0.0], k.c.border_strong)
-                .pl(space::SM)
-                .child(col().key("quote-field").grow(1.0).min_w(0.0).child(body)),
-        ),
+        markdown::Block::Quote => super::quote::block(k, body),
         markdown::Block::Code => col().w_full().child(
             col()
                 .key("code-box")
@@ -506,6 +500,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                 .child(body),
         ),
         markdown::Block::Table => col().w_full().child(body),
+        markdown::Block::Divider => col().w_full().child(super::divider::block(k, &id)),
         markdown::Block::Image | markdown::Block::Video => {
             let (icon, label) = match block.kind {
                 markdown::Block::Image => (
@@ -568,7 +563,8 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         | markdown::Block::Code
         | markdown::Block::Table
         | markdown::Block::Image
-        | markdown::Block::Video => (theme::block::EMBED_BEFORE, theme::block::EMBED_AFTER),
+        | markdown::Block::Video
+        | markdown::Block::Divider => (theme::block::EMBED_BEFORE, theme::block::EMBED_AFTER),
         markdown::Block::Text => (theme::block::TEXT_BEFORE, theme::block::TEXT_AFTER),
     };
     let mut wrap = col().key(format!("wrap-{id}")).pt(before).pb(after);
@@ -628,11 +624,8 @@ fn title(s: &Screen, k: &Kit) -> El {
         .on_edit(|s: &mut Screen| &mut s.title)
         .on_submit(|s: &mut Screen, tx: &mut rune::Tx| {
             s.commit_title();
-
-            if let Some(id) = s.blocks.first().map(|block| block.id.clone()) {
-                s.focus_block(&id, 0);
-                tx.instant();
-            }
+            s.focus_first_field();
+            tx.instant();
         })
         .on_blur(|s: &mut Screen, _: &mut rune::Tx| s.commit_title())
         // The field takes Escape before the window's key handler sees it, as a row's name does.

@@ -56,8 +56,8 @@ pub fn markdown(screen: &Screen) -> String {
     let mut pieces: Vec<(usize, &str, String)> = Vec::new();
 
     for (index, block) in blocks.iter().enumerate() {
-        let empty =
-            block.text.trim().is_empty() && !matches!(block.kind.as_str(), "image" | "video");
+        let empty = block.text.trim().is_empty()
+            && !matches!(block.kind.as_str(), "image" | "video" | "divider");
 
         if empty {
             counters.fill(0);
@@ -192,6 +192,7 @@ fn block_markdown(block: &gaff::sync::StoredBlock, numbered: usize) -> String {
             block.alt.as_deref().unwrap_or(""),
             block.text
         )),
+        "divider" => out.push_str("---"),
         _ => out.push_str(&block.text),
     }
 

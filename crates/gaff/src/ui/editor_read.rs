@@ -109,6 +109,15 @@ pub(super) fn read(
         })
         .spans(spans)
         .strikes(strikes)
+        .line_layouts(match empty {
+            true => Vec::new(),
+            false => read.line_layouts.clone(),
+        })
+        // The field paints the nested bars while it is edited, so the read text draws none over it.
+        .line_fills(match (empty, over) {
+            (true, _) | (_, true) => Vec::new(),
+            (false, false) => read.line_fills.clone(),
+        })
         .w_full()
         .wrap()
         .selectable(true)

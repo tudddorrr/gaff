@@ -47,6 +47,11 @@ const EXPECTED: &[(&str, &[Message])] = &[
             Message::Cancel,
         ],
     ),
+    ("quotes", &[Message::Chat, Message::NoAgentYet]),
+    (
+        "dividers",
+        &[Message::Chat, Message::NoAgentYet, Message::Divider],
+    ),
 ];
 
 fn scratch(name: &str) -> PathBuf {

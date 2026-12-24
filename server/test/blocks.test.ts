@@ -54,6 +54,37 @@ test('a table directly under a paragraph still becomes its own block', () => {
   )
 })
 
+test('a divider parses and round-trips on its own line', () => {
+  const markdown = 'intro\n\n---\n\noutro'
+  const blocks = parseMarkdown(markdown, ids())
+
+  assert.deepEqual(
+    blocks.map((block) => block.kind),
+    ['text', 'divider', 'text'],
+  )
+  assert.equal(blocks[1]?.text, '')
+  assert.equal(toMarkdown(blocks), markdown)
+  assert.match(toHandledMarkdown(blocks), /\] ---$/m)
+})
+
+test('a divider block with no words survives a migration', () => {
+  const doc = new Y.Doc()
+
+  writeBlocks(doc, [
+    { id: 'b1', kind: 'divider', text: '' },
+    { id: 'b2', kind: 'text', text: 'after' },
+  ])
+  migrate(doc)
+
+  assert.deepEqual(
+    readBlocks(doc).map((block) => block.kind),
+    ['divider', 'text'],
+  )
+  assert.equal(toMarkdown(readBlocks(doc)), '---\n\nafter')
+
+  doc.destroy()
+})
+
 test('headings five and six keep their hashes through blocks', () => {
   const markdown = '##### five\n\n###### six'
   const blocks = parseMarkdown(markdown, ids())

@@ -24,6 +24,7 @@ export type BlockKind =
   | 'table'
   | 'image'
   | 'video'
+  | 'divider'
 
 export type StoredBlock = {
   id: string
@@ -68,6 +69,7 @@ const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$/
 const VIDEO = /^https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be|vimeo\.com)\/\S+$/
 const TABLE_HEAD = /^\|.*\|\s*$/
 const TABLE_RULE = /^\|?[\s:|-]+\|?$/
+const DIVIDER = /^\s*---\s*$/
 
 function tableStart(lines: string[], at: number): boolean {
   return (
@@ -94,7 +96,8 @@ function startsBlock(line: string): boolean {
     NUMBERED.test(list) ||
     QUOTE.test(line) ||
     IMAGE.test(line) ||
-    VIDEO.test(line)
+    VIDEO.test(line) ||
+    DIVIDER.test(line)
   )
 }
 
@@ -241,6 +244,13 @@ export function parseMarkdown(
       continue
     }
 
+    if (DIVIDER.test(line)) {
+      pushed()
+      push('divider', '')
+      at += 1
+      continue
+    }
+
     if (QUOTE.test(line)) {
       pushed()
       const body: string[] = []
@@ -317,7 +327,12 @@ function listIndentText(depth: number | undefined): string {
 function blankBlock(block: StoredBlock): boolean {
   const text = block.kind === 'code' ? block.text : stripAgentMarkers(block.text)
 
-  return text.trim() === '' && block.kind !== 'image' && block.kind !== 'video'
+  return (
+    text.trim() === '' &&
+    block.kind !== 'image' &&
+    block.kind !== 'video' &&
+    block.kind !== 'divider'
+  )
 }
 
 function blockMarkdown(block: StoredBlock, numberedAt: number): string {
@@ -351,6 +366,8 @@ function blockMarkdown(block: StoredBlock, numberedAt: number): string {
       return text === '' ? '```\n```' : `\`\`\`\n${text}\n\`\`\``
     case 'image':
       return `![${block.alt ?? ''}](${text})`
+    case 'divider':
+      return '---'
     default:
       return text
   }
@@ -516,7 +533,7 @@ function tidyBlocks(doc: Y.Doc, origin?: unknown): void {
   for (const item of array.toArray()) {
     if (!(item instanceof Y.Map)) continue
 
-    if (item.get('kind') === 'code') continue
+    if (item.get('kind') === 'code' || item.get('kind') === 'divider') continue
 
     const stored = item.get('text')
     const text =

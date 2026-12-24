@@ -16,6 +16,8 @@ pub const SCENES: &[Scene] = &[
     ("settings", settings),
     ("agent-streaming", agent_streaming),
     ("agent-form", agent_form),
+    ("quotes", quotes),
+    ("dividers", dividers),
 ];
 
 // ui::view shows the workspace only when a base exists, and no scene calls a server.
@@ -165,6 +167,97 @@ fn agent_form(s: &mut Screen) {
         model_pick: ComboboxState::default(),
         effort_open: false,
     });
+}
+
+fn quotes(s: &mut Screen) {
+    workspace(s);
+
+    let user: UserId = USER.parse().expect("a user id");
+    let document: DocumentId = DOCUMENT.parse().expect("a document id");
+    let block = |id: &str, kind: Block, text: &str| LiveBlock {
+        id: id.to_string(),
+        kind,
+        raw_kind: None,
+        depth: 0,
+        edit: TextEdit::new(text),
+        region: None,
+        owner: None,
+        alt: None,
+    };
+
+    s.user = Some(user);
+    s.documents = vec![Document {
+        id: document.clone(),
+        title: "Styling".to_string(),
+        folder_id: None,
+        position: 1.0,
+    }];
+    s.open = Some(document.clone());
+    s.tabs = vec![document.clone()];
+    s.focused_on = Some(document);
+    s.focused_block = None;
+    s.pending_focus = None;
+    s.follow_title();
+    s.blocks = vec![
+        block("b1", Block::Heading(2), "Quoting"),
+        block(
+            "b2",
+            Block::Quote,
+            "A blockquote with a trailing attribution.\n\n> And a nested quote inside it.\n\n— Somebody",
+        ),
+    ];
+    s.notice = None;
+}
+
+fn dividers(s: &mut Screen) {
+    workspace(s);
+
+    let user: UserId = USER.parse().expect("a user id");
+    let document: DocumentId = DOCUMENT.parse().expect("a document id");
+    let block = |id: &str, kind: Block, text: &str| LiveBlock {
+        id: id.to_string(),
+        kind,
+        raw_kind: None,
+        depth: 0,
+        edit: TextEdit::new(text),
+        region: None,
+        owner: None,
+        alt: None,
+    };
+
+    s.user = Some(user);
+    s.documents = vec![Document {
+        id: document.clone(),
+        title: "Positioning".to_string(),
+        folder_id: None,
+        position: 1.0,
+    }];
+    s.open = Some(document.clone());
+    s.tabs = vec![document.clone()];
+    s.focused_on = Some(document);
+    s.focused_block = None;
+    s.pending_focus = None;
+    s.follow_title();
+    s.blocks = vec![
+        block(
+            "b1",
+            Block::Text,
+            "Documents live on the device until a person shares them.",
+        ),
+        block("b2", Block::Divider, ""),
+        block(
+            "b3",
+            Block::Text,
+            "The agent reads the document in front of you and spends your key.",
+        ),
+        block("b4", Block::Divider, ""),
+        block(
+            "b5",
+            Block::Text,
+            "Everything leaves the device only when you share a document.",
+        ),
+    ];
+    s.notice = None;
 }
 
 #[cfg(test)]
