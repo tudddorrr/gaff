@@ -196,8 +196,8 @@ function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, TICK_MS))
 }
 
-// The block as it first lands: its first chunk is already in it, so no block ever stands
-// empty in the room. A client reads an empty block as local-only and takes it back out.
+// The block as it first lands: its first chunk is already in it, so a block with words never
+// stands empty while it streams.
 function placed(block: StoredBlock): StoredBlock {
   return { ...block, text: chunks(block.text)[0] ?? '' }
 }
@@ -445,17 +445,30 @@ export function tools(run: RunContext) {
 
         for (const op of planned.ops) {
           if (op.kind === 'insert') {
-            const at =
-              op.after === null ? live.length : live.findIndex((block) => block.id === op.after) + 1
+            // The lone blank block a new document opens on gives way to the first write.
+            const alone =
+              op.after === null &&
+              live.length === 1 &&
+              live[0]!.kind === 'text' &&
+              live[0]!.text.trim() === ''
+            const at = alone
+              ? 0
+              : op.after === null
+                ? live.length
+                : live.findIndex((block) => block.id === op.after) + 1
             const region = `r_${randomUUID()}`
             const parsed = regionBlocks(op.markdown, region, run.owner)
 
             await run.progress('insert_markdown', placeOf(parsed, live, at), at)
             await run.room.transact((doc) => {
-              doc.getArray(BLOCKS).insert(
+              const array = doc.getArray(BLOCKS)
+
+              array.insert(
                 at,
                 parsed.map((block) => blockMap(placed(block))),
               )
+
+              if (alone) array.delete(parsed.length, 1)
             })
             await stream(run, at, parsed)
             await run.room.transact((doc) => {
@@ -465,6 +478,7 @@ export function tools(run: RunContext) {
               })
             })
 
+            if (alone) live.splice(0, 1)
             live.splice(at, 0, ...parsed)
             const added = parsed.map((block) => blockHandle(block.id, live)).join(' ')
 

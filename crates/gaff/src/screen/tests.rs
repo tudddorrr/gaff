@@ -203,3 +203,21 @@ fn renaming_a_missing_row_does_nothing() {
     drop(rt);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_heading_placeholder_space_leaves_the_history_digest_alone() {
+    let heading = |text: &str| LiveBlock {
+        id: "b1".to_string(),
+        kind: Block::Heading(1),
+        raw_kind: None,
+        edit: TextEdit::new(text),
+        region: None,
+        owner: None,
+        alt: None,
+    };
+
+    assert_eq!(
+        Screen::committed_digest(&[heading("")]),
+        Screen::committed_digest(&[heading(" ")])
+    );
+}
