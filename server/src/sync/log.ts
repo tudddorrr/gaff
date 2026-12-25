@@ -27,7 +27,7 @@ export class UpdateLog {
     this.em = em
   }
 
-  async replay(document: DocumentId): Promise<Uint8Array[]> {
+  async replay(document: DocumentId): Promise<Uint8Array | null> {
     const em = this.em.fork()
     const rows = await em.find(
       DocumentUpdate,
@@ -37,7 +37,9 @@ export class UpdateLog {
 
     this.nextSeq.set(document, (rows.at(-1)?.seq ?? 0) + 1)
 
-    return rows.map((row) => new Uint8Array(row.payload))
+    if (rows.length === 0) return null
+
+    return mergeUpdates(rows.map((row) => new Uint8Array(row.payload)))
   }
 
   // One row per second per room.

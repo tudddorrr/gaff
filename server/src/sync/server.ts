@@ -82,9 +82,9 @@ export function createSync(em: EntityManager) {
       return actor
     },
     async onLoadDocument({ document, documentName }) {
-      const updates = await log.replay(documentId(documentName))
+      const update = await log.replay(documentId(documentName))
 
-      for (const update of updates) {
+      if (update !== null) {
         applyUpdate(document, update)
       }
     },
