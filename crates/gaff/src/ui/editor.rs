@@ -52,7 +52,10 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
                     .key(format!("lists-{}", s.blocks[run_start].id))
                     .w_full()
                     .gap(space::LG)
-                    .pt(theme::block::LIST_BEFORE)
+                    .pt(match run_start == 0 {
+                        true => 0.0,
+                        false => theme::block::LIST_BEFORE,
+                    })
                     .pb(theme::block::LIST_AFTER)
                     .children(groups),
             );
@@ -86,7 +89,7 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
                         .pt(space::XXXL)
                         .pb(theme::OVERSCROLL)
                         .px(space::XXXL)
-                        .gap(space::XXL)
+                        .gap(theme::block::TEXT_AFTER + theme::block::HEADING_BEFORE)
                         .child(title(s, k))
                         .child(
                             col()
@@ -554,7 +557,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         (false, Some(_)) => Some(k.c.info.fg),
         _ => None,
     };
-    let (before, after) = match block.kind {
+    let (mut before, after) = match block.kind {
         markdown::Block::Heading(_) => (theme::block::HEADING_BEFORE, theme::block::HEADING_AFTER),
         markdown::Block::Bullet | markdown::Block::Numbered | markdown::Block::Task(_) => {
             (0.0, 0.0)
@@ -567,6 +570,11 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         | markdown::Block::Divider => (theme::block::EMBED_BEFORE, theme::block::EMBED_AFTER),
         markdown::Block::Text => (theme::block::TEXT_BEFORE, theme::block::TEXT_AFTER),
     };
+
+    if index == 0 {
+        before = 0.0;
+    }
+
     let mut wrap = col().key(format!("wrap-{id}")).pt(before).pb(after);
 
     if locked {
@@ -613,6 +621,7 @@ fn title(s: &Screen, k: &Kit) -> El {
         .placeholder(words::text(Message::Untitled).into_owned())
         .text_style(TextStyle {
             size: font::XXXXL,
+            weight: 600.0,
             // The line height follows the size, so the title is not drawn in the body's box.
             line_height: 0.0,
             ..k.ty.ui_medium

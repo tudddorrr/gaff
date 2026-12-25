@@ -409,6 +409,8 @@ fn a_heading_placeholder_space_leaves_the_history_digest_alone() {
     );
 }
 
+mod title;
+
 // Helper for table tests: one table block with the given markdown.
 fn table_block(text: &str) -> LiveBlock {
     LiveBlock {

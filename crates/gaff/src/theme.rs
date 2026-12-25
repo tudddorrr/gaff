@@ -46,8 +46,8 @@ pub const BAR_MIN: f32 = 280.;
 // Extra air under the document's last block, so it can scroll clear of the floating agent bar.
 pub const OVERSCROLL: f32 = 160.;
 
-// The document's title, drawn at the largest heading's size with air above and below it.
-pub const TITLE: f32 = 56.;
+// The document's title box, drawn at the largest heading's size.
+pub const TITLE: f32 = 48.;
 
 // The air each block kind carries above and below itself, so blocks stand apart the way a page's
 // blocks do instead of running line to line.
