@@ -202,6 +202,8 @@ impl Screen {
 
         for id in self.selected_blocks() {
             if let Some(index) = self.blocks.iter().position(|block| block.id == id) {
+                let was_table = self.blocks[index].kind == Block::Table;
+
                 if block == Block::Task(false) && matches!(self.blocks[index].kind, Block::Task(_))
                 {
                     continue;
@@ -212,6 +214,13 @@ impl Screen {
 
                 current.kind = block;
                 current.raw_kind = None;
+
+                if block == Block::Table && !was_table {
+                    let table = markdown::Table::from_lines(&current.edit.text);
+
+                    current.edit.amend_text(table.serialize());
+                    current.edit.set_caret(0);
+                }
 
                 if !block.is_list() {
                     current.depth = 0;
@@ -233,6 +242,10 @@ impl Screen {
             self.focus_under_divider(index);
         }
 
+        if let Some(id) = self.focused_block.clone() {
+            self.sync_table_focus(&id);
+        }
+
         self.refresh_restored_marks();
     }
 
@@ -244,6 +257,32 @@ impl Screen {
 
         if !self.chosen.is_empty() {
             self.toggle_chosen_mark(open, close);
+
+            return;
+        }
+
+        if let Some(id) = self.focused_block.clone().filter(|id| {
+            self.table_edit
+                .as_ref()
+                .is_some_and(|edit| &edit.block == id)
+        }) {
+            if let Some(edit) = self.table_edit.as_mut() {
+                let (a, b) = (
+                    edit.edit.anchor.min(edit.edit.focus),
+                    edit.edit.anchor.max(edit.edit.focus),
+                );
+                let (next, from, to) = markdown::toggle_mark(&edit.edit.text, a, b, open, close);
+
+                if next == edit.edit.text {
+                    return;
+                }
+
+                edit.edit.amend_text(next);
+                edit.edit.set_selection(from, to);
+            }
+
+            self.edit_table_cell(&id);
+            self.menu_seen = self.selection_signature();
 
             return;
         }
@@ -302,6 +341,7 @@ impl Screen {
             self.chosen[index].to = to;
         }
 
+        self.reconcile_table_edit();
         self.refresh_restored_marks();
         // A mark the menu put on is not a new selection: keep the menu standing where it is.
         self.menu_seen = self.selection_signature();
@@ -350,6 +390,19 @@ impl Screen {
                 });
             }
 
+            if let Some(edit) = self
+                .table_edit
+                .as_ref()
+                .filter(|edit| self.focused_block.as_deref() == Some(edit.block.as_str()))
+            {
+                let (a, b) = (
+                    edit.edit.anchor.min(edit.edit.focus),
+                    edit.edit.anchor.max(edit.edit.focus),
+                );
+
+                return inside(&edit.edit.text, a, b);
+            }
+
             let Some(block) = self.focused() else {
                 return false;
             };
@@ -376,6 +429,19 @@ impl Screen {
             });
         }
 
+        if let Some(edit) = self
+            .table_edit
+            .as_ref()
+            .filter(|edit| self.focused_block.as_deref() == Some(edit.block.as_str()))
+        {
+            let (a, b) = (
+                edit.edit.anchor.min(edit.edit.focus),
+                edit.edit.anchor.max(edit.edit.focus),
+            );
+
+            return markdown::carries_mark(&edit.edit.text, a, b, open, close);
+        }
+
         let Some(block) = self.focused() else {
             return false;
         };
@@ -390,6 +456,32 @@ impl Screen {
     /// Takes every mark off the selection, in the field or across the blocks it covers.
     pub fn clear_formatting(&mut self) {
         if self.chosen.is_empty() {
+            if let Some(id) = self.focused_block.clone().filter(|id| {
+                self.table_edit
+                    .as_ref()
+                    .is_some_and(|edit| &edit.block == id)
+            }) {
+                if let Some(edit) = self.table_edit.as_mut() {
+                    let (a, b) = (
+                        edit.edit.anchor.min(edit.edit.focus),
+                        edit.edit.anchor.max(edit.edit.focus),
+                    );
+                    let (next, from, to) = markdown::clear_marks(&edit.edit.text, a, b);
+
+                    if next == edit.edit.text {
+                        return;
+                    }
+
+                    edit.edit.amend_text(next);
+                    edit.edit.set_selection(from, to);
+                }
+
+                self.edit_table_cell(&id);
+                self.menu_seen = self.selection_signature();
+
+                return;
+            }
+
             let Some(block) = self.focused_mut() else {
                 return;
             };
@@ -426,6 +518,7 @@ impl Screen {
             self.chosen[index].to = to;
         }
 
+        self.reconcile_table_edit();
         self.refresh_restored_marks();
         self.menu_seen = self.selection_signature();
     }

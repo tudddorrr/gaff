@@ -409,115 +409,286 @@ fn a_heading_placeholder_space_leaves_the_history_digest_alone() {
     );
 }
 
-#[test]
-fn the_title_gives_every_first_block_the_heading_gap_and_later_blocks_keep_their_air() {
-    let (mut rt, dir) = fixture("title-air");
-    let id: DocumentId = "7c2b1e5d-8f3a-4b6c-9d0e-2f3a4b5c6d7e".parse().unwrap();
-    let s = &mut rt.state;
+mod title;
 
-    s.base = Some("local".to_string());
-    s.documents = vec![Document {
-        id: id.clone(),
-        title: "Plan".to_string(),
-        folder_id: None,
-        position: 1.0,
-    }];
-    s.open = Some(id.clone());
-    s.tabs = vec![id];
-    s.title = TextEdit::new("Plan");
-    s.chat_open = false;
-    s.focused_block = None;
-    s.pending_focus = None;
-
-    let block = |id: &str, kind: Block| LiveBlock {
-        id: id.to_string(),
-        kind,
+// Helper for table tests: one table block with the given markdown.
+fn table_block(text: &str) -> LiveBlock {
+    LiveBlock {
+        id: "b1".to_string(),
+        kind: Block::Table,
         raw_kind: None,
         depth: 0,
-        edit: TextEdit::new(match kind {
-            Block::Divider => "",
-            _ => "Words",
-        }),
+        edit: TextEdit::new(text),
         region: None,
         owner: None,
         alt: None,
-    };
-    let kinds = [
-        Block::Text,
-        Block::Heading(1),
-        Block::Heading(4),
-        Block::Bullet,
-        Block::Numbered,
-        Block::Task(false),
-        Block::Quote,
-        Block::Code,
-        Block::Table,
-        Block::Image,
-        Block::Video,
-        Block::Divider,
-    ];
-    let keyed = |rt: &rune::Runtime<Screen>, key: &str| {
-        rt.elements()
-            .into_iter()
-            .find(|info| !info.exiting && info.key.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("no element keyed {key}"))
-    };
-
-    for kind in kinds {
-        rt.state.blocks = vec![block("b0", kind), block("b1", Block::Text)];
-        rt.frame(0.0);
-
-        let title = keyed(&rt, "doc-title");
-        let first = keyed(&rt, "wrap-b0");
-        let gap = first.rect[1] - (title.rect[1] + title.rect[3]);
-        let want = crate::theme::block::TEXT_AFTER + crate::theme::block::HEADING_BEFORE;
-
-        assert!(
-            (gap - want).abs() < 0.5,
-            "{kind:?} first block stands {gap} under the title instead of {want}"
-        );
-        assert!(
-            first.inset[1].abs() < 0.5,
-            "{kind:?} first block carries {} of its own top air",
-            first.inset[1]
-        );
     }
+}
 
-    for kind in kinds {
-        rt.state.blocks = vec![block("b0", Block::Text), block("b1", kind)];
-        rt.frame(0.0);
+#[test]
+fn a_table_cell_edit_writes_the_table_markdown_with_its_alignment() {
+    let (mut rt, dir) = fixture("table-edit");
+    let s = &mut rt.state;
 
-        let first = keyed(&rt, "wrap-b0");
+    s.blocks = vec![table_block(
+        "| Area | State |\n| :--- | ---: |\n| Blocks | Shipped |",
+    )];
+    s.focus_table_cell("b1", 1, 0, None);
 
-        if kind.is_list() {
-            let lists = keyed(&rt, "lists-b1");
+    assert_eq!(s.table_edit.as_ref().unwrap().edit.text, "Blocks");
 
-            assert!(
-                (lists.rect[1] - (first.rect[1] + first.rect[3])).abs() < 0.5,
-                "{kind:?} list stands off the block above it"
-            );
-            assert!(
-                (lists.inset[1] - crate::theme::block::LIST_BEFORE).abs() < 0.5,
-                "{kind:?} list carries {} of its own top air instead of {}",
-                lists.inset[1],
-                crate::theme::block::LIST_BEFORE
-            );
-            continue;
+    s.table_edit
+        .as_mut()
+        .unwrap()
+        .edit
+        .amend_text("Lists".to_string());
+    s.edit_table_cell("b1");
+
+    assert_eq!(
+        s.blocks[0].edit.text,
+        "| Area | State |\n| --- | ---: |\n| Lists | Shipped |"
+    );
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn table_rows_and_columns_change_around_the_focused_cell() {
+    let (mut rt, dir) = fixture("table-shape");
+    let s = &mut rt.state;
+
+    s.blocks = vec![table_block("| A | B |\n| --- | --- |\n| one | two |")];
+    s.focus_table_cell("b1", 1, 0, None);
+
+    s.table_add_row("b1");
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((2, 0)),
+        "adding a row moves into the new row"
+    );
+    assert_eq!(s.blocks[0].edit.text.lines().count(), 4);
+
+    s.table_add_column("b1");
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((2, 1)),
+        "adding a column moves into the new column"
+    );
+    assert_eq!(
+        s.blocks[0].edit.text.lines().nth(1),
+        Some("| --- | --- | --- |")
+    );
+
+    s.table_remove_column("b1");
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((2, 1)),
+        "removing a column keeps the nearest column"
+    );
+    assert_eq!(s.blocks[0].edit.text.lines().nth(1), Some("| --- | --- |"));
+
+    s.table_remove_row("b1");
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((1, 1)),
+        "removing the last row lands on the row above"
+    );
+    assert_eq!(s.blocks[0].edit.text.lines().count(), 3);
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn tab_and_enter_walk_the_table_cells_and_enter_adds_a_row_at_the_end() {
+    let (mut rt, dir) = fixture("table-walk");
+    let s = &mut rt.state;
+
+    s.blocks = vec![table_block("| A | B |\n| --- | --- |\n| one | two |")];
+    s.focus_table_cell("b1", 0, 0, None);
+
+    s.table_move("b1", 1);
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((0, 1))
+    );
+    s.table_move("b1", 1);
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((1, 0))
+    );
+    s.table_move("b1", -1);
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((0, 1))
+    );
+
+    s.focus_table_cell("b1", 1, 0, None);
+    s.table_enter("b1");
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((2, 0))
+    );
+    assert_eq!(s.blocks[0].edit.text.lines().count(), 4);
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn toggling_bold_inside_a_table_cell_keeps_the_marks_in_the_table() {
+    let (mut rt, dir) = fixture("table-bold");
+    let s = &mut rt.state;
+
+    s.blocks = vec![table_block("| A | B |\n| --- | --- |\n| one | two |")];
+    s.focus_table_cell("b1", 1, 0, None);
+    s.table_edit.as_mut().unwrap().edit.set_selection(0, 3);
+
+    s.toggle_mark(Mark::Bold);
+
+    assert_eq!(
+        s.blocks[0].edit.text,
+        "| A | B |\n| --- | --- |\n| **one** | two |"
+    );
+    assert_eq!(s.table_edit.as_ref().unwrap().edit.text, "**one**");
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_table_selection_covering_every_cell_covers_the_table() {
+    let (_rt, dir) = fixture("table-covers");
+    let text = "| A | B |\n| --- | --- |\n| one | two |";
+    let layout = markdown::parse_layout(text);
+    let mut all = Vec::new();
+
+    for row in 0..layout.table.rows.len() {
+        for col in 0..layout.table.columns() {
+            if let Some(range) = layout.cell_range(row, col)
+                && range.start < range.end
+            {
+                all.push((range.start, range.end));
+            }
         }
-
-        let second = keyed(&rt, "wrap-b1");
-        let expected = match kind {
-            Block::Heading(_) => crate::theme::block::HEADING_BEFORE,
-            Block::Text => crate::theme::block::TEXT_BEFORE,
-            _ => crate::theme::block::EMBED_BEFORE,
-        };
-
-        assert!(
-            (second.inset[1] - expected).abs() < 0.5,
-            "{kind:?} second block carries {} of its own top air instead of {expected}",
-            second.inset[1]
-        );
     }
+
+    assert!(Screen::table_covers_all(text, &all));
+    assert!(!Screen::table_covers_all(text, &all[..all.len() - 1]));
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_table_piece_maps_to_its_cell_and_shown_range() {
+    let (mut rt, dir) = fixture("table-piece");
+    let s = &mut rt.state;
+    let text = "| A | B |\n| --- | --- |\n| one | two |";
+    let layout = markdown::parse_layout(text);
+    let range = layout.cell_range(1, 0).expect("the cell range");
+
+    s.blocks = vec![table_block(text)];
+
+    let (key, shown) = s
+        .table_piece_selection(&Chosen {
+            block: "b1".to_string(),
+            from: range.start,
+            to: range.end,
+        })
+        .expect("a cell selection");
+
+    assert_eq!(key, "read-b1:1:0");
+    assert_eq!(shown, 0..3);
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_table_picked_from_the_slash_keeps_the_words_in_front_of_it() {
+    let (mut rt, dir) = fixture("table-slash-words");
+    let s = &mut rt.state;
+
+    s.blocks = vec![LiveBlock {
+        id: "b1".to_string(),
+        kind: Block::Text,
+        raw_kind: None,
+        depth: 0,
+        edit: TextEdit::new("Plan /table"),
+        region: None,
+        owner: None,
+        alt: None,
+    }];
+    s.focused_block = Some("b1".to_string());
+    s.blocks[0].edit.set_caret(11);
+    s.slash = Some(Slash {
+        block: "b1".to_string(),
+        at: 5,
+        pick: 0,
+        query: "table".to_string(),
+    });
+
+    s.slash_take(Block::Table);
+
+    assert_eq!(s.blocks[0].kind, Block::Table);
+    assert_eq!(s.blocks[0].edit.text, "| Plan |\n| --- |");
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn pasting_a_markdown_table_turns_the_paragraph_into_a_table_block() {
+    let (mut rt, dir) = fixture("table-paste");
+    let s = &mut rt.state;
+
+    s.blocks = vec![LiveBlock {
+        id: "b1".to_string(),
+        kind: Block::Text,
+        raw_kind: None,
+        depth: 0,
+        edit: TextEdit::new(""),
+        region: None,
+        owner: None,
+        alt: None,
+    }];
+
+    assert!(s.paste_table(
+        "b1",
+        "| Area | State |\n| :--- | ---: |\n| Blocks | Shipped |"
+    ));
+    assert_eq!(s.blocks.len(), 1);
+    assert_eq!(s.blocks[0].kind, Block::Table);
+    assert_eq!(
+        s.blocks[0].edit.text,
+        "| Area | State |\n| --- | ---: |\n| Blocks | Shipped |"
+    );
+    assert_eq!(
+        s.table_edit.as_ref().map(|edit| (edit.row, edit.col)),
+        Some((0, 0))
+    );
+
+    let pasted = "Before\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nAfter";
+    s.blocks = vec![LiveBlock {
+        id: "b2".to_string(),
+        kind: Block::Text,
+        raw_kind: None,
+        depth: 0,
+        edit: TextEdit::new(""),
+        region: None,
+        owner: None,
+        alt: None,
+    }];
+
+    assert!(s.paste_table("b2", pasted));
+    assert_eq!(
+        s.blocks.iter().map(|block| block.kind).collect::<Vec<_>>(),
+        vec![Block::Text, Block::Table, Block::Text]
+    );
+    assert_eq!(s.blocks[0].edit.text, "Before");
+    assert_eq!(s.blocks[1].edit.text, "| A | B |\n| --- | --- |\n| 1 | 2 |");
+    assert_eq!(s.blocks[2].edit.text, "After");
 
     drop(rt);
     let _ = std::fs::remove_dir_all(dir);

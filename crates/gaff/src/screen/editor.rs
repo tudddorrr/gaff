@@ -97,13 +97,40 @@ impl Screen {
         format!("block-{id}")
     }
 
+    pub fn table_field_key(id: &str) -> String {
+        format!("table-field-{id}")
+    }
+
+    pub fn focus_key(&self, id: &str) -> String {
+        let table = self
+            .blocks
+            .iter()
+            .any(|block| block.id == id && block.kind == Block::Table);
+
+        match table {
+            true => Self::table_field_key(id),
+            false => Self::block_key(id),
+        }
+    }
+
+    pub fn block_of_key(key: &str) -> Option<&str> {
+        key.strip_prefix("table-field-")
+            .or_else(|| key.strip_prefix("block-"))
+    }
+
     pub fn focused_key(&self) -> Option<String> {
-        self.focused().map(|block| Self::block_key(&block.id))
+        self.focused().map(|block| match block.kind {
+            Block::Table => Self::table_field_key(&block.id),
+            _ => Self::block_key(&block.id),
+        })
     }
 
     pub fn first_block_key(&self) -> String {
         match self.blocks.iter().find(|block| block.kind.has_field()) {
-            Some(block) => Self::block_key(&block.id),
+            Some(block) => match block.kind {
+                Block::Table => Self::table_field_key(&block.id),
+                _ => Self::block_key(&block.id),
+            },
             None => "editor".to_string(),
         }
     }
@@ -115,6 +142,8 @@ impl Screen {
                 block.edit.focused = false;
             }
         }
+
+        self.sync_table_focus(id);
     }
 
     /// Puts the keyboard in one block at a byte offset.
@@ -131,6 +160,7 @@ impl Screen {
         self.title.focused = false;
         self.focused_block = Some(id.to_string());
         self.pending_focus = Some(id.to_string());
+        self.sync_table_focus(id);
     }
 
     pub fn in_code_block(&self) -> bool {
@@ -290,15 +320,28 @@ impl Screen {
             let read = markdown::block_read(block.kind, &text, &kit);
             let whole_from = read.raw_at(&text, 0);
             let whole_to = read.raw_end(&text, read.shown.len());
-            let covers_all = whole_from < whole_to
-                && merged.first().is_some_and(|(from, _)| *from <= whole_from)
-                && merged.last().is_some_and(|(_, to)| *to >= whole_to);
+            let covers_all = match block.kind {
+                Block::Table => Screen::table_covers_all(&text, &merged),
+                _ => {
+                    whole_from < whole_to
+                        && merged.first().is_some_and(|(from, _)| *from <= whole_from)
+                        && merged.last().is_some_and(|(_, to)| *to >= whole_to)
+                }
+            };
             let is_first = index == first_index;
 
             if is_first && !insert.is_empty() {
                 let at = merged.first().map_or(0, |(from, _)| *from);
                 let (next, at) = match covers_all {
-                    true => (insert.to_string(), insert.len()),
+                    true => {
+                        if block.kind == Block::Table {
+                            block.kind = Block::Text;
+                            block.raw_kind = None;
+                            block.depth = 0;
+                        }
+
+                        (insert.to_string(), insert.len())
+                    }
                     false => {
                         let mut next = text;
 
@@ -368,6 +411,7 @@ impl Screen {
         }
 
         self.blocks = next_blocks;
+        self.reconcile_table_edit();
 
         let target = match first_kept {
             true => Some((first_id, caret)),
@@ -422,7 +466,7 @@ impl Screen {
         }
 
         match block.kind {
-            Block::Text | Block::Image | Block::Video => None,
+            Block::Text | Block::Table | Block::Image | Block::Video => None,
             _ => block.edit.text.trim().is_empty().then_some(block.kind),
         }
     }
@@ -509,13 +553,32 @@ impl Screen {
         let previous = &self.blocks[index - 1];
 
         match previous.kind {
+            Block::Table => {
+                let table = markdown::Table::parse(&previous.edit.text);
+                let row = table.rows.len().saturating_sub(1);
+                let col = table.columns().saturating_sub(1);
+                let previous_id = previous.id.clone();
+                let caret = table
+                    .rows
+                    .get(row)
+                    .and_then(|row| row.get(col))
+                    .map_or(0, String::len);
+
+                if self.blocks[index].edit.text.trim().is_empty() {
+                    self.blocks.remove(index);
+                }
+
+                self.focus_table_cell(&previous_id, row, col, Some(caret));
+
+                true
+            }
             Block::Divider => {
                 self.blocks.remove(index - 1);
                 self.focus_block(id, 0);
 
                 true
             }
-            Block::Code | Block::Table | Block::Image | Block::Video => {
+            Block::Code | Block::Image | Block::Video => {
                 let end = previous.edit.text.len();
                 let previous_id = previous.id.clone();
 

@@ -9,6 +9,7 @@ mod delete_a_selection;
 mod edit_together;
 mod format_a_selection;
 mod indent_a_code_block;
+mod markdown_tables;
 mod move_documents_and_folders;
 mod name_a_document;
 mod nest_a_list;
