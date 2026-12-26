@@ -208,6 +208,20 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
 
+        if s.code_title_block.is_some() {
+            s.cancel_code_title();
+            tx.instant();
+
+            return true;
+        }
+
+        if s.code_language.is_some() {
+            s.close_code_language();
+            tx.instant();
+
+            return true;
+        }
+
         // Escape in the title of a document that was just made takes the document back.
         if in_title(tx) && s.fresh.is_some() {
             s.cancel_title();
@@ -529,6 +543,11 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     let pending = s.pending_focus.as_ref().map(|id| s.focus_key(id));
     let wanted = match s.searching {
         true => Some(search::FIELD_KEY.to_string()),
+        false if s.code_title_block.is_some() && pending.is_none() => s
+            .code_title_block
+            .as_ref()
+            .map(|block| blocks::title::key(block)),
+        false if s.code_language.is_some() => Some(blocks::code_language::FIELD_KEY.to_string()),
         false if s.linking.is_some() => Some("link-url".to_string()),
         false if pending.is_some() && !s.focus_title && s.renaming.is_none() => pending.clone(),
         false if s.open.is_some() && s.focused_on != s.open && s.renaming.is_none() => {
@@ -545,7 +564,9 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
             .focused_path()
             .is_some_and(|path| path.contains(key.as_str()));
         let free = key == search::FIELD_KEY
+            || key == blocks::code_language::FIELD_KEY
             || key == "link-url"
+            || s.code_title_block.is_some()
             || tx.focused().is_none()
             || s.pending_focus.is_some();
 

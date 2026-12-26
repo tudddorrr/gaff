@@ -181,10 +181,23 @@ fn block_markdown(block: &gaff::sync::StoredBlock, numbered: usize) -> String {
             }
         }
         "code" => {
+            let title = block.title.as_deref().unwrap_or("").trim();
+            let code_language = match block.code_language.as_deref() {
+                Some(code_language) => code_language,
+                None if !title.is_empty() => "text",
+                None => "",
+            };
+            let info = [code_language, title]
+                .into_iter()
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let fence = format!("```{info}");
+
             if block.text.is_empty() {
-                out.push_str("```\n```");
+                out.push_str(&format!("{fence}\n```"));
             } else {
-                out.push_str(&format!("```\n{}\n```", block.text));
+                out.push_str(&format!("{fence}\n{}\n```", block.text));
             }
         }
         "image" => out.push_str(&format!(

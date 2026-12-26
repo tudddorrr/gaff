@@ -17,6 +17,8 @@ fn stored(id: &str, text: &str) -> gaff::sync::StoredBlock {
         kind: "text".to_string(),
         text: text.to_string(),
         depth: 0,
+        code_language: None,
+        title: None,
         region: None,
         owner: None,
         alt: None,

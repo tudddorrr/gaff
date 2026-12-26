@@ -693,6 +693,8 @@ impl Screen {
                 kind,
                 raw_kind: None,
                 depth: 0,
+                code_language: None,
+                title: None,
                 edit,
                 region: None,
                 owner: None,

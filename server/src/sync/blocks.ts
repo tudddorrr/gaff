@@ -32,6 +32,10 @@ export type StoredBlock = {
   text: string
   // The depth of a list item; absent means the top level.
   depth?: number
+  // The fence's code language, as written in markdown.
+  codeLanguage?: string
+  // The title a code block carries, written on its fence line after the code language.
+  title?: string
   // The agent region a block written by a run belongs to, and who owns it.
   region?: string
   owner?: string
@@ -70,6 +74,19 @@ const VIDEO = /^https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be|vimeo\.com)\/\S+$
 const TABLE_HEAD = /^\|.*\|\s*$/
 const TABLE_RULE = /^\|?[\s:|-]+\|?$/
 const DIVIDER = /^\s*---\s*$/
+const PLAIN_TAGS = new Set([
+  'plain',
+  'text',
+  'txt',
+  'plaintext',
+  'log',
+  'csv',
+  'tsv',
+  'raw',
+  'none',
+  'output',
+  'ansi',
+])
 
 function tableStart(lines: string[], at: number): boolean {
   return (
@@ -193,6 +210,11 @@ export function parseMarkdown(
 
     if (line.startsWith('```')) {
       pushed()
+      const raw = line.slice(3).trim()
+      const gap = raw.search(/\s/)
+      const word = gap === -1 ? raw : raw.slice(0, gap)
+      const codeLanguage = word === '' || PLAIN_TAGS.has(word.toLowerCase()) ? undefined : word
+      const title = gap === -1 ? '' : raw.slice(gap + 1).trim()
       const body: string[] = []
 
       at += 1
@@ -202,7 +224,11 @@ export function parseMarkdown(
       }
       at += 1
 
-      push('code', body.join('\n'))
+      const extra: Partial<StoredBlock> = {}
+
+      if (codeLanguage !== undefined) extra.codeLanguage = codeLanguage
+      if (title !== '') extra.title = title
+      push('code', body.join('\n'), Object.keys(extra).length === 0 ? undefined : extra)
       continue
     }
 
@@ -326,12 +352,15 @@ function listIndentText(depth: number | undefined): string {
 
 function blankBlock(block: StoredBlock): boolean {
   const text = block.kind === 'code' ? block.text : stripAgentMarkers(block.text)
+  const codeWithMeta =
+    block.kind === 'code' && ((block.codeLanguage ?? '') !== '' || (block.title ?? '') !== '')
 
   return (
     text.trim() === '' &&
     block.kind !== 'image' &&
     block.kind !== 'video' &&
-    block.kind !== 'divider'
+    block.kind !== 'divider' &&
+    !codeWithMeta
   )
 }
 
@@ -362,8 +391,14 @@ function blockMarkdown(block: StoredBlock, numberedAt: number): string {
       return lines.map((line, index) => (index === 0 ? `${indent}- [x] ${line}` : line)).join('\n')
     case 'quote':
       return lines.map((line) => (line === '' ? '>' : `> ${line}`)).join('\n')
-    case 'code':
-      return text === '' ? '```\n```' : `\`\`\`\n${text}\n\`\`\``
+    case 'code': {
+      const title = block.title?.trim() ?? ''
+      const codeLanguage = block.codeLanguage ?? (title === '' ? '' : 'text')
+      const info = [codeLanguage, title].filter((word) => word !== '').join(' ')
+      const fence = `\`\`\`${info}`
+
+      return text === '' ? `${fence}\n\`\`\`` : `${fence}\n${text}\n\`\`\``
+    }
     case 'image':
       return `![${block.alt ?? ''}](${text})`
     case 'divider':
@@ -487,12 +522,16 @@ export function readBlocks(doc: Y.Doc): StoredBlock[] {
     const owner = item.get('owner')
     const alt = item.get('alt')
     const depth = item.get('depth')
+    const codeLanguage = item.get('codeLanguage')
+    const title = item.get('title')
 
     out.push({
       id,
       kind: kind as BlockKind,
       text,
       ...(typeof depth === 'number' && depth > 0 ? { depth: Math.min(Math.floor(depth), 8) } : {}),
+      ...(typeof codeLanguage === 'string' && codeLanguage !== '' ? { codeLanguage } : {}),
+      ...(typeof title === 'string' && title !== '' ? { title } : {}),
       ...(typeof region === 'string' ? { region } : {}),
       ...(typeof owner === 'string' ? { owner } : {}),
       ...(typeof alt === 'string' ? { alt } : {}),
@@ -512,6 +551,8 @@ export function blockMap(block: StoredBlock): Y.Map<unknown> {
   map.set('text', text)
 
   if (block.depth !== undefined && block.depth > 0) map.set('depth', Math.min(block.depth, 8))
+  if (block.codeLanguage !== undefined) map.set('codeLanguage', block.codeLanguage)
+  if (block.title !== undefined) map.set('title', block.title)
   if (block.region !== undefined) map.set('region', block.region)
   if (block.owner !== undefined) map.set('owner', block.owner)
   if (block.alt !== undefined) map.set('alt', block.alt)

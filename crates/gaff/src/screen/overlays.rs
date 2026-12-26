@@ -188,8 +188,7 @@ impl Screen {
         });
 
         block_now.edit.amend_text(without);
-        block_now.kind = block;
-        block_now.raw_kind = None;
+        block_now.set_kind(block);
 
         if let Some(table) = table {
             block_now.edit.amend_text(table.serialize());
@@ -499,6 +498,8 @@ impl Screen {
 
     /// Settles the slash query and the selection menu's delay.
     pub fn settle_menus(&mut self, seconds: f64, tx: &mut rune::Tx) -> bool {
+        self.settle_code_controls();
+
         let query = self.slash_query().to_string();
 
         if let Some(slash) = self.slash.as_mut()

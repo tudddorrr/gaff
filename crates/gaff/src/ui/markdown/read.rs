@@ -4,7 +4,7 @@ use rune::{LineFill, LineLayout, Span};
 use rune_kit::Kit;
 
 use super::Block;
-use super::draw::block_draw;
+use super::draw::block_draw_code_language;
 
 /// A block read as text instead of edited: the words as a reader meets them, the inline marks
 /// taken out, and the spans that style what is left at their own offsets in that text. A block
@@ -117,7 +117,17 @@ impl BlockRead {
 
 /// Draws one block as text a person can read and select, with its inline marks taken out.
 pub fn block_read(kind: Block, text: &str, k: &Kit) -> BlockRead {
-    let drawn = block_draw(kind, text, k);
+    block_read_code_language(kind, text, k, None)
+}
+
+/// Draws one block as read text, with its code language when it has one.
+pub fn block_read_code_language(
+    kind: Block,
+    text: &str,
+    k: &Kit,
+    code_language: Option<&str>,
+) -> BlockRead {
+    let drawn = block_draw_code_language(kind, text, k, code_language);
 
     if drawn.hidden.is_empty() {
         return BlockRead {

@@ -115,6 +115,12 @@ pub const FORM_DIALOG: f32 = 400.;
 // The menu a button opens: wide enough for a service's name beside its mark.
 pub const MENU: f32 = 200.;
 
+// The code language list a code block opens: wide enough for its search field and the longest name.
+pub const CODE_LANGUAGE_MENU: f32 = 240.;
+
+// The height the code language list shows before it scrolls: eight rows and the air between them.
+pub const CODE_LANGUAGE_LIST: f32 = 8.0 * ROW_HEIGHT + 7.0 * ROW_GAP;
+
 // The colour tokens and the type come from Rune, so a view names one and never a value.
 pub fn kit(dark: bool) -> Kit {
     let mut kit = Kit::neutral(dark);

@@ -291,8 +291,7 @@ impl Screen {
 
         let block = &mut self.blocks[index];
 
-        block.kind = Block::Text;
-        block.raw_kind = None;
+        block.set_kind(Block::Text);
         block.depth = 0;
         block.edit.amend_text(String::new());
         block.edit.set_caret(0);
