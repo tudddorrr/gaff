@@ -45,6 +45,14 @@ pub use tables::TableEdit;
 // endless indent.
 pub const MAX_LIST_DEPTH: u8 = 8;
 
+/// One document a title search finds, with the folders that hold it.
+#[derive(Clone)]
+pub struct DocumentHit {
+    pub id: DocumentId,
+    pub title: String,
+    pub path: Vec<String>,
+}
+
 /// A link the pointer rests on, with the rectangle of its words.
 #[derive(Clone)]
 pub struct HoveredLink {
@@ -62,6 +70,11 @@ pub struct Linking {
     pub anchor: Option<(f32, f32, f32)>,
     // The block the keyboard came from and the selection it left.
     back: Option<(String, usize, usize)>,
+    // The document row the picker highlights, the query it was counted against, and a target
+    // that stays in the list while its title is edited.
+    pub pick: usize,
+    seen: String,
+    pin: Option<DocumentId>,
 }
 
 /// The slash a person typed to open the block menu, and the block its menu has under the pointer.
