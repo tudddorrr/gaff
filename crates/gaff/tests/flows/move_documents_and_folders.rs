@@ -113,7 +113,9 @@ fn a_folder_moves_into_another_folder() {
     });
 
     // The target folder opens, so the branch that would take the row is in sight.
-    support::click(&mut test, "Outer");
+    if !support::tree_shows(&mut test, "Inside") {
+        support::click(&mut test, "Outer");
+    }
     eventually_labels(&mut test, "the branch", |labels| labels.contains("Inside"));
     support::settle(&mut test);
 
@@ -178,12 +180,17 @@ fn resting_on_a_closed_folder_opens_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    let labels = tree_eventually(&mut test, "the tree", |labels| {
+    tree_eventually(&mut test, "the tree", |labels| {
         labels.contains("Work") && labels.contains("Loose")
     });
 
-    // Closed: its child is out of sight.
-    assert!(!labels.contains("Inner"), "{labels}");
+    // The window may open this folder for the document inside it, so close it before the carry.
+    if support::tree_shows(&mut test, "Inner") {
+        support::click(&mut test, "Work");
+        tree_eventually(&mut test, "the closed folder", |labels| {
+            labels.contains("Work") && !labels.contains("Inner")
+        });
+    }
 
     let start = support::point(&mut test, "Loose").expect("the carried row");
     let landing = support::point(&mut test, "Work").expect("the folder");
@@ -232,7 +239,9 @@ fn a_document_moves_to_the_first_place_in_its_folder() {
 
     eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
 
-    support::click(&mut test, "Work");
+    if !support::tree_shows(&mut test, "Alpha") {
+        support::click(&mut test, "Work");
+    }
     eventually_labels(&mut test, "both children", |labels| {
         labels.contains("Alpha") && labels.contains("Beta")
     });
@@ -323,11 +332,8 @@ fn a_document_aimed_at_a_nested_folder_goes_inside_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
-
-    support::click(&mut test, "Work");
-    eventually_labels(&mut test, "the child folder", |labels| {
-        labels.contains("Inner")
+    tree_eventually(&mut test, "the folder and its children", |labels| {
+        labels.contains("Work") && labels.contains("Inner") && labels.contains("Late")
     });
 
     // Aim at the head of the child folder with a sibling document.
@@ -375,11 +381,8 @@ fn two_documents_in_a_folder_trade_places_both_ways() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
-
-    support::click(&mut test, "Work");
-    eventually_labels(&mut test, "both documents", |labels| {
-        labels.contains("One") && labels.contains("Two")
+    tree_eventually(&mut test, "both documents", |labels| {
+        labels.contains("Work") && labels.contains("One") && labels.contains("Two")
     });
 
     // Up: the second document takes the top of its folder.
@@ -446,11 +449,11 @@ fn a_child_folder_does_not_block_the_first_place() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
-
-    support::click(&mut test, "Work");
-    eventually_labels(&mut test, "the level", |labels| {
-        labels.contains("Alpha") && labels.contains("Beta") && labels.contains("Inner")
+    tree_eventually(&mut test, "the level", |labels| {
+        labels.contains("Work")
+            && labels.contains("Alpha")
+            && labels.contains("Beta")
+            && labels.contains("Inner")
     });
 
     drag(&mut test, "Beta", "Alpha", Band::Top);

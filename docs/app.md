@@ -21,6 +21,7 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - The window answers those chords with no menu open: New folder, New document, Rename and Delete. The chord acts on the selected row, which is the row the menu would act on. Each row's press selects it.
 - The row's menu opens its name for typing. The field opens on the whole name with all of it taken, so the first keystroke replaces it, and it takes the type of the name it replaces. Enter, or a press on any other row or control, sends the `PATCH`. Escape on a row that was never named removes it. The row keeps its old name to a screen reader until the request lands.
 - A press on a folder row opens or closes it, and a press on a document row opens the document and gives it the keyboard.
+- Opening a document opens every folder over it. The tree scrolls the document's row into view. A press on its row, a pick from the search palette, a press on its tab and the app's boot all open the path and scroll the row, so a folder closed over the open document reopens when that document opens again.
 - The title of a document stands at the head of the pane, at the largest heading's size and weight, and it is the name the tree, the tab and the search read. It is the one place that name lives: a document's body carries no heading of its own. Enter, or a press anywhere else, saves the name. A title left empty goes back to the name it had. A press takes the whole name, so the first keystroke replaces it.
 - A document made with the New document chord or button opens on its title with `Untitled` taken whole, so the name is typed there and the body opens empty. Escape in a title that was never changed takes the document back.
 - A body that still opens with `# Name` for its own name loses that line once, when the document opens, because the title now says it. The heading and one blank line under it go, and the room is told.
@@ -103,6 +104,9 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 
 ## Not now
 
+- Every folder in the tree opening when a document opens. Only the folders over the document open, so a closed sibling stays as the person left it.
+- A saved closed folder over the open document winning at restart. The open document opens its path at every launch, so its row never hides while the pane shows it.
+- A tree that leaves the opened document's row offscreen. The row comes into view, so a document below the fold shows in the tree when it opens.
 - The title in the select-all chord. The chord takes the body's blocks only, and including the title would put a name field inside the block selection group and carry its formatting into copy.
 - An Appearance page. It held one choice, the view the window opens on, and the pane has one view now, so the page had nothing left to ask.
 - A title on the tree's rows for the whole path. The tree shows the level a row sits at and no more.

@@ -254,10 +254,17 @@ impl Screen {
 
     /// The folders a row sits in, the outermost first, so a page can say where a document lives.
     pub fn path_of(&self, row: &Row) -> Vec<String> {
-        let mut path: Vec<String> = Vec::new();
+        self.folders_over(row)
+            .into_iter()
+            .map(|folder| folder.name.clone())
+            .collect()
+    }
+
+    // A folder that sits inside itself would walk for ever, so the walk stays inside the tree.
+    fn folders_over(&self, row: &Row) -> Vec<&Folder> {
+        let mut path: Vec<&Folder> = Vec::new();
         let mut next = self.parent_of(row);
 
-        // A folder that sits inside itself would walk for ever, so the walk stays inside the tree.
         while let Some(id) = next
             && path.len() <= self.folders.len()
         {
@@ -265,7 +272,7 @@ impl Screen {
                 break;
             };
 
-            path.push(folder.name.clone());
+            path.push(folder);
             next = folder.parent_id.clone();
         }
 
@@ -392,6 +399,21 @@ impl Screen {
             })
             .map(|document| Row::Document(document.id.clone()))
             .collect()
+    }
+
+    /// Opens every folder over a row, so the row shows in the tree.
+    pub fn reveal(&mut self, row: &Row) {
+        let ids: Vec<FolderId> = self
+            .folders_over(row)
+            .into_iter()
+            .map(|folder| folder.id.clone())
+            .collect();
+
+        for id in ids {
+            if !self.expanded.contains(&id) {
+                self.expanded.push(id);
+            }
+        }
     }
 
     pub fn expand(&mut self, folder: &FolderId) {

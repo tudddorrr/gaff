@@ -195,6 +195,11 @@ pub fn tree_labels(test: &mut Window) -> Vec<String> {
         .collect()
 }
 
+/// Whether the sidebar draws a row with this name.
+pub fn tree_shows(test: &mut Window, name: &str) -> bool {
+    tree_labels(test).iter().any(|label| label == name)
+}
+
 /// Every label the window shows plus every document line, as one string.
 pub fn screen(test: &mut Window) -> String {
     let mut all = texts(test);
