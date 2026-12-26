@@ -38,6 +38,7 @@ pub enum Message {
     RoomRefused,
     Settings,
     SearchDocuments,
+    Searching,
     NoMatch,
     NoMatchingDocuments,
     Path {
@@ -242,6 +243,7 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::RoomRefused => fixed("Gaff cannot open this document."),
         Message::Settings => fixed("Settings"),
         Message::SearchDocuments => fixed("Search documents"),
+        Message::Searching => fixed("Searching..."),
         Message::NoMatch => fixed("No document matches."),
         Message::NoMatchingDocuments => fixed("No matching documents"),
         Message::Path { folders } => Cow::Owned(folders.join(" / ")),

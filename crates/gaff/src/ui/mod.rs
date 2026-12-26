@@ -676,6 +676,12 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         changed |= s.take_room(&replica);
     }
 
+    if let Some(key) = s.pending_scroll.take() {
+        tx.scroll_key_to(key, space::XXXL);
+        tx.instant();
+        changed = true;
+    }
+
     if let Some(dwell) = s.dwell.clone() {
         let aimed = matches!(
             s.drag.as_ref().and_then(|drag| drag.drop.clone()),

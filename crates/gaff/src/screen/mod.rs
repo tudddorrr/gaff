@@ -27,6 +27,7 @@ mod lists;
 mod live_agent;
 mod overlays;
 mod room;
+mod search;
 mod slash;
 mod sync_status;
 pub(crate) mod tables;
@@ -38,6 +39,7 @@ mod tests;
 pub use editing::{Edit, Filled, Form, Mark};
 pub use live_agent::{AgentBarView, AgentMark, Chosen, LiveBlock};
 pub use overlays::{Act, Confirm, Field, Notice, Page, Where};
+pub(crate) use search::match_range;
 pub use sync_status::Status;
 pub use tables::TableEdit;
 
@@ -186,6 +188,11 @@ pub struct Screen {
     pub search: TextEdit,
     pub searching: bool,
     pub search_at: usize,
+    pub search_matches: Vec<http::Match>,
+    pub search_load: Latest<Option<Vec<http::Match>>>,
+    pending_match: Option<search::PendingMatch>,
+    pub pending_scroll: Option<String>,
+    pub match_space: bool,
     // The chat stands on the right until a person puts it away.
     pub chat_open: bool,
     pub people: Vec<Person>,
@@ -367,6 +374,11 @@ impl Screen {
             search: TextEdit::default(),
             searching: false,
             search_at: 0,
+            search_matches: Vec::new(),
+            search_load: Latest::new(waker.clone()).debounce(search::SEARCH_WAIT),
+            pending_match: None,
+            pending_scroll: None,
+            match_space: false,
             chat_open: true,
             people: Vec::new(),
             settings: false,
@@ -548,6 +560,11 @@ impl Screen {
                 }
             }
 
+            changed = true;
+        }
+
+        if let Some(found) = self.search_load.take() {
+            self.search_matches = found.unwrap_or_default();
             changed = true;
         }
 

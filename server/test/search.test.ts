@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import type { DocumentId } from '../src/db/ids.ts'
+import { client, replica, synced, waitFor } from './support.ts'
+
+process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-search-'))
+process.env.GAFF_PORT = '0'
+
+const { start } = await import('../src/boot.ts')
+const { parseMarkdown, writeBlocks } = await import('../src/sync/blocks.ts')
+
+const app = await start()
+
+after(async () => {
+  await app.stop()
+})
+
+const call = client(app)
+
+async function newDocument(title: string): Promise<DocumentId> {
+  const { status, body } = await call('POST', '/documents', { title })
+  const document = body.document as { id: DocumentId }
+
+  assert.equal(status, 201, JSON.stringify(body))
+
+  return document.id
+}
+
+type Match = {
+  documentId: DocumentId
+  blockId: string | null
+  kind: string
+  line: string
+}
+
+async function matches(query: string): Promise<Match[]> {
+  const answer = await call('GET', `/documents/search?q=${encodeURIComponent(query)}`)
+
+  assert.equal(answer.status, 200, JSON.stringify(answer.body))
+
+  return answer.body.matches as Match[]
+}
+
+async function bodyDocument(title: string, markdown: string) {
+  const id = await newDocument(title)
+  const one = replica(app, id, app.owner as string)
+
+  await synced(one)
+  writeBlocks(one.doc, parseMarkdown(markdown))
+
+  return { id, close: () => one.close() }
+}
+
+test('search finds a query inside a document body and returns the matched words', async () => {
+  const document = await newDocument('Positioning')
+  await newDocument('Release notes')
+  const one = replica(app, document, app.owner as string)
+
+  try {
+    await synced(one)
+    writeBlocks(
+      one.doc,
+      parseMarkdown(
+        'Gaff keeps your writing on this device.\n\nWhether a shared document keeps a copy on the server, and what the window says when a key is missing. Read the sync notes.',
+      ),
+    )
+
+    await waitFor('the body match', async () => {
+      const answer = await call('GET', '/documents/search?q=sync%20NOTES')
+
+      return (answer.body.matches as Match[] | undefined)?.length === 1
+    })
+
+    const answer = await call('GET', '/documents/search?q=notes')
+    const found = answer.body.matches as Match[]
+
+    assert.equal(answer.status, 200)
+    assert.equal(found.length, 1)
+    assert.equal(found[0]!.documentId, document)
+    assert.equal(found[0]!.kind, 'text')
+    assert.equal(
+      found[0]!.line,
+      'Whether a shared document keeps a copy on the server, and what the window says when a key is missing. Read the sync notes.',
+    )
+    assert.ok(found[0]!.blockId !== null && found[0]!.blockId.length > 0)
+
+    // A cached search copy takes later edits as they land.
+    writeBlocks(one.doc, parseMarkdown('A later line with kestrel.'))
+    await waitFor('the later match', async () => (await matches('kestrel')).length === 1)
+
+    // A name match is the client's own list, so the server answers no body match for a title word.
+    const nameOnly = await call('GET', '/documents/search?q=release')
+
+    assert.deepEqual(nameOnly.body.matches, [])
+
+    const blank = await call('GET', '/documents/search?q=')
+
+    assert.deepEqual(blank.body.matches, [])
+  } finally {
+    one.close()
+  }
+})
+
+test('search reads table cells and image alt text and returns the raw matching line', async () => {
+  const table = await bodyDocument(
+    'Alpha',
+    '| Head | Other |\n| --- | --- |\n| first | zebrafish |',
+  )
+  const image = await bodyDocument('Beta', '![picture of zocalo](https://example.com/x.png)')
+  const long = await bodyDocument('Gamma', `${'x'.repeat(80)} zanzibar ${'y'.repeat(80)}`)
+  const titled = await bodyDocument('quokka title', 'quokka body')
+
+  try {
+    await waitFor('every body match', async () => {
+      const seen = await Promise.all([
+        matches('zebrafish'),
+        matches('zocalo'),
+        matches('zanzibar'),
+        matches('body'),
+      ])
+
+      return seen.every((found) => found.length === 1)
+    })
+
+    const [cell] = await matches('zebrafish')
+
+    assert.equal(cell!.documentId, table.id)
+    assert.equal(cell!.kind, 'table')
+    assert.equal(cell!.line, '| first | zebrafish |')
+    assert.ok(cell!.blockId !== null && cell!.blockId.length > 0)
+
+    const [alt] = await matches('zocalo')
+
+    assert.equal(alt!.documentId, image.id)
+    assert.equal(alt!.kind, 'image')
+    assert.equal(alt!.line, 'picture of zocalo')
+
+    const [longLine] = await matches('zanzibar')
+
+    assert.equal(longLine!.documentId, long.id)
+    assert.equal(longLine!.line, `${'x'.repeat(80)} zanzibar ${'y'.repeat(80)}`)
+
+    // The title wins for a document whose name holds the query, so no body hit comes back.
+    assert.deepEqual(await matches('quokka'), [])
+    const [body] = await matches('body')
+
+    assert.equal(body!.documentId, titled.id)
+  } finally {
+    for (const document of [table, image, long, titled]) {
+      document.close()
+    }
+  }
+})

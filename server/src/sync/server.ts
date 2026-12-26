@@ -5,12 +5,13 @@ import type { Duplex } from 'node:stream'
 import type * as Y from 'yjs'
 import { Hocuspocus } from '@hocuspocus/server'
 import nodeAdapter from 'crossws/adapters/node'
-import { applyUpdate } from 'yjs'
+import { Doc, applyUpdate } from 'yjs'
 import type { AgentRunId, DocumentId, UserId } from '../db/ids.ts'
+import type { StoredBlock } from './blocks.ts'
 import type { ActorKind } from './token.ts'
 import { Document } from '../db/entities/Document.ts'
 import { asId } from '../db/ids.ts'
-import { migrate } from './blocks.ts'
+import { LEGACY_TEXT, migrate, parseMarkdown, readBlocks } from './blocks.ts'
 import { UpdateLog } from './log.ts'
 import { actorFrom } from './token.ts'
 
@@ -41,6 +42,7 @@ export type Room = {
 
 export type Rooms = {
   open: (document: DocumentId, context: Context) => Promise<Room>
+  blocks: (document: DocumentId) => Promise<StoredBlock[]>
 }
 
 type Connection = ReturnType<Hocuspocus<Context>['handleConnection']>
@@ -59,9 +61,93 @@ function documentId(name: string): DocumentId {
   }
 }
 
+type SearchDoc = {
+  doc: Y.Doc
+  blocks: StoredBlock[] | null
+}
+
 export function createSync(em: EntityManager) {
   const log = new UpdateLog(em)
   const connections = new Map<string, Connection>()
+  const searched = new Map<DocumentId, SearchDoc>()
+  const queued = new Map<DocumentId, Uint8Array[]>()
+  const loading = new Map<DocumentId, Promise<SearchDoc>>()
+
+  const remember = (document: DocumentId, update: Uint8Array) => {
+    const held = searched.get(document)
+
+    if (held !== undefined) {
+      applyUpdate(held.doc, update)
+      held.blocks = null
+
+      return
+    }
+
+    queued.get(document)?.push(update)
+  }
+
+  const docFor = (document: DocumentId): Promise<SearchDoc> => {
+    const held = searched.get(document)
+
+    if (held !== undefined) return Promise.resolve(held)
+
+    const waiting = loading.get(document)
+
+    if (waiting !== undefined) return waiting
+
+    const updates: Uint8Array[] = []
+
+    queued.set(document, updates)
+
+    const promise = (async () => {
+      try {
+        const merged = await log.peek(document)
+        const doc = new Doc()
+
+        if (merged !== null) {
+          applyUpdate(doc, merged)
+        }
+
+        for (const update of updates) {
+          applyUpdate(doc, update)
+        }
+
+        const next: SearchDoc = { doc, blocks: null }
+
+        searched.set(document, next)
+
+        return next
+      } finally {
+        queued.delete(document)
+        loading.delete(document)
+      }
+    })()
+
+    loading.set(document, promise)
+
+    return promise
+  }
+
+  const blocksOf = (held: SearchDoc): StoredBlock[] => {
+    if (held.blocks !== null) return held.blocks
+
+    const stored = readBlocks(held.doc)
+
+    if (stored.length > 0) {
+      held.blocks = stored
+
+      return stored
+    }
+
+    // A legacy document has no block ids until a room opens and migrates it.
+    const legacy = held.doc.getText(LEGACY_TEXT).toJSON()
+    const blocks =
+      legacy.trim() === '' ? [] : parseMarkdown(legacy).map((block) => ({ ...block, id: '' }))
+
+    held.blocks = blocks
+
+    return blocks
+  }
 
   const hocuspocus = new Hocuspocus<Context>({
     quiet: true,
@@ -94,13 +180,10 @@ export function createSync(em: EntityManager) {
       migrate(document, { source: 'local', context })
     },
     async onChange({ documentName, update, context }) {
-      log.buffer(
-        documentId(documentName),
-        update,
-        context.actorId,
-        context.actorKind,
-        context.runId,
-      )
+      const document = documentId(documentName)
+
+      log.buffer(document, update, context.actorId, context.actorKind, context.runId)
+      remember(document, update)
     },
     async beforeUnloadDocument({ documentName }) {
       const document = documentId(documentName)
@@ -111,6 +194,9 @@ export function createSync(em: EntityManager) {
   })
 
   const rooms: Rooms = {
+    async blocks(document) {
+      return blocksOf(await docFor(document))
+    },
     async open(document, context) {
       const connection = await hocuspocus.openDirectConnection(document, context)
 

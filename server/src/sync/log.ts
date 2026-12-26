@@ -27,7 +27,7 @@ export class UpdateLog {
     this.em = em
   }
 
-  async replay(document: DocumentId): Promise<Uint8Array | null> {
+  private async stored(document: DocumentId) {
     const em = this.em.fork()
     const rows = await em.find(
       DocumentUpdate,
@@ -35,11 +35,23 @@ export class UpdateLog {
       { orderBy: { seq: 'asc' }, fields: ['seq', 'payload'] },
     )
 
+    return { rows, updates: rows.map((row) => new Uint8Array(row.payload)) }
+  }
+
+  async replay(document: DocumentId): Promise<Uint8Array | null> {
+    const { rows, updates } = await this.stored(document)
+
     this.nextSeq.set(document, (rows.at(-1)?.seq ?? 0) + 1)
 
-    if (rows.length === 0) return null
+    return updates.length === 0 ? null : mergeUpdates(updates)
+  }
 
-    return mergeUpdates(rows.map((row) => new Uint8Array(row.payload)))
+  async peek(document: DocumentId): Promise<Uint8Array | null> {
+    const { updates } = await this.stored(document)
+    const buffered = this.buffered.get(document)?.updates ?? []
+    const parts = [...updates, ...buffered]
+
+    return parts.length === 0 ? null : mergeUpdates(parts)
   }
 
   // One row per second per room.
