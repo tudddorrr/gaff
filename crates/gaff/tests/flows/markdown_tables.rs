@@ -22,6 +22,7 @@ fn a_table_starts_from_the_slash_menu_and_tab_walks_its_cells() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     test.write_text("/table");
     settle(&mut test);
@@ -92,6 +93,7 @@ fn a_link_in_a_table_cell_opens_and_a_modifier_press_places_the_caret() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     test.inner
         .paste("| Site |\n| --- |\n| [site](https://example.test) |");
@@ -174,6 +176,7 @@ fn a_pasted_table_keeps_its_alignment_and_focus_offers_row_controls() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     click_field(
         &mut test,
         gaff::text::text(gaff::text::Message::Document).as_ref(),
@@ -234,6 +237,7 @@ fn undo_restores_a_selection_spanning_table_cells() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     test.inner
         .paste("| Area | State |\n| :--- | ---: |\n| Blocks | Shipped |");
@@ -296,6 +300,7 @@ fn down_at_the_last_row_of_a_trailing_table_adds_a_text_block_below() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     click_field(
         &mut test,
         gaff::text::text(gaff::text::Message::Document).as_ref(),
@@ -337,6 +342,7 @@ fn a_press_under_a_trailing_table_adds_a_text_block_there() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     click_field(
         &mut test,
         gaff::text::text(gaff::text::Message::Document).as_ref(),
@@ -383,6 +389,7 @@ fn a_press_in_the_padding_under_a_trailing_table_adds_a_text_block() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     click_field(
         &mut test,
         gaff::text::text(gaff::text::Message::Document).as_ref(),

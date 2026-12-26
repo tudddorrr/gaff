@@ -87,6 +87,7 @@ fn a_row_renames_from_its_chord() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("Body");
     settle(&mut test);
     assert_eq!(support::markdown(&test.inner.state), "Body");
@@ -260,6 +261,7 @@ fn a_maker_chord_answers_while_the_document_field_types() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     click_field(&mut test, text(Message::Document).as_ref());
     keyboard_named(
@@ -378,7 +380,8 @@ fn a_body_that_repeats_the_name_gives_its_heading_up() {
     );
     assert_eq!(support::markdown(&test.inner.state), "First line.");
 
-    // The surviving block holds the keyboard, so typing goes on without a press.
+    // A press on the surviving block places the caret, so typing goes on there.
+    support::press_first_block(&mut test);
     test.press_key(Key::End);
     test.write_text(" More");
     settle(&mut test);
@@ -429,6 +432,7 @@ fn a_body_of_only_the_name_becomes_one_empty_block_that_takes_type() {
 
     assert_eq!(support::markdown(&test.inner.state), "");
 
+    support::press_first_block(&mut test);
     test.write_text("Fresh");
     settle(&mut test);
     assert_eq!(support::markdown(&test.inner.state), "Fresh");

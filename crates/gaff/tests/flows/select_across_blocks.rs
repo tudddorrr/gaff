@@ -23,6 +23,7 @@ fn a_drag_selects_across_blocks_and_a_click_returns_the_caret() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Head");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -158,6 +159,7 @@ fn a_drag_that_starts_in_the_edited_block_selects_across_blocks() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Head");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -280,6 +282,7 @@ fn a_mouse_selection_in_a_block_belongs_to_its_field() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha beta");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -398,6 +401,7 @@ fn the_pointer_layer_covers_the_field_of_every_block() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Head");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -459,6 +463,7 @@ fn a_selection_across_blocks_opens_the_menu_as_one_or_more_types() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Head");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -559,6 +564,7 @@ fn the_block_list_stands_only_while_its_row_or_it_is_hovered() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha");
     test.press_key(Key::Enter);
     settle(&mut test);

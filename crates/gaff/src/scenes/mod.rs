@@ -198,7 +198,6 @@ fn quotes(s: &mut Screen) {
     }];
     s.open = Some(document.clone());
     s.tabs = vec![document.clone()];
-    s.focused_on = Some(document);
     s.focused_block = None;
     s.pending_focus = None;
     s.follow_title();
@@ -240,7 +239,6 @@ fn dividers(s: &mut Screen) {
     }];
     s.open = Some(document.clone());
     s.tabs = vec![document.clone()];
-    s.focused_on = Some(document);
     s.focused_block = None;
     s.pending_focus = None;
     s.follow_title();

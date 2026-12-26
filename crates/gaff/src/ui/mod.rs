@@ -245,6 +245,25 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
+    // A person closes or reopens a tab with this chord while the workspace shows. On a settings
+    // page nothing runs.
+    if let Some(action) = keys::tab_action(event) {
+        if !s.settings {
+            match action {
+                keys::TabAction::Close => {
+                    if let Some(document) = s.open.clone() {
+                        s.close_tab(&document);
+                    }
+                }
+                keys::TabAction::Reopen => s.reopen_last_closed(),
+            }
+
+            tx.instant();
+        }
+
+        return true;
+    }
+
     // A block change across the whole document answers the undo chords when no field holds the
     // keyboard. A focused block answers them through its own preview handler.
     if s.open.is_some() && !s.searching && s.linking.is_none() {
@@ -527,6 +546,14 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         tx.wake_after(wait);
     }
 
+    if s.open_unfocused {
+        s.open_unfocused = false;
+
+        if !s.focus_title {
+            tx.blur();
+        }
+    }
+
     // The field a person just asked for takes the keyboard: the bar's search while it shows, the
     // document's own when a document opens. The ask repeats until the field takes it, because the
     // pointer that asked is still releasing in the frame the field comes in.
@@ -560,9 +587,6 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         false if s.code_language.is_some() => Some(blocks::code_language::FIELD_KEY.to_string()),
         false if s.linking.is_some() => Some("link-url".to_string()),
         false if pending.is_some() && !s.focus_title && s.renaming.is_none() => pending.clone(),
-        false if s.open.is_some() && s.focused_on != s.open && s.renaming.is_none() => {
-            Some(s.first_block_key())
-        }
         false => None,
     };
 
@@ -584,7 +608,6 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
             if let Some(id) = crate::screen::Screen::block_of_key(&key) {
                 let id = id.to_string();
 
-                s.focused_on = s.open.clone();
                 s.pending_focus = None;
                 s.focused_block = Some(id.clone());
                 s.only_block_focus(&id);
@@ -612,7 +635,6 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
                 }
 
                 s.focused_block = Some(id);
-                s.focused_on = s.open.clone();
             }
             None if s.focused_block.take().is_some() => {
                 for block in &mut s.blocks {

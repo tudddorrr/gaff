@@ -549,6 +549,7 @@ fn a_search_finds_words_inside_a_document_and_lands_on_them() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("The server keeps a copy.");
     test.press_key(Key::Enter);
     settle(&mut test);

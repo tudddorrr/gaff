@@ -9,13 +9,8 @@ use gaff::sync;
 use gaff::text::{Message, text};
 use rune::Key;
 
-#[test]
-fn select_all_takes_the_current_block_then_the_page_and_backspace_clears_it() {
-    shows(
-        "Cmd+A takes the current block first, the next press takes every block, and Backspace clears the page to one empty block.",
-    );
-
-    let dir = temp_dir("editor-select-all-delete");
+fn editing(name: &str) -> (Server, support::Window) {
+    let dir = temp_dir(name);
     let server = Server::spawn(&dir);
 
     let (base, user) = seed(&dir);
@@ -25,6 +20,18 @@ fn select_all_takes_the_current_block_then_the_page_and_backspace_clears_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
+
+    (server, test)
+}
+
+#[test]
+fn select_all_takes_the_current_block_then_the_page_and_backspace_clears_it() {
+    shows(
+        "Cmd+A takes the current block first, the next press takes every block, and Backspace clears the page to one empty block.",
+    );
+
+    let (server, mut test) = editing("editor-select-all-delete");
     test.write_text("# Head");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -104,16 +111,7 @@ fn backspace_and_delete_trim_the_edges_of_a_selection_across_blocks() {
         "Backspace and Delete remove a selection across blocks: fully covered blocks go, the last block keeps its suffix, and the caret lands at the join.",
     );
 
-    let dir = temp_dir("editor-delete-trim");
-    let server = Server::spawn(&dir);
-
-    let (base, user) = seed(&dir);
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually(&mut test, "the document in the pane", |screen| {
-        screen.contains("Plan")
-    });
-    settle(&mut test);
+    let (server, mut test) = editing("editor-delete-trim");
     test.write_text("alpha beta");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -217,16 +215,7 @@ fn backspace_and_delete_trim_the_edges_of_a_selection_across_blocks() {
 fn deleting_a_selection_spanning_a_blank_block_removes_the_blank_block() {
     shows("A selection across a blank block deletes it with the fully covered blocks around it.");
 
-    let dir = temp_dir("editor-delete-blank");
-    let server = Server::spawn(&dir);
-
-    let (base, user) = seed(&dir);
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually(&mut test, "the document in the pane", |screen| {
-        screen.contains("Plan")
-    });
-    settle(&mut test);
+    let (server, mut test) = editing("editor-delete-blank");
     test.write_text("alpha beta");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -319,16 +308,7 @@ fn a_selection_inside_both_end_blocks_joins_what_it_leaves() {
         "Backspace or typing over a selection that starts and ends inside blocks keeps one block with the surviving prefix and suffix joined, and leaves the caret at the join.",
     );
 
-    let dir = temp_dir("editor-delete-join");
-    let server = Server::spawn(&dir);
-
-    let (base, user) = seed(&dir);
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually(&mut test, "the document in the pane", |screen| {
-        screen.contains("Plan")
-    });
-    settle(&mut test);
+    let (server, mut test) = editing("editor-delete-join");
     test.write_text("alpha beta");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -535,6 +515,7 @@ fn typing_replaces_a_selection_across_blocks_and_cut_copies_then_removes_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -587,16 +568,7 @@ fn select_all_takes_a_whole_bullet_or_numbered_list_before_the_page() {
         "Cmd+A inside a bullet or numbered list takes every item in that list first, and the next press takes every block on the page.",
     );
 
-    let dir = temp_dir("editor-select-list");
-    let server = Server::spawn(&dir);
-
-    let (base, user) = seed(&dir);
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually(&mut test, "the document in the pane", |screen| {
-        screen.contains("Plan")
-    });
-    settle(&mut test);
+    let (server, mut test) = editing("editor-select-list");
     test.write_text("# Head");
     test.press_key(Key::Enter);
     settle(&mut test);

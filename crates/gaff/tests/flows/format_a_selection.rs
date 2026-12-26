@@ -22,6 +22,7 @@ fn a_selection_opens_the_menu_that_marks_and_shapes_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha beta");
 
     eventually(&mut test, "the typed line", |screen| {
@@ -67,6 +68,7 @@ fn the_formatting_marks_shape_the_selection() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     for (index, word) in ["alpha", "beta", "gamma", "delta", "echo"]
         .into_iter()
@@ -206,6 +208,7 @@ fn the_link_mark_hangs_its_prompt_under_the_selection_and_cancels_alone() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("gamma");
     settle(&mut test);
 
@@ -331,6 +334,7 @@ fn a_chord_marks_a_selection_in_a_focused_field() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("delta");
     settle(&mut test);
 
@@ -370,6 +374,7 @@ fn a_whole_read_selection_covers_only_the_words_inside_the_marks() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("***<u>~~test~~</u>***");
     settle(&mut test);
 
@@ -426,6 +431,7 @@ fn a_hovered_link_names_its_address_and_edits_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("[site](https://example.test)");
     settle(&mut test);
 
@@ -540,6 +546,7 @@ fn a_press_on_a_link_opens_it_and_a_modifier_press_places_the_caret() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("[site](https://example.test)");
     settle(&mut test);
 
