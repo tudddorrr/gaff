@@ -68,6 +68,22 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
     }
 
     // A readable column, 32 either side, so the text never runs the window's whole width.
+    let trailing_table = s
+        .blocks
+        .last()
+        .is_some_and(|block| block.kind == markdown::Block::Table);
+    let doc_scroll = col()
+        .key("doc-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default());
+    let doc_scroll = match trailing_table {
+        true => {
+            doc_scroll.on_background_press(|s: &mut Screen, tx: &mut Tx| s.press_under_table(tx))
+        }
+        false => doc_scroll,
+    };
     let doc = col()
         .key("doc")
         .w_full()
@@ -76,31 +92,25 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
         .min_h(0.0)
         // The document grows past the window, so the pane scrolls it and the caret follows.
         .child(
-            col()
-                .key("doc-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(
-                    col()
-                        .key("doc-text")
-                        .w_full()
-                        .pt(space::XXXL)
-                        .pb(theme::OVERSCROLL)
-                        .px(space::XXXL)
-                        .gap(theme::block::TEXT_AFTER + theme::block::HEADING_BEFORE)
-                        .child(title(s, k))
-                        .child(
-                            col()
-                                .key("blocks")
-                                .w_full()
-                                .selection_group(true)
-                                .selection_copy(copy_source)
-                                .on_selection_change(selection_changed)
-                                .children(views),
-                        ),
-                ),
+            doc_scroll.child(
+                col()
+                    .key("doc-text")
+                    .w_full()
+                    .pt(space::XXXL)
+                    .pb(theme::OVERSCROLL)
+                    .px(space::XXXL)
+                    .gap(theme::block::TEXT_AFTER + theme::block::HEADING_BEFORE)
+                    .child(title(s, k))
+                    .child(
+                        col()
+                            .key("blocks")
+                            .w_full()
+                            .selection_group(true)
+                            .selection_copy(copy_source)
+                            .on_selection_change(selection_changed)
+                            .children(views),
+                    ),
+            ),
         );
 
     let mut pane = row()

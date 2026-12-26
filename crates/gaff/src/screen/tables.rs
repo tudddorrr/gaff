@@ -402,6 +402,62 @@ impl Screen {
         true
     }
 
+    pub fn add_text_below_table(&mut self, id: &str) -> bool {
+        let Some(index) = self
+            .blocks
+            .iter()
+            .position(|block| block.id == id && block.kind == Block::Table)
+        else {
+            return false;
+        };
+
+        if index + 1 != self.blocks.len() {
+            return false;
+        }
+
+        let fresh = self.fresh_block();
+        let fresh_id = fresh.id.clone();
+
+        self.blocks.push(fresh);
+        self.focus_block(&fresh_id, 0);
+
+        true
+    }
+
+    pub fn press_under_table(&mut self, tx: &mut Tx) {
+        if !self.restored_marks().is_empty() {
+            self.clear_selection();
+        }
+
+        let Some(last) = self
+            .blocks
+            .last()
+            .filter(|block| block.kind == Block::Table)
+        else {
+            return;
+        };
+        let id = last.id.clone();
+        let Some(point) = tx.press_point() else {
+            return;
+        };
+
+        tx.read_layout(format!("table-{id}"), move |s: &mut Screen, rect, tx| {
+            let Some(rect) = rect else {
+                return;
+            };
+
+            if point.window_y <= rect[1] + rect[3] {
+                return;
+            }
+
+            s.clear_selection();
+
+            if s.add_text_below_table(&id) {
+                tx.instant();
+            }
+        });
+    }
+
     pub fn table_enter(&mut self, id: &str) {
         let Some(table) = self.active_table(id) else {
             return;
@@ -575,9 +631,17 @@ impl Screen {
 
                 if moved {
                     tx.instant();
+
+                    return true;
                 }
 
-                moved
+                let added = self.add_text_below_table(id);
+
+                if added {
+                    tx.instant();
+                }
+
+                added
             }
             _ => false,
         }
@@ -723,38 +787,4 @@ impl Screen {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_pasted_table_becomes_a_table_block_with_its_text_around_it() {
-        let pasted = "Before the table.\n\n| Area | State |\n| :--- | ---: |\n| Blocks | Shipped |\n\nAfter the table.";
-        let pieces = paste_pieces(pasted).expect("a table is inside");
-
-        assert_eq!(
-            pieces.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
-            vec![Block::Text, Block::Table, Block::Text]
-        );
-        assert_eq!(pieces[0].1, "Before the table.");
-        assert_eq!(
-            pieces[1].1,
-            "| Area | State |\n| --- | ---: |\n| Blocks | Shipped |"
-        );
-        assert_eq!(pieces[2].1, "After the table.");
-    }
-
-    #[test]
-    fn a_plain_paragraph_has_no_table_to_paste() {
-        assert!(paste_pieces("just some words\nand a second line").is_none());
-    }
-
-    #[test]
-    fn a_cell_key_round_trips_and_ignores_a_plain_read_key() {
-        let key = cell_read_key("b1", 2, 3);
-
-        assert_eq!(key, "read-b1:2:3");
-        assert_eq!(parse_cell_read_key(&key), Some(("b1".to_string(), 2, 3)));
-        assert_eq!(parse_cell_read_key("read-b1"), None);
-        assert_eq!(parse_cell_read_key("other"), None);
-    }
-}
+mod tests;
