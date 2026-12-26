@@ -346,9 +346,8 @@ fn a_code_language_list_stays_clear_of_its_button_in_a_short_window() {
         .expect("the code language button");
     let top = f64::from(theme::TOPBAR + space::SM);
     let foot = 480.0 - f64::from(space::SM);
-    let natural = f64::from(
-        space::SM * 2.0 + theme::ROW_HEIGHT + space::SM + theme::CODE_LANGUAGE_LIST,
-    );
+    let natural =
+        f64::from(space::SM * 2.0 + theme::ROW_HEIGHT + space::SM + theme::CODE_LANGUAGE_LIST);
 
     assert!(
         menu.1 >= top - 0.5 && menu.1 + menu.3 <= foot + 0.5,
