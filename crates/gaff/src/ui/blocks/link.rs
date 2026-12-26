@@ -7,13 +7,29 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space, stroke};
 
 use super::place_menu;
+use crate::ui::document_row;
 
-// The address box the Link mark opens for the words the selection covers.
+// The link box the Link mark opens for the words the selection covers.
 pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
     let linking = s.linking.as_ref()?;
+    let hits = s.link_hits();
+    let searching = s.link_searches_documents();
     let (across, down) = cx.window_size();
     let width = theme::DIALOG;
-    let height = space::LG * 2.0 + theme::ROW_HEIGHT + space::MD + space::XXL;
+    let field = space::XL + space::SM + theme::ROW_HEIGHT;
+    let actions = space::XXL;
+    let listed = match hits.is_empty() {
+        true => theme::ROW_HEIGHT,
+        false => hits.len() as f32 * theme::ROW_HEIGHT + (hits.len() as f32 - 1.0) * space::XXS,
+    };
+    let height = space::LG * 2.0
+        + field
+        + space::MD
+        + actions
+        + match searching {
+            true => space::MD + listed,
+            false => 0.0,
+        };
     let (x, y) = match linking.anchor {
         Some((x, top, bottom)) => place_menu(
             x,
@@ -40,53 +56,123 @@ pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
         .width(None)
         .height(theme::ROW_HEIGHT)
         .on_edit(|s: &mut Screen| &mut s.linking.as_mut().expect("the link prompt is open").url)
-        .on_submit(|s: &mut Screen, tx: &mut rune::Tx| {
-            s.apply_link();
-            tx.instant();
-        })
-        .on_key(|s: &mut Screen, event: &KeyEvent, _: &mut rune::Tx| {
-            if event.key == Key::Escape {
-                s.cancel_link();
-
-                return true;
-            }
-
-            false
-        })
+        .on_key_preview(|s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx| keys(s, event, tx))
         .build(k)
         .key("link-url")
         .no_focus_ring();
+    let field_box = col()
+        .key("link-field")
+        .w_full()
+        .gap(space::SM)
+        .child(
+            text(words::text(Message::Link).into_owned())
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base),
+        )
+        .child(input);
     let cancel = Button::new(words::text(Message::Cancel).into_owned())
         .variant(ButtonVariant::Ghost)
         .on_press(|s: &mut Screen| s.cancel_link())
         .build(k)
         .key("link-cancel");
     let apply = Button::new(words::text(Message::Apply).into_owned())
-        .on_press(|s: &mut Screen| s.apply_link())
+        .on_press(|s: &mut Screen| s.apply_link_choice())
         .build(k)
         .key("link-apply");
 
+    let mut card = col()
+        .key("link-menu")
+        .absolute(x, y)
+        .w(width)
+        .radius(k.radius.md)
+        .border(stroke::HAIRLINE, k.c.border_base)
+        .fill(k.c.bg_base)
+        .padding(space::LG)
+        .gap(space::MD)
+        .transition(rune::Transition::none())
+        .child(field_box);
+
+    if searching {
+        match hits.is_empty() {
+            true => {
+                card = card.child(
+                    row()
+                        .key("link-no-hits")
+                        .w_full()
+                        .h(theme::ROW_HEIGHT)
+                        .px(space::SM)
+                        .items_center()
+                        .child(
+                            text(words::text(Message::NoMatchingDocuments).into_owned())
+                                .font(k.ty.ui)
+                                .color(k.c.text_muted),
+                        ),
+                );
+            }
+            false => {
+                let chosen = linking.pick.min(hits.len().saturating_sub(1));
+
+                card = card.child(col().key("link-hits").w_full().gap(space::XXS).children(
+                    hits.iter().enumerate().map(|(at, hit)| {
+                        let document = hit.id.clone();
+
+                        document_row::row(
+                            k,
+                            format!("link-hit/{}", hit.id.as_str()),
+                            hit,
+                            at == chosen,
+                            theme::DIALOG * 0.6,
+                            move |s: &mut Screen, tx: &mut rune::Tx| {
+                                s.pick_link_document(&document);
+                                tx.instant();
+                            },
+                        )
+                    }),
+                ));
+            }
+        }
+    }
+
     Some(
-        col()
-            .key("link-menu")
-            .absolute(x, y)
-            .w(width)
-            .radius(k.radius.md)
-            .border(stroke::HAIRLINE, k.c.border_base)
-            .fill(k.c.bg_base)
-            .padding(space::LG)
-            .gap(space::MD)
-            .transition(rune::Transition::none())
-            .child(input)
-            .child(
-                row()
-                    .key("link-actions")
-                    .w_full()
-                    .gap(space::SM)
-                    .justify_end()
-                    .children([cancel, apply]),
-            ),
+        card.child(
+            row()
+                .key("link-actions")
+                .w_full()
+                .gap(space::SM)
+                .justify_end()
+                .children([cancel, apply]),
+        ),
     )
+}
+
+fn keys(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx) -> bool {
+    match event.key {
+        Key::Escape => {
+            s.cancel_link();
+            tx.instant();
+
+            true
+        }
+        Key::Down => {
+            s.link_step(1);
+            tx.instant();
+
+            true
+        }
+        Key::Up => {
+            s.link_step(-1);
+            tx.instant();
+
+            true
+        }
+        Key::Enter => {
+            s.apply_link_choice();
+            tx.instant();
+
+            true
+        }
+        _ => false,
+    }
 }
 
 fn link_action(
@@ -108,14 +194,21 @@ fn link_action(
         .key(key)
 }
 
-// The small card a hovered link opens under its words: its address, a copy button, and icons to
-// edit or delete the link.
+// The small card a hovered link opens under its words: its address or document title, a copy
+// button, and icons to edit or delete the link.
 pub(super) fn link_hover_pop(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
     if s.linking.is_some() {
         return None;
     }
 
     let hover = s.link_hover.as_ref()?;
+    let (label, missing) = match crate::document_link::target(&hover.url) {
+        Some(id) => match s.documents.iter().find(|document| document.id == id) {
+            Some(document) => (document.title.clone(), false),
+            None => (words::text(Message::MissingDocument).into_owned(), true),
+        },
+        None => (hover.url.clone(), false),
+    };
     let (across, down) = cx.window_size();
     let max = theme::DIALOG;
     let height = space::XXXL;
@@ -181,9 +274,12 @@ pub(super) fn link_hover_pop(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option
             })
             .child(
                 col().key("link-hover-text").min_w(0.0).shrink().child(
-                    text(hover.url.clone())
+                    text(label)
                         .font(k.ty.ui)
-                        .color(k.c.text_base)
+                        .color(match missing {
+                            true => k.c.text_muted,
+                            false => k.c.text_base,
+                        })
                         .truncate()
                         .max_lines(1),
                 ),

@@ -10,6 +10,7 @@ use crate::tree::{Drop, Row};
 pub(crate) mod blocks;
 pub(crate) mod chat;
 mod divider;
+mod document_row;
 mod editor;
 mod editor_lists;
 mod editor_read;
@@ -494,6 +495,15 @@ fn in_title(tx: &Tx) -> bool {
 /// closed folder a carried row has rested on long enough to open.
 pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     let mut changed = s.received();
+
+    if let Some(row) = s.scroll_row.clone()
+        && s.name_of(&row).is_some()
+    {
+        s.reveal(&row);
+        s.scroll_row = None;
+        tx.scroll_into_view(format!("row/{}", row.key()));
+        changed = true;
+    }
 
     changed |= s.tick_status(seconds);
 

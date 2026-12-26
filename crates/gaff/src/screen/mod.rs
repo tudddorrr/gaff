@@ -47,6 +47,14 @@ pub use tables::TableEdit;
 // endless indent.
 pub const MAX_LIST_DEPTH: u8 = 8;
 
+/// One document a title search finds, with the folders that hold it.
+#[derive(Clone)]
+pub struct DocumentHit {
+    pub id: DocumentId,
+    pub title: String,
+    pub path: Vec<String>,
+}
+
 /// A link the pointer rests on, with the rectangle of its words.
 #[derive(Clone)]
 pub struct HoveredLink {
@@ -64,6 +72,11 @@ pub struct Linking {
     pub anchor: Option<(f32, f32, f32)>,
     // The block the keyboard came from and the selection it left.
     back: Option<(String, usize, usize)>,
+    // The document row the picker highlights, the query it was counted against, and a target
+    // that stays in the list while its title is edited.
+    pub pick: usize,
+    seen: String,
+    pin: Option<DocumentId>,
 }
 
 /// The slash a person typed to open the block menu, and the block its menu has under the pointer.
@@ -217,6 +230,7 @@ pub struct Screen {
     // The row a pointer went down on, before it travelled far enough to carry it.
     pub holding: Option<Row>,
     pub selected: Option<Row>,
+    pub scroll_row: Option<Row>,
     // How the socket to the room stands, so the pane can word it.
     pub live: Live,
     // The other people and agents in the room, and where each one's caret stands.
@@ -389,6 +403,7 @@ impl Screen {
             drag: None,
             holding: None,
             selected: None,
+            scroll_row: None,
             live: Live::Idle,
             peers: Vec::new(),
             run_until: None,
@@ -628,6 +643,7 @@ impl Screen {
         }
 
         self.restore(&saved);
+        self.reveal_open();
         // The open document saved the view before the restored folders and row went back in.
         self.remember_view();
     }

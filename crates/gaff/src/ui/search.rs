@@ -3,11 +3,12 @@ use rune_kit::Kit;
 
 use crate::icons as marks;
 use crate::ids::DocumentId;
-use crate::screen::{Screen, match_range};
+use crate::screen::{DocumentHit, Screen, match_range};
 use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 use crate::tree::Row;
 
+use super::document_row;
 use super::markdown::{self, Block};
 
 pub(super) const FIELD_KEY: &str = "palette-search";
@@ -30,9 +31,7 @@ pub struct MatchedLine {
 
 /// One line of the palette: the document, the folders that hold it, and the text that matched.
 pub struct Hit {
-    pub document: DocumentId,
-    pub name: String,
-    pub path: Vec<String>,
+    pub document: DocumentHit,
     pub matched: Option<MatchedLine>,
     pub block: Option<String>,
 }
@@ -46,12 +45,15 @@ pub fn hits(s: &Screen) -> Vec<Hit> {
     // person is looking for.
     for document in &s.documents {
         let path = s.path_of(&Row::Document(document.id.clone()));
+        let hit = DocumentHit {
+            id: document.id.clone(),
+            title: document.title.clone(),
+            path,
+        };
 
         if document.title.to_lowercase().contains(&query) {
             found.push(Hit {
-                document: document.id.clone(),
-                name: document.title.clone(),
-                path,
+                document: hit,
                 matched: None,
                 block: None,
             });
@@ -59,7 +61,7 @@ pub fn hits(s: &Screen) -> Vec<Hit> {
             continue;
         }
 
-        let Some(hit) = s
+        let Some(body) = s
             .search_matches
             .iter()
             .find(|hit| hit.document_id == document.id)
@@ -68,14 +70,12 @@ pub fn hits(s: &Screen) -> Vec<Hit> {
         };
 
         found.push(Hit {
-            document: document.id.clone(),
-            name: document.title.clone(),
-            path,
+            document: hit,
             matched: Some(MatchedLine {
-                kind: hit.kind.clone(),
-                line: hit.line.clone(),
+                kind: body.kind.clone(),
+                line: body.line.clone(),
             }),
-            block: hit.block_id.clone(),
+            block: body.block_id.clone(),
         });
     }
 
@@ -109,7 +109,39 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
     }
 
     for (at, hit) in hits.iter().take(theme::HITS).enumerate() {
-        listed = listed.child(hit_row(k, hit, at == chosen, &s.search.text));
+        let key = format!("hit/{}", hit.document.id.as_str());
+
+        if let Some(matched) = hit.matched.as_ref() {
+            let document = hit.document.id.clone();
+            let block = hit.block.clone();
+            let snippet = settled_snippet(k, matched, &s.search.text);
+
+            listed = listed.child(body_row(
+                k,
+                &hit.document,
+                &snippet,
+                key,
+                at == chosen,
+                move |s: &mut Screen, tx: &mut Tx| {
+                    open(s, &document, block.clone());
+                    tx.instant();
+                },
+            ));
+        } else {
+            let document = hit.document.id.clone();
+
+            listed = listed.child(document_row::row(
+                k,
+                key,
+                &hit.document,
+                at == chosen,
+                theme::PALETTE * 0.6,
+                move |s: &mut Screen, tx: &mut Tx| {
+                    open(s, &document, None);
+                    tx.instant();
+                },
+            ));
+        }
     }
 
     if searching {
@@ -190,28 +222,27 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
     )
 }
 
-fn hit_row(k: &Kit, hit: &Hit, active: bool, query: &str) -> El {
+fn body_row(
+    k: &Kit,
+    document: &DocumentHit,
+    snippet: &Snippet,
+    key: String,
+    active: bool,
+    press: impl Fn(&mut Screen, &mut Tx) + 'static,
+) -> El {
     let base = row()
-        .key(format!("hit/{}", hit.document.as_str()))
+        .key(key)
         .w_full()
         .px(space::SM)
         .gap(space::SM)
         .radius(k.radius.sm)
         .role("button")
-        .label(hit.name.clone())
+        .label(document.title.clone())
         .fill(match active {
             true => k.c.pressed,
             false => rune::Color::TRANSPARENT,
         })
-        .on_press({
-            let document = hit.document.clone();
-            let block = hit.block.clone();
-
-            move |s: &mut Screen, tx: &mut Tx| {
-                open(s, &document, block.clone());
-                tx.instant();
-            }
-        })
+        .on_press(press)
         .child(
             row()
                 .h(space::XL)
@@ -219,40 +250,22 @@ fn hit_row(k: &Kit, hit: &Hit, active: bool, query: &str) -> El {
                 .child(icon(&rune_kit::glyphs::FILE_TEXT, theme::font::SM).color(k.c.text_muted)),
         );
 
-    let Some(matched) = hit.matched.as_ref() else {
-        let mut line = base.h(theme::ROW_HEIGHT).items_center().child(
-            text(hit.name.clone())
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .max_w(theme::PALETTE * 0.6)
-                .truncate(),
-        );
-
-        if !hit.path.is_empty() {
-            line = line.child(path_text(k, &hit.path));
-        }
-
-        return line;
-    };
-
     let mut top = row()
         .w_full()
         .min_w(0.0)
         .gap(space::SM)
         .items_center()
         .child(
-            text(hit.name.clone())
+            text(document.title.clone())
                 .font(k.ty.ui)
                 .color(k.c.text_base)
                 .max_w(theme::PALETTE * 0.5)
                 .truncate(),
         );
 
-    if !hit.path.is_empty() {
-        top = top.child(path_text(k, &hit.path));
+    if !document.path.is_empty() {
+        top = top.child(path_text(k, &document.path));
     }
-
-    let snippet = settled_snippet(k, matched, query);
 
     base.h(theme::SEARCH_ROW).py(space::XS).items_start().child(
         col()
@@ -260,7 +273,7 @@ fn hit_row(k: &Kit, hit: &Hit, active: bool, query: &str) -> El {
             .min_w(0.0)
             .gap(space::XXS)
             .child(top)
-            .child(snippet_text(k, &snippet)),
+            .child(snippet_text(k, snippet)),
     )
 }
 
@@ -371,7 +384,7 @@ fn keys(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Enter => {
             if let Some(hit) = hits(s).get(s.search_at.min(count.saturating_sub(1))) {
-                let document = hit.document.clone();
+                let document = hit.document.id.clone();
                 let block = hit.block.clone();
 
                 open(s, &document, block);
