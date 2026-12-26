@@ -5,6 +5,7 @@ use crate::icons as marks;
 use crate::screen::{LiveBlock, Screen};
 use crate::text::{self as words, Message};
 use crate::theme::{self, font, space, stroke};
+use crate::ui::editor_read::with_links;
 use crate::ui::markdown::table::{Align as ColumnAlign, Table, TableLayout, parse_layout};
 use crate::ui::markdown::{self, Block};
 
@@ -204,6 +205,8 @@ fn cell(
         .transition(Transition::none())
         .key(key)
         .on_press(move |s: &mut Screen, tx: &mut Tx| {
+            let link_press = s.take_link_press();
+
             if tx.mods().shift || locked {
                 return;
             }
@@ -213,6 +216,11 @@ fn cell(
             let Some(point) = tx.press_point() else {
                 return;
             };
+            let (press_x, press_y) = (point.window_x, point.window_y);
+            let editing = tx.mods().primary();
+            let on_link = link_press.is_some_and(|[x, y, w, h]| {
+                press_x >= x && press_x <= x + w && press_y >= y && press_y <= y + h
+            });
             let (id, key, cell) = (
                 id_for_press.clone(),
                 key_for_press.clone(),
@@ -230,11 +238,17 @@ fn cell(
                         None => 0,
                     };
 
+                    if on_link && !editing {
+                        return;
+                    }
+
                     s.focus_table_cell(&id, row_at, col, Some(raw));
                     tx.instant();
                 },
             );
         });
+
+    view = with_links(view, &read.links);
 
     if empty {
         view = view.h(font::SM * theme::LINE);

@@ -121,6 +121,7 @@ pub struct Screen {
     pub linking: Option<Linking>,
     // The link the pointer rests on and the address popover it opens.
     pub link_hover: Option<HoveredLink>,
+    link_press: Option<[f32; 4]>,
     link_over: bool,
     link_pop_over: bool,
     link_pop_close: Option<f64>,
@@ -259,6 +260,16 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// Notes the box of the link a plain pointer press opened, so that press leaves the caret alone.
+    pub fn mark_link_press(&mut self, rect: Option<[f32; 4]>) {
+        self.link_press = rect;
+    }
+
+    /// Takes the box of the link a plain pointer press opened.
+    pub fn take_link_press(&mut self) -> Option<[f32; 4]> {
+        self.link_press.take()
+    }
+
     pub fn new(start: Start, handle: AppHandle<Screen>, waker: Waker) -> Self {
         let found = discovery::resolve(start.server.clone(), &start.data_dir);
         let published = found.as_ref().and_then(|server| server.user.clone());
@@ -295,6 +306,7 @@ impl Screen {
             chosen: Vec::new(),
             linking: None,
             link_hover: None,
+            link_press: None,
             link_over: false,
             link_pop_over: false,
             link_pop_close: None,

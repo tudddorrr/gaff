@@ -1,10 +1,10 @@
 use crate::support;
 
 use crate::support::{
-    EMPTY_ROOM, Server, begin, click_field, drag_between, eventually, runner, seed, settle, shows,
-    temp_dir,
+    EMPTY_ROOM, Server, begin, click_field, drag_between, eventually, opened_links, runner, seed,
+    settle, shows, temp_dir,
 };
-use rune::Key;
+use rune::{Key, Mods, PhysicalInput};
 
 #[test]
 fn a_table_starts_from_the_slash_menu_and_tab_walks_its_cells() {
@@ -71,6 +71,84 @@ fn a_table_starts_from_the_slash_menu_and_tab_walks_its_cells() {
     assert_eq!(
         support::markdown(&test.inner.state),
         "| Area | State |\n| --- | --- |\n| Blocks | Shipped |\n|  |  |"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn a_link_in_a_table_cell_opens_and_a_modifier_press_places_the_caret() {
+    shows(
+        "A link in a table cell opens with a plain press, and Cmd or Ctrl with a press puts the caret in the cell.",
+    );
+
+    let dir = temp_dir("table-link");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+
+    test.inner
+        .paste("| Site |\n| --- |\n| [site](https://example.test) |");
+    settle(&mut test);
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+
+    let boxes = support::read_boxes(&mut test);
+    assert_eq!(boxes.len(), 2, "the table cells did not draw: {boxes:?}");
+    let on_link = (
+        boxes[1][0] as f64 + 10.0,
+        (boxes[1][1] + boxes[1][3] / 2.0) as f64,
+    );
+
+    test.click_cursor(on_link);
+    settle(&mut test);
+    assert_eq!(
+        opened_links(&mut test),
+        ["https://example.test"],
+        "a plain press on a link in a table cell did not open its address"
+    );
+
+    let blank = (
+        (boxes[1][0] + boxes[1][2]) as f64 - 8.0,
+        (boxes[1][1] + boxes[1][3] / 2.0) as f64,
+    );
+    test.click_cursor(blank);
+    settle(&mut test);
+    assert!(
+        opened_links(&mut test).is_empty(),
+        "a press past the end of a link in a table cell opened the link"
+    );
+    assert!(
+        test.inner.state.table_edit.is_some(),
+        "a press past the end of a link in a table cell did not put the caret in the cell"
+    );
+
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+
+    let command = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    test.inner.physical_input(PhysicalInput::Modifiers(command));
+    test.click_cursor(on_link);
+    settle(&mut test);
+    test.inner
+        .physical_input(PhysicalInput::Modifiers(Mods::default()));
+    test.inner.frame(0.0);
+    assert!(
+        opened_links(&mut test).is_empty(),
+        "a modifier press on a link in a table cell opened its address"
+    );
+    assert!(
+        test.inner.state.table_edit.is_some(),
+        "a modifier press on a link in a table cell did not put the caret in the cell"
     );
 
     drop(server);

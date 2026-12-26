@@ -1,12 +1,12 @@
 use crate::support;
 
 use crate::support::{
-    EMPTY_ROOM, Server, begin, drag_between, eventually, press_label, read_boxes, runner, seed,
-    settle, shows, temp_dir,
+    EMPTY_ROOM, Server, begin, drag_between, eventually, opened_links, press_label, read_boxes,
+    runner, seed, settle, shows, temp_dir,
 };
 use gaff::screen::Mark;
 use gaff::text::{Message, text};
-use rune::Key;
+use rune::{Key, Mods, PhysicalInput};
 
 #[test]
 fn a_selection_opens_the_menu_that_marks_and_shapes_it() {
@@ -513,6 +513,101 @@ fn a_hovered_link_names_its_address_and_edits_it() {
     press_label(&mut test, text(Message::Delete).as_ref());
     settle(&mut test);
     assert_eq!(support::markdown(&test.inner.state), "site");
+
+    drop(server);
+}
+
+#[test]
+fn a_press_on_a_link_opens_it_and_a_modifier_press_places_the_caret() {
+    shows(
+        "A press on a link opens its address. Cmd or Ctrl with a press places the caret in the link words, and Enter opens a focused link.",
+    );
+
+    let dir = temp_dir("editor-link-open");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("[site](https://example.test)");
+    settle(&mut test);
+
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+
+    let boxes = read_boxes(&mut test);
+    assert_eq!(boxes.len(), 1, "the link did not draw as text: {boxes:?}");
+    let on_link = (
+        boxes[0][0] as f64 + 10.0,
+        (boxes[0][1] + boxes[0][3] / 2.0) as f64,
+    );
+
+    test.click_cursor(on_link);
+    settle(&mut test);
+    assert_eq!(
+        opened_links(&mut test),
+        ["https://example.test"],
+        "a plain press on a link did not open its address"
+    );
+    assert_eq!(
+        test.inner.state.focused_block, None,
+        "a plain press on a link moved the caret into the block"
+    );
+
+    let blank = (
+        (boxes[0][0] + boxes[0][2]) as f64 - 8.0,
+        (boxes[0][1] + boxes[0][3] / 2.0) as f64,
+    );
+    test.click_cursor(blank);
+    settle(&mut test);
+    assert!(
+        opened_links(&mut test).is_empty(),
+        "a press past the end of a link opened the link"
+    );
+    assert!(
+        test.inner.state.focused_block.is_some(),
+        "a press past the end of a link did not put the caret in the block"
+    );
+
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+
+    let command = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    test.inner.physical_input(PhysicalInput::Modifiers(command));
+    test.click_cursor(on_link);
+    settle(&mut test);
+    test.inner
+        .physical_input(PhysicalInput::Modifiers(Mods::default()));
+    test.inner.frame(0.0);
+    assert!(
+        opened_links(&mut test).is_empty(),
+        "a modifier press on a link opened its address"
+    );
+    assert!(
+        test.inner.state.focused_block.is_some(),
+        "a modifier press on a link did not place the caret in the block"
+    );
+
+    // Enter on the focused link opens the address without a pointer press.
+    test.click_cursor(EMPTY_ROOM);
+    settle(&mut test);
+    test.inner.update(|_, tx| tx.focus("0", true));
+    test.inner.frame(0.0);
+    settle(&mut test);
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    assert_eq!(
+        opened_links(&mut test),
+        ["https://example.test"],
+        "Enter on the focused link did not open its address"
+    );
 
     drop(server);
 }
