@@ -10,6 +10,7 @@ use crate::tree::{Drop, Row};
 pub(crate) mod blocks;
 pub(crate) mod chat;
 mod divider;
+mod document_row;
 mod editor;
 mod editor_lists;
 mod editor_read;

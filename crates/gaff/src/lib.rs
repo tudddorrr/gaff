@@ -1,5 +1,6 @@
 pub mod code_language;
 pub mod discovery;
+pub(crate) mod document_link;
 pub mod drag;
 pub mod headless;
 pub mod http;
