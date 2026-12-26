@@ -21,6 +21,7 @@ fn the_slash_menu_gives_a_line_its_block() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("Ship it");
 
     eventually(&mut test, "the typed line", |screen| {
@@ -134,6 +135,7 @@ fn the_slash_menu_flips_above_a_block_near_the_foot() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     for n in 1..=11 {
         test.write_text(format!("line {n}"));
@@ -186,6 +188,7 @@ fn the_slash_menu_keeps_the_block_edge_in_lists_and_quotes() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("anchor");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -265,6 +268,7 @@ fn the_slash_menu_follows_the_caret_line_in_a_tall_block() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha beta gamma delta epsilon zeta eta ".repeat(30));
     settle(&mut test);
     test.write_text(" /quote");
@@ -303,6 +307,7 @@ fn a_new_empty_block_shows_the_slash_hint_until_words_land() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     eventually(&mut test, "the slash hint on the empty line", |screen| {
         screen.contains("Press / to add blocks")
@@ -359,6 +364,7 @@ fn the_slash_menu_shrinks_and_scrolls_instead_of_covering_the_line() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("hello");
     settle(&mut test);
     test.press_key(Key::Home);

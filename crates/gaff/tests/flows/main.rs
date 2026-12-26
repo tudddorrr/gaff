@@ -4,6 +4,7 @@ mod alerts;
 mod ask_the_agent;
 mod change_a_code_block_language;
 mod change_the_settings;
+mod close_tabs;
 mod connect_to_server;
 mod connect_trello;
 mod delete_a_selection;

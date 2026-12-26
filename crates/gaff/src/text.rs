@@ -22,6 +22,8 @@ pub enum Message {
     CloseTab {
         name: String,
     },
+    CloseTabMenu,
+    CloseOtherTabs,
     NotSetUp,
     NotAvailable,
     DeleteTitle {
@@ -222,6 +224,8 @@ pub fn text(message: Message) -> Cow<'static, str> {
         Message::Documents => fixed("Documents"),
         Message::Document => fixed("Document"),
         Message::CloseTab { name } => Cow::Owned(format!("Close {name}")),
+        Message::CloseTabMenu => fixed("Close tab"),
+        Message::CloseOtherTabs => fixed("Close other tabs"),
         Message::NotSetUp => fixed("Gaff is not set up on this device."),
         Message::NotAvailable => fixed("Gaff cannot reach the documents on this device."),
         Message::DeleteTitle { name } => Cow::Owned(format!("Delete “{name}”?")),

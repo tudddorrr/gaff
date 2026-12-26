@@ -1,4 +1,4 @@
-use rune::{Chord, KeyEvent, Keybind};
+use rune::{Chord, HelpKey, KeyEvent, KeyPlatform};
 
 /// One thing the row menu offers, with the chord that runs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,12 +30,12 @@ impl Action {
     }
 
     pub fn chord(self) -> Chord {
-        self.spec().parse().expect("a chord this app writes parses")
+        parse(self.spec())
     }
 
     /// The key as the menu and a screen reader say it: "⇧⌘N" on a Mac, "Ctrl+Shift+N" elsewhere.
     pub fn printed(self) -> String {
-        Keybind::new(self.spec()).label()
+        self.chord().label()
     }
 }
 
@@ -46,9 +46,51 @@ const DELETE: &str = if cfg!(target_os = "macos") {
     "mod+delete"
 };
 
+fn parse(spec: &str) -> Chord {
+    spec.parse().expect("a chord this app writes parses")
+}
+
+/// One tab action, with the chord that runs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabAction {
+    Close,
+    Reopen,
+}
+
+impl TabAction {
+    pub const ALL: [TabAction; 2] = [TabAction::Close, TabAction::Reopen];
+
+    pub fn spec(self) -> &'static str {
+        match self {
+            TabAction::Close => "mod+w",
+            TabAction::Reopen => "mod+shift+t",
+        }
+    }
+
+    pub fn chord(self) -> Chord {
+        parse(self.spec())
+    }
+
+    pub fn printed(self) -> String {
+        self.chord().label()
+    }
+}
+
+/// The keycaps for a chord, with the modifier glyphs Rune draws itself.
+pub fn keycaps(chord: Chord) -> Vec<HelpKey> {
+    chord
+        .keycaps_on(KeyPlatform::current())
+        .into_iter()
+        .map(|cap| match HelpKey::modifier_icon(&cap) {
+            Some(icon) => HelpKey::icon(icon, cap),
+            None => HelpKey::text(cap),
+        })
+        .collect()
+}
+
 /// The chord the gear prints and the window answers: what a person reads is what runs.
 pub fn settings_chord() -> Chord {
-    "mod+,".parse().expect("a chord this app writes parses")
+    parse("mod+,")
 }
 
 /// Whether the key asks the window to undo the document's last block change.
@@ -65,6 +107,13 @@ pub fn redo(event: &KeyEvent) -> bool {
 /// The action a key press takes, if any.
 pub fn taken(event: &KeyEvent) -> Option<Action> {
     Action::ALL
+        .into_iter()
+        .find(|action| action.chord().matches(event))
+}
+
+/// The tab action a key press takes, if any.
+pub fn tab_action(event: &KeyEvent) -> Option<TabAction> {
+    TabAction::ALL
         .into_iter()
         .find(|action| action.chord().matches(event))
 }
@@ -105,40 +154,60 @@ mod tests {
         KeyEvent { key, mods }
     }
 
-    // Every action answers its own chord, and no other action's chord.
-    #[test]
-    fn a_chord_names_one_action() {
-        for action in Action::ALL {
-            let event = press(action);
-            let answered: Vec<Action> = Action::ALL
-                .into_iter()
-                .filter(|other| other.chord().matches(&event))
+    fn named(each: impl Iterator<Item = (&'static str, Chord)>) -> Vec<(&'static str, Chord)> {
+        each.collect()
+    }
+
+    fn assert_one_chord(each: &[(&str, Chord)]) {
+        for (name, chord) in each {
+            let event = press_chord(*chord);
+            let answered: Vec<&str> = each
+                .iter()
+                .filter(|(_, other)| other.matches(&event))
+                .map(|(name, _)| *name)
                 .collect();
 
             assert_eq!(
                 answered,
-                vec![action],
-                "{action:?} takes {} actions",
+                vec![*name],
+                "{name} takes {} chords",
                 answered.len()
             );
         }
     }
 
-    #[test]
-    fn a_chord_needs_its_own_modifier() {
-        for action in Action::ALL {
-            if action == Action::Rename {
-                continue;
-            }
-
-            let mut bare = press(action);
+    fn assert_bare_is_ignored(each: &[(&str, Chord)], answers: impl Fn(&KeyEvent) -> bool) {
+        for (name, chord) in each {
+            let mut bare = press_chord(*chord);
             bare.mods = Mods::default();
 
             assert!(
-                taken(&bare).is_none(),
-                "a bare key names no action, but {action:?} answered it"
+                !answers(&bare),
+                "a bare key names no action, but {name} answered it"
             );
         }
+    }
+
+    // Every action answers its own chord, and no other action's chord.
+    #[test]
+    fn a_chord_names_one_action() {
+        assert_one_chord(&named(
+            Action::ALL
+                .into_iter()
+                .map(|action| (action.spec(), action.chord())),
+        ));
+    }
+
+    #[test]
+    fn a_chord_needs_its_own_modifier() {
+        let each = named(
+            Action::ALL
+                .into_iter()
+                .filter(|action| *action != Action::Rename)
+                .map(|action| (action.spec(), action.chord())),
+        );
+
+        assert_bare_is_ignored(&each, |event| taken(event).is_some());
     }
 
     // An extra modifier changes the key's meaning, so the chord stands down.
@@ -153,6 +222,26 @@ mod tests {
                 "an extra modifier names no action, but {action:?} answered it"
             );
         }
+    }
+
+    #[test]
+    fn each_tab_chord_names_one_tab_action() {
+        assert_one_chord(&named(
+            TabAction::ALL
+                .into_iter()
+                .map(|action| (action.spec(), action.chord())),
+        ));
+    }
+
+    #[test]
+    fn a_tab_chord_needs_its_modifier() {
+        let each = named(
+            TabAction::ALL
+                .into_iter()
+                .map(|action| (action.spec(), action.chord())),
+        );
+
+        assert_bare_is_ignored(&each, |event| tab_action(event).is_some());
     }
 
     // The gear's chord takes the comma with the modifier held, and a bare comma names nothing.

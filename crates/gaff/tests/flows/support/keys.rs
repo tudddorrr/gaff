@@ -56,6 +56,33 @@ pub fn click(test: &mut Window, text: &str) {
     test.click_cursor(point);
 }
 
+/// Presses the end of the first block's read text, which puts the caret at the end of its words.
+pub fn press_first_block(test: &mut Window) {
+    test.sync_and_update();
+
+    let id = test
+        .inner
+        .state
+        .blocks
+        .first()
+        .map(|block| block.id.clone())
+        .expect("a first block");
+    let key = format!("read-{id}");
+    let rect = test
+        .inner
+        .elements()
+        .into_iter()
+        .find(|info| !info.exiting && info.key.as_deref() == Some(key.as_str()))
+        .map(|info| info.rect)
+        .unwrap_or_else(|| panic!("no read text for the first block"));
+
+    test.click_cursor((
+        (rect[0] + rect[2] - 4.0) as f64,
+        (rect[1] + rect[3] - 4.0) as f64,
+    ));
+    settle(test);
+}
+
 /// Opens a row's menu with a right click at the middle of its words.
 pub fn right_click(test: &mut Window, text: &str) {
     let point = super::point(test, text).unwrap_or_else(|| panic!("no label reads {text}"));
