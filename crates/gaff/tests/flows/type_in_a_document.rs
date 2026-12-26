@@ -1,8 +1,8 @@
 use crate::support;
 
 use crate::support::{
-    EMPTY_ROOM, Server, begin, click_field, eventually, eventually_labels, press_keys, runner,
-    seed, settle, shows, temp_dir,
+    EMPTY_ROOM, Server, begin, eventually, eventually_labels, press_keys, runner, seed, settle,
+    shows, temp_dir,
 };
 use gaff::text::{Message, text};
 use rune::Key;
@@ -169,97 +169,6 @@ fn the_pane_scrolls_to_the_lines_outside_the_window() {
     assert!(
         head.1 < 420.0,
         "the wheel did not take the pane back to its head: {head:?}"
-    );
-
-    drop(server);
-}
-
-#[test]
-fn the_slash_menu_gives_a_line_its_block() {
-    shows("A slash opens the block menu, and the block it picks lands on the line.");
-
-    let dir = temp_dir("editor-slash");
-    let server = Server::spawn(&dir);
-
-    let (base, user) = seed(&dir);
-    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
-
-    eventually(&mut test, "the document in the pane", |screen| {
-        screen.contains("Plan")
-    });
-    settle(&mut test);
-    test.write_text("Ship it");
-
-    eventually(&mut test, "the typed line", |screen| {
-        screen.contains("Ship it")
-    });
-
-    // The slash opens the menu at the line's head, the query narrows it, and Enter takes the block.
-    test.press_key(Key::Home);
-    settle(&mut test);
-    test.write_text("/heading 2");
-
-    eventually(&mut test, "the menu over the document", |screen| {
-        screen.contains(text(Message::Heading(2)).as_ref())
-    });
-
-    test.press_key(Key::Enter);
-
-    settle(&mut test);
-
-    let sized = eventually(&mut test, "the heading in the pane", |screen| {
-        screen.contains("Ship it")
-    });
-    settle(&mut test);
-
-    assert_eq!(support::markdown(&test.inner.state), "## Ship it");
-    assert!(
-        !sized.contains("## Ship it"),
-        "the mark still shows: {sized}"
-    );
-
-    // The slash and its query went, and the same menu takes the block back off.
-    test.press_key(Key::Home);
-    settle(&mut test);
-    test.write_text("/text");
-
-    eventually(&mut test, "the text block in the menu", |screen| {
-        screen.contains(text(Message::TextBlock).as_ref())
-    });
-    test.press_key(Key::Enter);
-    settle(&mut test);
-
-    assert_eq!(support::markdown(&test.inner.state), "Ship it");
-
-    // The line is still writable after the menu took the keyboard.
-    click_field(&mut test, text(Message::Document).as_ref());
-    settle(&mut test);
-    test.write_text(" now");
-
-    eventually(&mut test, "the words typed after the menu", |screen| {
-        screen.contains("Ship it now")
-    });
-
-    // Moving the pick and then narrowing the query starts again at the top, so Enter picks Code.
-    test.press_key(Key::Home);
-    settle(&mut test);
-    test.write_text("/");
-    settle(&mut test);
-
-    for _ in 0..3 {
-        test.press_key(Key::Down);
-        settle(&mut test);
-    }
-
-    test.write_text("co");
-    settle(&mut test);
-    test.press_key(Key::Enter);
-    settle(&mut test);
-
-    assert!(
-        support::markdown(&test.inner.state).starts_with("```"),
-        "the narrowed pick missed Code: {}",
-        support::markdown(&test.inner.state)
     );
 
     drop(server);

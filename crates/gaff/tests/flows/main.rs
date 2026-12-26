@@ -22,3 +22,4 @@ mod title_spacing;
 mod type_in_a_document;
 mod undo_a_change;
 mod use_a_divider;
+mod use_the_slash_menu;

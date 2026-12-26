@@ -27,6 +27,7 @@ mod lists;
 mod live_agent;
 mod overlays;
 mod room;
+mod slash;
 mod sync_status;
 pub(crate) mod tables;
 mod tree;
@@ -57,10 +58,8 @@ pub struct HoveredLink {
 pub struct Linking {
     pub url: TextEdit,
     pub pieces: Vec<Chosen>,
-    // Where the link mark stood when pressed, in window points.
-    pub anchor: Option<(f32, f32)>,
-    // The words of the link a hover card opened the prompt from.
-    pub from_hover: Option<[f32; 4]>,
+    // The link's left edge, top and bottom in window points.
+    pub anchor: Option<(f32, f32, f32)>,
     // The block the keyboard came from and the selection it left.
     back: Option<(String, usize, usize)>,
 }
