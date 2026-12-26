@@ -75,6 +75,15 @@ pub struct Slash {
     query: String,
 }
 
+/// The code language picker a code block opened, and the query it filters by.
+pub struct CodeLanguagePick {
+    pub block: String,
+    pub query: TextEdit,
+    pub pick: usize,
+    // The query the pick was counted against, so narrowing starts again at the top.
+    pub seen: String,
+}
+
 use sync_status::{DocumentSnapshot, DocumentStep, refusal, status};
 
 /// What one load of the tree answered, so a newer answer replaces a slower older one.
@@ -247,6 +256,11 @@ pub struct Screen {
     menu_restart: bool,
     // The slash the person typed and the block its menu has under the pointer, while one stands.
     pub slash: Option<Slash>,
+    // The code language picker a code block opened, while it stands.
+    pub code_language: Option<CodeLanguagePick>,
+    // The code block whose title field is open, and the field's own text.
+    pub code_title_block: Option<String>,
+    pub code_title: TextEdit,
     // The selection the menu last saw, so a new one opens the menu again.
     menu_seen: (String, usize, usize, String),
     // Whether a document just made waits for its title to take the keyboard.
@@ -295,6 +309,8 @@ impl Screen {
                 kind: Block::Text,
                 raw_kind: None,
                 depth: 0,
+                code_language: None,
+                title: None,
                 edit: TextEdit::default(),
                 region: None,
                 owner: None,
@@ -389,6 +405,9 @@ impl Screen {
             menu_dragging: false,
             menu_restart: false,
             slash: None,
+            code_language: None,
+            code_title_block: None,
+            code_title: TextEdit::default(),
             menu_seen: (String::new(), 0, 0, String::new()),
             focus_title: false,
             load: Latest::new(waker.clone()),

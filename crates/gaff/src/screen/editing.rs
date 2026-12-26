@@ -212,8 +212,7 @@ impl Screen {
                 let focused = self.focused_block.as_deref() == Some(id.as_str());
                 let current = &mut self.blocks[index];
 
-                current.kind = block;
-                current.raw_kind = None;
+                current.set_kind(block);
 
                 if block == Block::Table && !was_table {
                     let table = markdown::Table::from_lines(&current.edit.text);

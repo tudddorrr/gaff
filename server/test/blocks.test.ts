@@ -30,8 +30,59 @@ test('markdown parses into blocks and back', () => {
   )
   assert.equal(blocks[1]?.text, 'first para\nstill first')
   assert.equal(blocks[5]?.text, 'code')
+  assert.equal(blocks[5]?.codeLanguage, undefined)
   assert.equal(blocks[7]?.alt, 'alt')
   assert.equal(toMarkdown(blocks), markdown)
+})
+
+test('a code fence code language parses and travels through blocks and markdown', () => {
+  const markdown = '```js\nconst x = 1\n```\n\n```\nplain\n```'
+  const blocks = parseMarkdown(markdown, ids())
+
+  assert.equal(blocks[0]?.codeLanguage, 'js')
+  assert.equal(blocks[1]?.codeLanguage, undefined)
+  assert.equal(toMarkdown(blocks), markdown)
+
+  const doc = new Y.Doc()
+  writeBlocks(doc, blocks)
+
+  assert.equal(readBlocks(doc)[0]?.codeLanguage, 'js')
+  assert.equal(readBlocks(doc)[1]?.codeLanguage, undefined)
+  doc.destroy()
+})
+
+test('a code fence title follows its code language and round-trips', () => {
+  const markdown =
+    '```javascript documents.js\nconst x = 1\n```\n\n```text notes.txt\nplain words\n```'
+  const blocks = parseMarkdown(markdown, ids())
+
+  assert.equal(blocks[0]?.codeLanguage, 'javascript')
+  assert.equal(blocks[0]?.title, 'documents.js')
+  assert.equal(blocks[1]?.codeLanguage, undefined)
+  assert.equal(blocks[1]?.title, 'notes.txt')
+  assert.equal(toMarkdown(blocks), markdown)
+
+  const doc = new Y.Doc()
+  writeBlocks(doc, blocks)
+
+  assert.equal(readBlocks(doc)[0]?.title, 'documents.js')
+  assert.equal(readBlocks(doc)[1]?.title, 'notes.txt')
+  doc.destroy()
+})
+
+test('an empty code fence with a code language or title survives markdown', () => {
+  const markdown = '```javascript documents.js\n```\n\n```text notes.txt\n```'
+  const blocks = parseMarkdown(markdown, ids())
+
+  assert.deepEqual(
+    blocks.map((block) => [block.kind, block.codeLanguage, block.title]),
+    [
+      ['code', 'javascript', 'documents.js'],
+      ['code', undefined, 'notes.txt'],
+    ],
+  )
+  assert.equal(toMarkdown(blocks), markdown)
+  assert.match(toHandledMarkdown(blocks), /documents\.js/)
 })
 
 test('a table directly under a paragraph still becomes its own block', () => {

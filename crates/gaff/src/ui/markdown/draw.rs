@@ -34,6 +34,16 @@ impl BlockDraw {
 
 /// Draws one block's text as the block it is.
 pub fn block_draw(kind: Block, text: &str, k: &Kit) -> BlockDraw {
+    block_draw_code_language(kind, text, k, None)
+}
+
+/// Draws one block's text with the code language of a code block, when it has one.
+pub fn block_draw_code_language(
+    kind: Block,
+    text: &str,
+    k: &Kit,
+    code_language: Option<&str>,
+) -> BlockDraw {
     let mut out = BlockDraw::default();
 
     match kind {
@@ -51,7 +61,18 @@ pub fn block_draw(kind: Block, text: &str, k: &Kit) -> BlockDraw {
                 inline(text, 0, k, &mut out);
             }
         }
-        Block::Code | Block::Table => {
+        Block::Code => {
+            out.spans.push(Span::new(0, text.len()).mono());
+
+            if let Some(code_language) = code_language {
+                let theme = rune_kit::syntax::SyntaxTheme::from_kit(k);
+                let ranges =
+                    rune_kit::syntax::Highlighter::builtin().highlight(Some(code_language), text);
+
+                out.spans.extend(theme.spans(&ranges, 0));
+            }
+        }
+        Block::Table => {
             out.spans.push(Span::new(0, text.len()).mono());
         }
         Block::Quote => {

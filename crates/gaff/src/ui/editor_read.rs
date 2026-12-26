@@ -85,14 +85,15 @@ pub(super) fn with_links(
 // so a drag starts in any block and runs across all of them.
 pub(super) fn read(
     k: &Kit,
-    kind: markdown::Block,
-    content: &str,
+    block: &LiveBlock,
     id: &str,
     over: bool,
     locked: bool,
     breaks: (u8, u8),
 ) -> El {
-    let read = markdown::block_read(kind, content, k);
+    let kind = block.kind;
+    let content = &block.edit.text;
+    let read = markdown::block_read_code_language(kind, content, k, block.code_language.as_deref());
     let empty = content.trim().is_empty();
     let shown = match empty {
         // The node stays in the view with no text, so it never fades in when the first word

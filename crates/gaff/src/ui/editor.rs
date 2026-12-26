@@ -415,7 +415,12 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         .peers
         .iter()
         .find(|peer| !peer.agent && peer.block == Some(index));
-    let drawn = markdown::block_draw(block.kind, &block.edit.text, k);
+    let drawn = markdown::block_draw_code_language(
+        block.kind,
+        &block.edit.text,
+        k,
+        block.code_language.as_deref(),
+    );
     let field_key = Screen::block_key(&id);
     let embedded = !block.kind.has_field();
     let focused = !embedded && s.focused_block.as_ref() == Some(&id);
@@ -475,15 +480,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                     content.child(field().pin(Some(0.0), Some(0.0), Some(0.0), None).w_full());
             }
 
-            content.child(read(
-                k,
-                block.kind,
-                &block.edit.text,
-                &id,
-                focused,
-                locked,
-                copy_breaks(s, index),
-            ))
+            content.child(read(k, block, &id, focused, locked, copy_breaks(s, index)))
         }
     };
 
@@ -499,7 +496,35 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                 .w_full()
                 .fill(k.c.layer_02)
                 .radius(k.radius.md)
-                .padding(space::SM)
+                .pt(space::SM)
+                .pb(space::LG)
+                .pl(space::LG)
+                .pr(space::SM)
+                .child(
+                    row()
+                        .key(format!("code-head-{id}"))
+                        .w_full()
+                        .h(theme::ROW_HEIGHT)
+                        .items_center()
+                        .gap(space::XS)
+                        .mb(space::XS)
+                        .child(
+                            row()
+                                .key("code-title-slot")
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .child(blocks::title::control(s, k, block, &id, locked)),
+                        )
+                        .child(
+                            row()
+                                .key("code-actions")
+                                .items_center()
+                                .gap(space::XS)
+                                .shrink()
+                                .child(blocks::code_language::button(s, k, block, &id, locked))
+                                .child(blocks::code_language::copy_button(k, &id)),
+                        ),
+                )
                 .child(body),
         ),
         markdown::Block::Table => col().w_full().child(body),

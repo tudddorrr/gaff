@@ -418,6 +418,8 @@ fn stored<T: ReadTxn>(txn: &T, item: Out) -> Option<StoredBlock> {
         kind: kind.to_string(),
         text,
         depth,
+        code_language: word("codeLanguage"),
+        title: word("title"),
         region: word("region"),
         owner: word("owner"),
         alt: word("alt"),
@@ -433,6 +435,8 @@ fn fill(txn: &mut TransactionMut, map: &MapRef, want: &StoredBlock) {
     set_text(txn, &text, &want.text);
 
     set_depth(txn, map, want.depth);
+    set_optional(txn, map, "codeLanguage", want.code_language.as_deref());
+    set_optional(txn, map, "title", want.title.as_deref());
     set_optional(txn, map, "region", want.region.as_deref());
     set_optional(txn, map, "owner", want.owner.as_deref());
     set_optional(txn, map, "alt", want.alt.as_deref());

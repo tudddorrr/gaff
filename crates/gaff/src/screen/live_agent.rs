@@ -178,6 +178,8 @@ pub struct LiveBlock {
     pub kind: Block,
     pub raw_kind: Option<String>,
     pub depth: u8,
+    pub code_language: Option<String>,
+    pub title: Option<String>,
     pub edit: TextEdit,
     pub region: Option<String>,
     pub owner: Option<String>,
@@ -185,6 +187,16 @@ pub struct LiveBlock {
 }
 
 impl LiveBlock {
+    pub(super) fn set_kind(&mut self, kind: Block) {
+        self.kind = kind;
+        self.raw_kind = None;
+
+        if kind != Block::Code {
+            self.code_language = None;
+            self.title = None;
+        }
+    }
+
     pub(super) fn is_heading(kind: Block) -> bool {
         matches!(kind, Block::Heading(_))
     }
@@ -202,6 +214,11 @@ impl LiveBlock {
             None => Some(stored.kind.clone()),
         };
         self.depth = stored.depth.min(crate::screen::MAX_LIST_DEPTH);
+        self.code_language = stored
+            .code_language
+            .clone()
+            .filter(|_| parsed == Some(Block::Code));
+        self.title = stored.title.clone().filter(|_| parsed == Some(Block::Code));
         self.region = stored.region.clone();
         self.owner = stored.owner.clone();
         self.alt = stored.alt.clone();
@@ -226,6 +243,8 @@ impl LiveBlock {
             kind: Block::Text,
             raw_kind: None,
             depth: 0,
+            code_language: None,
+            title: None,
             edit: TextEdit::default(),
             region: None,
             owner: None,
@@ -251,6 +270,14 @@ impl LiveBlock {
                 .unwrap_or_else(|| self.kind.name().to_string()),
             text,
             depth: self.depth.min(crate::screen::MAX_LIST_DEPTH),
+            code_language: match self.kind {
+                Block::Code => self.code_language.clone(),
+                _ => None,
+            },
+            title: match self.kind {
+                Block::Code => self.title.clone(),
+                _ => None,
+            },
             region: self.region.clone(),
             owner: self.owner.clone(),
             alt: self.alt.clone(),
