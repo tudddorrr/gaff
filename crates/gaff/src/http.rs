@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 
 pub use agent::{Agent, Model, Provider};
 pub use connector::Connector;
-pub use documents::Document;
+pub use documents::{Document, Match};
 pub use folders::Folder;
 pub use users::Person;
 
@@ -78,6 +78,22 @@ struct Params {
 
 fn patch(base: &str, path: &str, id: &str) -> reqwest::RequestBuilder {
     client().patch(format!("{base}{path}/{id}"))
+}
+
+// A query value, so a key with a character that needs escaping still reaches the server whole.
+pub(super) fn urlencode(value: &str) -> String {
+    let mut out = String::new();
+
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+
+    out
 }
 
 async fn send<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<T, Error> {

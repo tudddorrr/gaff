@@ -14,6 +14,7 @@ impl Screen {
 
     pub fn open_document(&mut self, document: DocumentId) {
         self.selected = Some(Row::Document(document.clone()));
+        self.pending_match = None;
 
         if self.open.as_ref() == Some(&document) {
             self.remember_view();

@@ -1,8 +1,8 @@
 use crate::support;
 
 use crate::support::{
-    Server, begin, click, eventually, eventually_labels, press_chord, press_label, published,
-    runner, settle, shows, temp_dir, tree_eventually, until, when,
+    Server, begin, click, eventually, eventually_key, eventually_labels, press_chord, press_label,
+    published, runner, seed, settle, shows, temp_dir, tree_eventually, until, when,
 };
 use gaff::http;
 use gaff::keys::Action;
@@ -504,6 +504,103 @@ fn a_search_finds_a_document_and_opens_it() {
 
     drop(server);
 }
+
+#[test]
+fn a_search_finds_words_inside_a_document_and_lands_on_them() {
+    shows(
+        "The bar's search finds words in a document body, shows the matched line, and Enter lands the caret on the match.",
+    );
+
+    let dir = temp_dir("organise-search-body");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    test.write_text("The server keeps a copy.");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+
+    for line in 1..=20 {
+        test.write_text(format!("Filler line {line}"));
+        test.press_key(Key::Enter);
+        settle(&mut test);
+    }
+
+    test.write_text("Read the sync notes.");
+    eventually(&mut test, "the typed body", |screen| {
+        screen.contains("Read the sync notes")
+    });
+
+    let plan = test
+        .inner
+        .state
+        .documents
+        .iter()
+        .find(|document| document.title == "Plan")
+        .expect("the Plan document")
+        .id
+        .clone();
+
+    press_label(&mut test, text(Message::SearchDocuments).as_ref());
+    support::keyboard_on(&mut test, "palette-search", "the palette's field");
+    test.write_text("notes");
+
+    eventually(&mut test, "the searching row", |screen| {
+        screen.contains(text(Message::Searching).as_ref())
+    });
+
+    // The query is not in the document's name, so only the server's body match can list the row.
+    let row = format!("hit/{}", plan.as_str());
+
+    eventually_key(&mut test, &row, "the palette to list the body match");
+    test.sync_and_update();
+    let shown = test.inner.elements().into_iter().any(|info| {
+        !info.exiting
+            && info.path.contains("search-scrim/palette")
+            && info
+                .text
+                .as_deref()
+                .is_some_and(|text| text.contains("Read the sync notes"))
+    });
+
+    assert!(shown, "the palette row does not show the matched line");
+
+    test.press_key(Key::Enter);
+    settle(&mut test);
+
+    let expected = gaff::theme::TOPBAR as f64
+        + gaff::theme::space::XXXL as f64
+        + gaff::theme::block::TEXT_BEFORE as f64;
+    let top = support::block_text_box(&mut test, "Read the sync notes")
+        .expect("the matched line in the pane")[1] as f64;
+
+    assert!(
+        (top - expected).abs() <= 8.0,
+        "the match did not land at the top of the pane: {top} against {expected}"
+    );
+
+    let state = &test.inner.state;
+    let target = state
+        .blocks
+        .iter()
+        .find(|block| block.edit.text.contains("sync notes"))
+        .expect("the matching block");
+
+    assert_eq!(
+        state.focused_block.as_deref(),
+        Some(target.id.as_str()),
+        "the caret did not land in the matching block"
+    );
+    assert_eq!(target.edit.focus, "Read the sync ".len());
+
+    drop(server);
+}
+
 #[test]
 fn a_second_document_takes_a_tab_of_its_own_and_the_mark_closes_it() {
     shows("Two documents stand in the bar at once, and the mark closes the one the pane shows.");

@@ -36,6 +36,8 @@ impl Screen {
         self.code_title = TextEdit::default();
         self.focused_block = None;
         self.pending_focus = None;
+        self.pending_scroll = None;
+        self.match_space = false;
         self.table_edit = None;
         self.chat.clear();
         self.live = Live::Idle;
@@ -229,6 +231,8 @@ impl Screen {
             self.claims = claims;
             changed = true;
         }
+
+        changed |= self.jump_to_match();
 
         changed
     }

@@ -84,6 +84,11 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
         }
         false => doc_scroll,
     };
+    let pane_height = (cx.window_size().1 - theme::TOPBAR).max(theme::OVERSCROLL);
+    let bottom = match s.match_space {
+        true => pane_height,
+        false => theme::OVERSCROLL,
+    };
     let doc = col()
         .key("doc")
         .w_full()
@@ -97,7 +102,7 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
                     .key("doc-text")
                     .w_full()
                     .pt(space::XXXL)
-                    .pb(theme::OVERSCROLL)
+                    .pb(bottom)
                     .px(space::XXXL)
                     .gap(theme::block::TEXT_AFTER + theme::block::HEADING_BEFORE)
                     .child(title(s, k))

@@ -1,20 +1,40 @@
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row, text, text_input};
+use rune::{El, Key, KeyEvent, Span, TextEdit, Tx, col, icon, row, text, text_input};
 use rune_kit::Kit;
 
 use crate::icons as marks;
 use crate::ids::DocumentId;
-use crate::screen::Screen;
+use crate::screen::{Screen, match_range};
 use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 use crate::tree::Row;
 
+use super::markdown::{self, Block};
+
 pub(super) const FIELD_KEY: &str = "palette-search";
 
-/// One line of the palette: the document, and the folders that hold it.
+const SNIPPET_BEFORE: usize = 40;
+const SNIPPET_AFTER: usize = 48;
+
+/// The matched words inside one document, with the text before and after them.
+pub struct Snippet {
+    pub before: String,
+    pub matched: String,
+    pub after: String,
+}
+
+/// The raw line where a document's body matched, and the block kind that settles it.
+pub struct MatchedLine {
+    pub kind: String,
+    pub line: String,
+}
+
+/// One line of the palette: the document, the folders that hold it, and the text that matched.
 pub struct Hit {
     pub document: DocumentId,
     pub name: String,
     pub path: Vec<String>,
+    pub matched: Option<MatchedLine>,
+    pub block: Option<String>,
 }
 
 /// The documents a query finds, in the tree's own order. An empty query finds every document.
@@ -25,14 +45,37 @@ pub fn hits(s: &Screen) -> Vec<Hit> {
     // Every document, not only the rows on screen: a folder that is closed holds documents a
     // person is looking for.
     for document in &s.documents {
-        if !document.title.to_lowercase().contains(&query) {
+        let path = s.path_of(&Row::Document(document.id.clone()));
+
+        if document.title.to_lowercase().contains(&query) {
+            found.push(Hit {
+                document: document.id.clone(),
+                name: document.title.clone(),
+                path,
+                matched: None,
+                block: None,
+            });
+
             continue;
         }
+
+        let Some(hit) = s
+            .search_matches
+            .iter()
+            .find(|hit| hit.document_id == document.id)
+        else {
+            continue;
+        };
 
         found.push(Hit {
             document: document.id.clone(),
             name: document.title.clone(),
-            path: s.path_of(&Row::Document(document.id.clone())),
+            path,
+            matched: Some(MatchedLine {
+                kind: hit.kind.clone(),
+                line: hit.line.clone(),
+            }),
+            block: hit.block_id.clone(),
         });
     }
 
@@ -46,10 +89,11 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
     }
 
     let hits = hits(s);
+    let searching = s.search_pending();
     let chosen = s.search_at.min(hits.len().saturating_sub(1));
     let mut listed = col().key("hits").w_full().gap(space::XXS);
 
-    if hits.is_empty() {
+    if hits.is_empty() && !searching {
         listed = listed.child(
             row()
                 .key("no-hits")
@@ -65,7 +109,23 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
     }
 
     for (at, hit) in hits.iter().take(theme::HITS).enumerate() {
-        listed = listed.child(hit_row(k, hit, at == chosen));
+        listed = listed.child(hit_row(k, hit, at == chosen, &s.search.text));
+    }
+
+    if searching {
+        listed = listed.child(
+            row()
+                .key("searching")
+                .w_full()
+                .h(theme::ROW_HEIGHT)
+                .px(space::SM)
+                .items_center()
+                .child(
+                    text(words::text(Message::Searching).into_owned())
+                        .font(k.ty.ui)
+                        .color(k.c.text_faint),
+                ),
+        );
     }
 
     let field = row()
@@ -89,7 +149,8 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
                     words::text(Message::SearchDocuments).into_owned(),
                     k.c.text_faint,
                 )
-                .on_edit(|s: &mut Screen| &mut s.search),
+                .on_edit(|s: &mut Screen| &mut s.search)
+                .on_input_change(|s: &mut Screen, _| s.search_changed()),
         );
 
     let panel = col()
@@ -129,14 +190,12 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
     )
 }
 
-fn hit_row(k: &Kit, hit: &Hit, active: bool) -> El {
-    let mut line = row()
+fn hit_row(k: &Kit, hit: &Hit, active: bool, query: &str) -> El {
+    let base = row()
         .key(format!("hit/{}", hit.document.as_str()))
         .w_full()
-        .h(theme::ROW_HEIGHT)
         .px(space::SM)
         .gap(space::SM)
-        .items_center()
         .radius(k.radius.sm)
         .role("button")
         .label(hit.name.clone())
@@ -146,14 +205,22 @@ fn hit_row(k: &Kit, hit: &Hit, active: bool) -> El {
         })
         .on_press({
             let document = hit.document.clone();
+            let block = hit.block.clone();
 
             move |s: &mut Screen, tx: &mut Tx| {
-                open(s, &document);
+                open(s, &document, block.clone());
                 tx.instant();
             }
         })
-        .child(icon(&rune_kit::glyphs::FILE_TEXT, theme::font::SM).color(k.c.text_muted))
         .child(
+            row()
+                .h(space::XL)
+                .items_center()
+                .child(icon(&rune_kit::glyphs::FILE_TEXT, theme::font::SM).color(k.c.text_muted)),
+        );
+
+    let Some(matched) = hit.matched.as_ref() else {
+        let mut line = base.h(theme::ROW_HEIGHT).items_center().child(
             text(hit.name.clone())
                 .font(k.ty.ui)
                 .color(k.c.text_base)
@@ -161,21 +228,122 @@ fn hit_row(k: &Kit, hit: &Hit, active: bool) -> El {
                 .truncate(),
         );
 
-    if !hit.path.is_empty() {
-        line = line.child(
-            text(
-                words::text(Message::Path {
-                    folders: hit.path.clone(),
-                })
-                .into_owned(),
-            )
-            .font(k.ty.small)
-            .color(k.c.text_faint)
-            .truncate(),
+        if !hit.path.is_empty() {
+            line = line.child(path_text(k, &hit.path));
+        }
+
+        return line;
+    };
+
+    let mut top = row()
+        .w_full()
+        .min_w(0.0)
+        .gap(space::SM)
+        .items_center()
+        .child(
+            text(hit.name.clone())
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .max_w(theme::PALETTE * 0.5)
+                .truncate(),
         );
+
+    if !hit.path.is_empty() {
+        top = top.child(path_text(k, &hit.path));
     }
 
-    line
+    let snippet = settled_snippet(k, matched, query);
+
+    base.h(theme::SEARCH_ROW).py(space::XS).items_start().child(
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(space::XXS)
+            .child(top)
+            .child(snippet_text(k, &snippet)),
+    )
+}
+
+fn settled_line(k: &Kit, kind: &str, line: &str) -> String {
+    let block = Block::from_name(kind).unwrap_or(Block::Text);
+
+    if block == Block::Table {
+        return markdown::parse_layout(line)
+            .table
+            .rows
+            .first()
+            .map(|cells| cells.join(" · "))
+            .unwrap_or_default();
+    }
+
+    markdown::block_read(block, line, k).shown
+}
+
+fn clip_before(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+
+    if count <= max {
+        return text.to_string();
+    }
+
+    let mut out = String::from("…");
+
+    out.extend(text.chars().skip(count - max));
+    out
+}
+
+fn clip_after(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+
+    if count <= max {
+        return text.to_string();
+    }
+
+    let mut out: String = text.chars().take(max).collect();
+
+    out.push('…');
+    out
+}
+
+fn settled_snippet(k: &Kit, matched: &MatchedLine, query: &str) -> Snippet {
+    let settled = settled_line(k, &matched.kind, &matched.line);
+    let range = match_range(&settled, query.trim()).unwrap_or(0..0);
+
+    Snippet {
+        before: clip_before(&settled[..range.start], SNIPPET_BEFORE),
+        matched: settled[range.clone()].to_string(),
+        after: clip_after(&settled[range.end..], SNIPPET_AFTER),
+    }
+}
+
+fn path_text(k: &Kit, path: &[String]) -> El {
+    text(
+        words::text(Message::Path {
+            folders: path.to_vec(),
+        })
+        .into_owned(),
+    )
+    .font(k.ty.small)
+    .color(k.c.text_faint)
+    .truncate()
+}
+
+fn snippet_text(k: &Kit, snippet: &Snippet) -> El {
+    let line = format!("{}{}{}", snippet.before, snippet.matched, snippet.after);
+    let start = snippet.before.len();
+    let end = start + snippet.matched.len();
+    let spans = match end > start {
+        true => vec![Span::new(start, end).color(k.c.text_accent).weight(500.0)],
+        false => Vec::new(),
+    };
+
+    text(line)
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .w_full()
+        .max_lines(1)
+        .truncate()
+        .spans(spans)
 }
 
 // The palette owns the keys while it shows: the arrows move, Enter opens, Escape puts it away.
@@ -204,8 +372,9 @@ fn keys(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Enter => {
             if let Some(hit) = hits(s).get(s.search_at.min(count.saturating_sub(1))) {
                 let document = hit.document.clone();
+                let block = hit.block.clone();
 
-                open(s, &document);
+                open(s, &document, block);
             }
 
             tx.instant();
@@ -218,6 +387,7 @@ fn keys(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Shows the palette, empty, with the field ready.
 pub fn start(s: &mut Screen, tx: &mut Tx) {
+    s.search_reset();
     s.searching = true;
     s.search = TextEdit::default();
     // The field opens holding the keyboard, so the first letter is the query's first letter.
@@ -231,9 +401,62 @@ pub fn close(s: &mut Screen) {
     s.search = TextEdit::default();
     s.search.focused = false;
     s.search_at = 0;
+    s.search_reset();
 }
 
-fn open(s: &mut Screen, document: &DocumentId) {
+fn open(s: &mut Screen, document: &DocumentId, block: Option<String>) {
+    let query = s.search.text.trim().to_string();
+
     close(s);
-    s.open_document(document.clone());
+    s.choose_search_hit(document.clone(), block, query);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme;
+
+    fn shown(snippet: &Snippet) -> String {
+        format!("{}{}{}", snippet.before, snippet.matched, snippet.after)
+    }
+
+    #[test]
+    fn a_snippet_shows_the_settled_words_of_a_link() {
+        let k = theme::kit(true);
+        let line = MatchedLine {
+            kind: "text".to_string(),
+            line: "See [this is a link](https://example.com) now".to_string(),
+        };
+        let snippet = settled_snippet(&k, &line, "link");
+
+        assert_eq!(shown(&snippet), "See this is a link now");
+        assert_eq!(snippet.matched, "link");
+    }
+
+    #[test]
+    fn a_table_snippet_shows_its_cells_without_pipes() {
+        let k = theme::kit(true);
+        let line = MatchedLine {
+            kind: "table".to_string(),
+            line: "| first | zebrafish |".to_string(),
+        };
+        let snippet = settled_snippet(&k, &line, "zebrafish");
+
+        assert_eq!(shown(&snippet), "first · zebrafish");
+        assert_eq!(snippet.matched, "zebrafish");
+    }
+
+    #[test]
+    fn a_long_line_is_cut_around_the_match_with_ellipses() {
+        let k = theme::kit(true);
+        let line = MatchedLine {
+            kind: "text".to_string(),
+            line: format!("{} zanzibar {}", "x".repeat(80), "y".repeat(80)),
+        };
+        let snippet = settled_snippet(&k, &line, "zanzibar");
+
+        assert!(snippet.before.starts_with('…'));
+        assert!(snippet.after.ends_with('…'));
+        assert_eq!(snippet.matched, "zanzibar");
+    }
 }
