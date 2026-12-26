@@ -19,6 +19,8 @@ A frame shows what no check does. Compare the parts that play one role: a title 
 
 A change that animates shows frames between its two states. Read those frames, not only the settled one, or a missing or wrong transition passes unseen.
 
+Look at the frame for every state a change adds or touches: pending, empty, a window edge with no room, and long words.
+
 After a follow-up, judge it yourself. Record again when the follow-up changes what a user sees or does. Skip it for a rename, a comment, a lint fix, or anything a reader could not notice.
 
 Do not run it at all when the change has nothing to watch. Say so in one line.

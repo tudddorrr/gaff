@@ -45,6 +45,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - When a guardrails test fails, fix the call site, not the test.
 - Comments only for a gotcha, a required order, or a fact that lives in another file. In Rust, `///` sits on a type, a function or a method, and `//` sits on a constant, a field and a note inside a body. In TypeScript, `//` only: `///` there is a directive.
 - A part used in two roles takes one size and one edge.
+- When the user steers a colour, size or gap without naming its value, show two or three values in the design frame and ask which one before changing the code.
 - User-facing text states what is true. Developer instructions appear only in debug builds.
 - Commit subject only, lowercase, imperative, 72 characters maximum.
 
@@ -52,6 +53,7 @@ The server plays two roles from one package. `local` runs on the user's machine:
 
 - A shared widget removes a decision from the call site. Shortening a name is not enough.
 - Every control and mark comes from Rune: the kit's own `Button`, fields, menus, dialogs and toasts, and `icons.rs` for every mark. A view does not draw its own.
+- Copy an icon's path from the Tabler source. Never retype it from memory.
 - Only a `Screen` method calls `http`.
 
 ## Commands
