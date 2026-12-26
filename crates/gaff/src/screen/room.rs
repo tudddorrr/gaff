@@ -18,6 +18,7 @@ impl Screen {
         self.chosen.clear();
         self.linking = None;
         self.link_hover = None;
+        self.link_press = None;
         self.link_over = false;
         self.link_pop_over = false;
         self.link_pop_close = None;

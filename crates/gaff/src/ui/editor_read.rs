@@ -42,6 +42,43 @@ pub(super) fn copy_breaks(s: &Screen, index: usize) -> (u8, u8) {
     )
 }
 
+// Opens a link on a plain press or keyboard activation; the command modifier edits its words instead.
+pub(super) fn open_link(s: &mut Screen, tx: &mut Tx, url: &str) {
+    if tx.press_activation().is_some() {
+        if tx.mods().primary() {
+            return;
+        }
+
+        s.mark_link_press(tx.link_rect());
+    }
+
+    let _ = tx.open_url(url);
+    tx.instant();
+}
+
+pub(super) fn with_links(
+    mut view: El,
+    links: &[(std::ops::Range<usize>, std::ops::Range<usize>, String)],
+) -> El {
+    if links.is_empty() {
+        return view;
+    }
+
+    for (index, (label, _, _)) in links.iter().enumerate() {
+        view = view.link(Link::new(label.clone(), index.to_string()));
+    }
+
+    let urls: Vec<String> = links.iter().map(|(_, _, url)| url.clone()).collect();
+
+    view.on_link(move |s: &mut Screen, id: &str, tx: &mut Tx| {
+        let Some(url) = id.parse::<usize>().ok().and_then(|index| urls.get(index)) else {
+            return;
+        };
+
+        open_link(s, tx, url);
+    })
+}
+
 // One block's read text: the words with their inline marks taken out, styled as the field styles
 // them, in the document's selection group. A press puts the caret where it landed. While the block
 // is edited the read text stands under the field. It takes the pointer alone and paints nothing,
@@ -135,6 +172,8 @@ pub(super) fn read(
             let id = id.to_string();
 
             move |s: &mut Screen, tx: &mut Tx| {
+                let link_press = s.take_link_press();
+
                 if matches!(kind, markdown::Block::Image | markdown::Block::Video) {
                     select_embed(s, tx, &id, locked);
 
@@ -155,6 +194,11 @@ pub(super) fn read(
                 let Some(point) = tx.press_point() else {
                     return;
                 };
+                let (press_x, press_y) = (point.window_x, point.window_y);
+                let editing = tx.mods().primary();
+                let on_link = link_press.is_some_and(|[x, y, w, h]| {
+                    press_x >= x && press_x <= x + w && press_y >= y && press_y <= y + h
+                });
                 let (id, key, read) = (id.clone(), key.clone(), read.clone());
 
                 tx.text_offset_at(
@@ -170,6 +214,10 @@ pub(super) fn read(
                             None => 0,
                         };
 
+                        if on_link && !editing {
+                            return;
+                        }
+
                         s.edit_block_at(&id, raw);
                         // The pressed block takes the field at once, without fading in.
                         tx.instant();
@@ -183,10 +231,7 @@ pub(super) fn read(
     }
 
     if !link_parts.is_empty() {
-        for (index, (label, _, _)) in link_parts.iter().enumerate() {
-            view = view.link(Link::new(label.clone(), index.to_string()));
-        }
-
+        view = with_links(view, &link_parts);
         view = view.on_link_hover(
             move |s: &mut Screen, id: Option<&str>, rect: Option<[f32; 4]>, _: &mut Tx| match (
                 id.and_then(|id| id.parse::<usize>().ok()),
