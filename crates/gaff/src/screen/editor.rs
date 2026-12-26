@@ -127,16 +127,6 @@ impl Screen {
         })
     }
 
-    pub fn first_block_key(&self) -> String {
-        match self.blocks.iter().find(|block| block.kind.has_field()) {
-            Some(block) => match block.kind {
-                Block::Table => Self::table_field_key(&block.id),
-                _ => Self::block_key(&block.id),
-            },
-            None => "editor".to_string(),
-        }
-    }
-
     /// Keeps only this block's focus flag, so no earlier field takes the keyboard back.
     pub fn only_block_focus(&mut self, id: &str) {
         for block in &mut self.blocks {

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Error, Refusal, check, client, patch, send};
+use super::{Error, Refusal, check, client, patch, send, urlencode};
 use crate::ids::ConnectorId;
 
 const PATH: &str = "/connectors";
@@ -72,22 +72,6 @@ pub fn fill_link(template: &str, values: &BTreeMap<String, String>) -> Option<St
     }
 
     Some(url)
-}
-
-// A query value, so a key with a character that needs escaping still reaches the page whole.
-fn urlencode(value: &str) -> String {
-    let mut out = String::new();
-
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-
-    out
 }
 
 /// A service, and the boxes its dialog holds. The page draws a group and a dialog per service the

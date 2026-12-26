@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Error, check, client, patch, send};
+use super::{Error, check, client, patch, send, urlencode};
 use crate::ids::{DocumentId, FolderId};
 
 const PATH: &str = "/documents";
@@ -24,10 +24,32 @@ struct One {
     document: Document,
 }
 
+/// The first line in a document's body that holds the query, and the block kind it sits in.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Match {
+    pub document_id: DocumentId,
+    pub block_id: Option<String>,
+    pub kind: String,
+    pub line: String,
+}
+
+#[derive(Deserialize)]
+struct Matches {
+    matches: Vec<Match>,
+}
+
 pub async fn list(base: &str) -> Result<Vec<Document>, Error> {
     let answer: List = send(client().get(format!("{base}{PATH}"))).await?;
 
     Ok(answer.documents)
+}
+
+pub async fn search(base: &str, query: &str) -> Result<Vec<Match>, Error> {
+    let path = format!("{base}{PATH}/search?q={}", urlencode(query));
+    let answer: Matches = send(client().get(path)).await?;
+
+    Ok(answer.matches)
 }
 
 #[derive(Serialize)]

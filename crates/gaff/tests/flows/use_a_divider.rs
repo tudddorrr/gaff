@@ -23,6 +23,7 @@ fn a_divider_between_blocks_starts_a_new_line_under_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("Above");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -72,6 +73,7 @@ fn the_slash_menu_makes_a_divider_and_the_arrows_skip_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("Above");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -133,6 +135,7 @@ fn the_block_menu_turns_a_line_into_a_divider() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("Words");
     settle(&mut test);
     test.press_key(Key::Home);
@@ -174,9 +177,9 @@ fn the_block_menu_turns_a_line_into_a_divider() {
 }
 
 #[test]
-fn a_document_that_opens_on_a_divider_takes_the_keyboard_under_it() {
+fn a_document_that_opens_on_a_divider_leaves_the_caret_nowhere_until_a_press() {
     shows(
-        "A document whose first block is a divider opens with the keyboard in the text line under the rule.",
+        "A document whose first block is a divider opens with no caret until a press places one under the rule.",
     );
 
     let dir = temp_dir("divider-open");
@@ -190,6 +193,7 @@ fn a_document_that_opens_on_a_divider_takes_the_keyboard_under_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("---");
 
     eventually_labels(&mut test, "the divider first on the page", |labels| {
@@ -212,6 +216,12 @@ fn a_document_that_opens_on_a_divider_takes_the_keyboard_under_it() {
         "the line under the divider after a reopen",
         |screen| screen.contains("Below"),
     );
+    settle(&mut again);
+    let below = support::block_text_box(&mut again, "Below").expect("the line under the divider");
+    again.click_cursor((
+        (below[0] + below[2] - 2.0) as f64,
+        (below[1] + below[3] / 2.0) as f64,
+    ));
     settle(&mut again);
     again.press_key(Key::End);
     settle(&mut again);

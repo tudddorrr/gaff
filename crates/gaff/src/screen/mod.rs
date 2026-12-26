@@ -29,6 +29,7 @@ mod live_agent;
 mod notice;
 mod overlays;
 mod room;
+mod search;
 mod slash;
 mod sync_status;
 pub(crate) mod tables;
@@ -41,6 +42,7 @@ pub use editing::{Edit, Filled, Form, Mark};
 pub use find::FindMatch;
 pub use live_agent::{AgentBarView, AgentMark, Chosen, LiveBlock};
 pub use overlays::{Act, Confirm, Field, Notice, Page, Where};
+pub(crate) use search::match_range;
 pub use sync_status::Status;
 pub use tables::TableEdit;
 
@@ -134,6 +136,8 @@ pub struct Screen {
     pub open: Option<DocumentId>,
     // The documents open in the top bar, in the order they were opened.
     pub tabs: Vec<DocumentId>,
+    // The last tab a person closed, so the window can put it back for the session.
+    last_closed: Option<DocumentId>,
     // The document as blocks; an empty block is a blank block the room keeps too.
     pub blocks: Vec<LiveBlock>,
     // The block the caret stands in, and the block a split or a menu asked the keyboard for.
@@ -202,6 +206,11 @@ pub struct Screen {
     find_digest: u64,
     find_need_scroll: bool,
     find_back: Option<FindBack>,
+    pub search_matches: Vec<http::Match>,
+    pub search_load: Latest<Option<Vec<http::Match>>>,
+    pending_match: Option<search::PendingMatch>,
+    pub pending_scroll: Option<String>,
+    pub match_space: bool,
     // The chat stands on the right until a person puts it away.
     pub chat_open: bool,
     pub people: Vec<Person>,
@@ -273,8 +282,6 @@ pub struct Screen {
     pub grip_from: Option<f32>,
     // A closed folder a carried row rests on, and the moment it opens.
     pub dwell: Option<crate::drag::Dwell>,
-    // The document the pane took the keyboard for, so a new one takes it once.
-    pub focused_on: Option<DocumentId>,
     // The block list the selection menu opened, and whether a press dismissed it.
     pub menu_blocks: bool,
     pub menu_closed: bool,
@@ -296,6 +303,8 @@ pub struct Screen {
     menu_seen: (String, usize, usize, String),
     // Whether a document just made waits for its title to take the keyboard.
     pub focus_title: bool,
+    // Whether a document just opened waits for the keyboard to leave every field.
+    pub open_unfocused: bool,
     handle: AppHandle<Screen>,
     waker: Waker,
     pub load: Latest<Loaded>,
@@ -335,6 +344,7 @@ impl Screen {
             documents: Vec::new(),
             open: None,
             tabs: Vec::new(),
+            last_closed: None,
             blocks: vec![LiveBlock {
                 id: "b0".to_string(),
                 kind: Block::Text,
@@ -394,6 +404,11 @@ impl Screen {
             find_digest: 0,
             find_need_scroll: false,
             find_back: None,
+            search_matches: Vec::new(),
+            search_load: Latest::new(waker.clone()).debounce(search::SEARCH_WAIT),
+            pending_match: None,
+            pending_scroll: None,
+            match_space: false,
             chat_open: true,
             people: Vec::new(),
             settings: false,
@@ -440,7 +455,6 @@ impl Screen {
             chat_width: crate::theme::CHAT,
             grip_from: None,
             dwell: None,
-            focused_on: None,
             menu_blocks: false,
             menu_closed: false,
             menu_spot: Cell::new(None),
@@ -454,6 +468,7 @@ impl Screen {
             code_title: TextEdit::default(),
             menu_seen: (String::new(), 0, 0, String::new()),
             focus_title: false,
+            open_unfocused: false,
             load: Latest::new(waker.clone()),
             agent_load: Latest::new(waker.clone()),
             model_load: Latest::new(waker.clone()),
@@ -571,6 +586,11 @@ impl Screen {
                 }
             }
 
+            changed = true;
+        }
+
+        if let Some(found) = self.search_load.take() {
+            self.search_matches = found.unwrap_or_default();
             changed = true;
         }
 

@@ -10,6 +10,7 @@ One port, one log. A Rust replica edits a document over a websocket that shares 
 - The client sends an auth frame that carries `actor` and `kind`. The server writes `actor_id` and `actor_kind` on every row it stores, so history has a real author.
 - The server refuses a connection when the token is bad, the room name is not a uuid, or no `Document` row has that id. hocuspocus sends the reason to the client and logs it.
 - Opening a room merges that document's rows into one update and applies it to a fresh `Y.Doc`. The log is the only store.
+- A search keeps one copy of a document's blocks in memory after its first read and applies every new update to it as it lands, so later searches do not replay the log.
 - The server owns `seq` and assigns it per document through a promise chain, so two flushes cannot pick the same number. `document_update_document_id_seq_unique` stops a second process.
 - Edits buffer for one second and merge into one row. A burst of typing becomes one row, not one row per keystroke.
 - A row names the actor of its first update in the window. Two people typing inside the same second share one row and one name.

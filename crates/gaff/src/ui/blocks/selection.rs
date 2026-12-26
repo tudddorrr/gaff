@@ -1,29 +1,14 @@
-use rune::{Cx, El, HelpKey, KeyPlatform, col, el, icon, row};
+use rune::{Cx, El, col, el, icon, row};
 use rune_kit::Kit;
 use rune_kit::shell::SidebarRow;
 
+use crate::keys;
 use crate::screen::{Mark, Screen};
 use crate::text::{self as words, Message};
 use crate::theme::{self, space, stroke};
 use crate::ui::markdown::{self, Block};
 
 use super::{MARK_COLUMNS, block_icon, icon_button, label, mark_meta, place_menu};
-
-// The keycaps the tooltip draws for a mark's chord, with the modifier glyphs Rune draws itself.
-fn mark_keys(mark: Mark) -> Vec<HelpKey> {
-    let Some(chord) = mark.chord() else {
-        return Vec::new();
-    };
-
-    chord
-        .keycaps_on(KeyPlatform::current())
-        .into_iter()
-        .map(|cap| match HelpKey::modifier_icon(&cap) {
-            Some(icon) => HelpKey::icon(icon, cap),
-            None => HelpKey::text(cap),
-        })
-        .collect()
-}
 
 // The card a selection opens: where it turns the lines into another block, and the marks it can
 // put on the words. Hovering the block row opens the list of blocks beside the card, and the card
@@ -210,7 +195,7 @@ fn card(
                 .map(|mark| {
                     let meta = mark_meta(mark);
                     let named = words::text(meta.label).into_owned();
-                    let keys = mark_keys(mark);
+                    let keys = mark.chord().map(keys::keycaps).unwrap_or_default();
                     // A mark the selection carries stands in the accent, as Notion's does, so the
                     // menu says at a glance which marks shape the words.
                     let engaged = s.linking.is_some() && mark == Mark::Link;

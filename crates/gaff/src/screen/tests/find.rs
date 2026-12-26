@@ -1,5 +1,20 @@
 use super::*;
-use crate::screen::tests::{fixture, table_block};
+use crate::screen::tests::fixture;
+
+fn table_block(text: &str) -> LiveBlock {
+    LiveBlock {
+        id: "b1".to_string(),
+        kind: Block::Table,
+        raw_kind: None,
+        depth: 0,
+        code_language: None,
+        title: None,
+        edit: TextEdit::new(text),
+        region: None,
+        owner: None,
+        alt: None,
+    }
+}
 
 #[test]
 fn find_reads_visible_body_text_across_blocks_and_table_cells() {

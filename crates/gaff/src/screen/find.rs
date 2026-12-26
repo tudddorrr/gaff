@@ -52,6 +52,20 @@ impl Screen {
         self.find_need_scroll = !self.find_matches.is_empty();
     }
 
+    pub fn can_toggle_find(&self, title_focused: bool) -> bool {
+        self.open.is_some()
+            && !self.settings
+            && !self.searching
+            && self.confirm.is_none()
+            && self.form.is_none()
+            && self.edit.is_none()
+            && self.linking.is_none()
+            && self.code_title_block.is_none()
+            && self.code_language.is_none()
+            && self.renaming.is_none()
+            && !title_focused
+    }
+
     pub fn toggle_find(&mut self) {
         if self.find_open {
             self.close_find();

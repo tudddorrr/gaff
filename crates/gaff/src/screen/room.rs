@@ -48,6 +48,8 @@ impl Screen {
         self.find_back = None;
         self.focused_block = None;
         self.pending_focus = None;
+        self.pending_scroll = None;
+        self.match_space = false;
         self.table_edit = None;
         self.chat.clear();
         self.live = Live::Idle;
@@ -93,15 +95,12 @@ impl Screen {
         self.synced = replica.blocks();
         self.blocks = self.synced.iter().map(LiveBlock::from_stored).collect();
 
-        let first = self.first_field_id();
-
-        self.focused_block = Some(first.clone());
-        self.pending_focus = Some(first);
+        // A document always has a block that draws a field, and it takes no keyboard until a press.
+        self.first_field_id();
+        self.focused_block = None;
+        self.pending_focus = None;
         self.table_edit = None;
-
-        if let Some(id) = self.focused_block.clone() {
-            self.sync_table_focus(&id);
-        }
+        self.open_unfocused = true;
         self.chat = replica.chat();
         self.live = replica.live();
         self.peers = replica.peers();
@@ -241,6 +240,8 @@ impl Screen {
             self.claims = claims;
             changed = true;
         }
+
+        changed |= self.jump_to_match();
 
         changed
     }

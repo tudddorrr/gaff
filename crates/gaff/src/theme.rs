@@ -82,6 +82,9 @@ pub const FIND_COUNT: f32 = 80.;
 // How many documents the palette lists before it stops.
 pub const HITS: usize = 8;
 
+// A palette row whose document matched in its body holds the matched line under the name.
+pub const SEARCH_ROW: f32 = 44.;
+
 // One level of the tree steps in by this much. The kit's sidebar row steps in by its own, and a
 // depth of zero is what the deepest test walks, so the number here names a level, not a width.
 pub const INDENT: f32 = 16.;

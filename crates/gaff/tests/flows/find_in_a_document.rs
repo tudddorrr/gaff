@@ -23,6 +23,7 @@ fn the_find_bar_counts_matches_steps_through_them_and_keeps_the_query() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("The release table is here.");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -109,6 +110,7 @@ fn find_brings_a_match_below_the_window_into_view() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("needle");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -153,6 +155,7 @@ fn find_prefills_selected_words_as_its_query() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha beta");
     settle(&mut test);
 
@@ -189,6 +192,7 @@ fn find_replaces_one_match_then_every_match_and_each_undoes_as_one_step() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("table and tables");
     settle(&mut test);
 

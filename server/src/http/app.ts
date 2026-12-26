@@ -22,6 +22,7 @@ import * as listConnectors from './routes/list-connectors.ts'
 import * as listDocuments from './routes/list-documents.ts'
 import * as listFolders from './routes/list-folders.ts'
 import * as listUsers from './routes/list-users.ts'
+import * as searchDocuments from './routes/search-documents.ts'
 import * as sendMessage from './routes/send-message.ts'
 import * as updateAgent from './routes/update-agent.ts'
 import * as updateConnector from './routes/update-connector.ts'
@@ -36,6 +37,7 @@ const ROUTES = [
   updateFolder,
   deleteFolder,
   listDocuments,
+  searchDocuments,
   createDocument,
   updateDocument,
   deleteDocument,
