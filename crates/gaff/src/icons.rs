@@ -71,12 +71,12 @@ mark!(
 mark!(
     HEADING_2,
     "gaff-heading-2",
-    r#"<path d="M19 18a3.5 3.5 0 0 0 0 -7h-5l5 -6h-5"/><path d="M4 6v12"/><path d="M12 6v12"/><path d="M11 18h2"/><path d="M3 18h2"/><path d="M4 12h8"/><path d="M3 6h2"/><path d="M11 6h2"/>"#
+    r#"<path d="M17 12a2 2 0 1 1 4 0c0 .591 -.417 1.318 -.816 1.858l-3.184 4.143l4 0"/><path d="M4 6v12"/><path d="M12 6v12"/><path d="M11 18h2"/><path d="M3 18h2"/><path d="M4 12h8"/><path d="M3 6h2"/><path d="M11 6h2"/>"#
 );
 mark!(
     HEADING_3,
     "gaff-heading-3",
-    r#"<path d="M19 14a3 3 0 1 0 -5 3"/><path d="M21 14a3 3 0 0 1 -5 3"/><path d="M4 6v12"/><path d="M12 6v12"/><path d="M11 18h2"/><path d="M3 18h2"/><path d="M4 12h8"/><path d="M3 6h2"/><path d="M11 6h2"/>"#
+    r#"<path d="M19 14a2 2 0 1 0 -2 -2"/><path d="M17 16a2 2 0 1 0 2 -2"/><path d="M4 6v12"/><path d="M12 6v12"/><path d="M11 18h2"/><path d="M3 18h2"/><path d="M4 12h8"/><path d="M3 6h2"/><path d="M11 6h2"/>"#
 );
 mark!(
     HEADING_4,

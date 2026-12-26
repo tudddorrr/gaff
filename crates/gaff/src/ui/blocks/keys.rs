@@ -88,10 +88,18 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> 
             Key::Down => {
                 s.slash_step(1);
 
+                if let Some(key) = s.slash_pick_key() {
+                    tx.scroll_into_view_in("slash-menu", key);
+                }
+
                 return true;
             }
             Key::Up => {
                 s.slash_step(-1);
+
+                if let Some(key) = s.slash_pick_key() {
+                    tx.scroll_into_view_in("slash-menu", key);
+                }
 
                 return true;
             }

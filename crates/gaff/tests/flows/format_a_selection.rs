@@ -191,9 +191,9 @@ fn the_formatting_marks_shape_the_selection() {
 }
 
 #[test]
-fn the_link_mark_hangs_its_prompt_under_the_button_and_cancels_alone() {
+fn the_link_mark_hangs_its_prompt_under_the_selection_and_cancels_alone() {
     shows(
-        "The link mark hangs its address prompt under its button. Escape closes only the prompt, and Apply keeps the link.",
+        "The link mark hangs its address prompt under the selection start. Escape closes only the prompt, and Apply keeps the link.",
     );
 
     let dir = temp_dir("editor-link-mark");
@@ -230,13 +230,13 @@ fn the_link_mark_hangs_its_prompt_under_the_button_and_cancels_alone() {
         "the block list did not open beside the menu"
     );
 
-    let link_button =
-        support::label_box(&mut test, text(Message::Link).as_ref()).expect("the link button");
+    let start = boxes[0];
+    let start_bottom = f64::from(start[1] + start[3]);
     press_label(&mut test, text(Message::Link).as_ref());
     eventually(&mut test, "the link prompt", |screen| {
         screen.contains(text(Message::Apply).as_ref())
     });
-    // The address box hangs under the link mark with its left edge on the button's own edge.
+    // Both menus hang under the selection start, their left edge on the first selected word.
     let prompt = support::boxes_by_key(&mut test, "link-menu")
         .into_iter()
         .next()
@@ -247,13 +247,20 @@ fn the_link_mark_hangs_its_prompt_under_the_button_and_cancels_alone() {
         .expect("the formatting menu");
 
     assert!(
-        (prompt.0 - f64::from(link_button[0])).abs() < 1.0,
-        "the link box did not line up with its button: {prompt:?} against {link_button:?}"
+        (menu.0 - f64::from(start[0])).abs() < 1.0,
+        "the formatting menu did not line up with the selection start: {menu:?} against {start:?}"
     );
     assert!(
-        prompt.1 >= f64::from(link_button[1] + link_button[3])
-            && prompt.1 <= f64::from(link_button[1] + link_button[3]) + 16.0,
-        "the link box did not hang under its mark: {prompt:?} against {link_button:?}"
+        menu.1 >= start_bottom && menu.1 <= start_bottom + 16.0,
+        "the formatting menu did not hang under the selection: {menu:?} against {start:?}"
+    );
+    assert!(
+        (prompt.0 - f64::from(start[0])).abs() < 1.0,
+        "the link box did not line up with the link start: {prompt:?} against {start:?}"
+    );
+    assert!(
+        prompt.1 >= start_bottom && prompt.1 <= start_bottom + 16.0,
+        "the link box did not hang under the selection start: {prompt:?} against {start:?}"
     );
     assert!(
         prompt.1 < menu.1 + menu.3 && menu.1 + menu.3 - prompt.1 >= 4.0,

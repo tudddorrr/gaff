@@ -7,7 +7,7 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space, stroke};
 use crate::ui::markdown::{self, Block};
 
-use super::{MARK_COLUMNS, block_icon, icon_button, label, mark_meta};
+use super::{MARK_COLUMNS, block_icon, icon_button, label, mark_meta, place_menu};
 
 // The keycaps the tooltip draws for a mark's chord, with the modifier glyphs Rune draws itself.
 fn mark_keys(mark: Mark) -> Vec<HelpKey> {
@@ -54,48 +54,41 @@ pub(super) fn selection_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option
     let (across, down) = cx.window_size();
     let height = menu_height(false);
     let width = theme::MENU;
-    let placed = boxes.first().zip(boxes.last()).map(|(first, last)| {
-        let x = (first[0] + (last[0] + last[2]) / 2.0 - width / 2.0)
-            .clamp(space::SM, across - width - space::SM);
-        // A selection at the head of the window has no room above it, so the card hangs under
-        // it.
-        let above = first[1] - height - space::SM;
-        let y = match above < theme::TOPBAR {
-            true => last[1] + last[3] + space::SM,
-            false => above,
-        };
-
-        (x, y)
+    let anchor = boxes
+        .first()
+        .zip(boxes.last())
+        .map(|(first, last)| (first[0], first[1], last[1] + last[3]));
+    let placed = anchor.map(|(x, top, bottom)| {
+        place_menu(
+            x,
+            bottom + space::SM,
+            top - height - space::SM,
+            width,
+            height,
+            across,
+            down,
+        )
     });
-    let (x, y) = match s.menu_spot() {
-        Some((pinned_x, pinned_y)) => match placed {
-            Some((_, fresh_y)) => {
-                s.pin_menu(pinned_x, fresh_y);
+    // While the link prompt holds the keyboard, the selection boxes are gone and the menu stays
+    // on the spot it was pinned to.
+    let (x, y) = match placed {
+        Some((x, y)) => {
+            s.pin_menu(x, y);
 
-                (
-                    pinned_x.clamp(space::SM, across - width - space::SM),
-                    fresh_y,
-                )
-            }
-            // While the link prompt holds the keyboard, the selection boxes are gone and the
-            // menu stays on the spot it was pinned to.
-            None => (
+            (x, y)
+        }
+        None => match s.menu_spot() {
+            Some((pinned_x, pinned_y)) => (
                 pinned_x.clamp(space::SM, (across - width - space::SM).max(space::SM)),
                 pinned_y.clamp(
                     theme::TOPBAR + space::SM,
                     (down - height - space::SM).max(theme::TOPBAR + space::SM),
                 ),
             ),
+            None => return None,
         },
-        None => {
-            let (pinned_x, pinned_y) = placed?;
-
-            s.pin_menu(pinned_x, pinned_y);
-
-            (pinned_x, pinned_y)
-        }
     };
-    let menu = card(s, k, "selection-menu", x, y, false);
+    let menu = card(s, k, "selection-menu", x, y, false, anchor);
     let blocks = match s.menu_blocks {
         true => {
             let tall = menu_height(true);
@@ -109,7 +102,7 @@ pub(super) fn selection_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option
             let below = y.clamp(theme::TOPBAR + space::SM, floor);
 
             Some(
-                card(s, k, "block-menu", beside_left, below, true).on_hover_change(
+                card(s, k, "block-menu", beside_left, below, true, None).on_hover_change(
                     |s: &mut Screen, inside: bool, _: &mut rune::Tx| {
                         s.set_menu_hover(None, Some(inside));
                     },
@@ -127,20 +120,6 @@ fn mark_grid_height() -> f32 {
     let rows = Mark::ALL.len().div_ceil(MARK_COLUMNS) as f32;
 
     rows * theme::ROW_HEIGHT + (rows - 1.0) * space::SM
-}
-
-// The left edge of one mark's button in the four-column grid, for the link prompt that opens from
-// it.
-pub(super) fn mark_cell_x(menu_x: f32, mark: Mark) -> f32 {
-    let content = theme::MENU - 2.0 * space::MD;
-    let cell = (content - (MARK_COLUMNS as f32 - 1.0) * space::SM) / MARK_COLUMNS as f32;
-    let column = Mark::ALL
-        .iter()
-        .position(|candidate| *candidate == mark)
-        .unwrap_or(0)
-        % MARK_COLUMNS;
-
-    menu_x + space::MD + column as f32 * (cell + space::SM) + (cell - theme::ROW_HEIGHT) / 2.0
 }
 
 // The height a menu takes, so a card wraps what it holds and a menu placed above a selection or
@@ -163,7 +142,15 @@ fn menu_height(blocks: bool) -> f32 {
     }
 }
 
-fn card(s: &Screen, k: &Kit, key: &str, x: f32, y: f32, blocks: bool) -> El {
+fn card(
+    s: &Screen,
+    k: &Kit,
+    key: &str,
+    x: f32,
+    y: f32,
+    blocks: bool,
+    anchor: Option<(f32, f32, f32)>,
+) -> El {
     let width = theme::MENU;
     let height = menu_height(blocks);
     let listed = match blocks {
@@ -250,8 +237,6 @@ fn card(s: &Screen, k: &Kit, key: &str, x: f32, y: f32, blocks: bool) -> El {
 
                             match mark {
                                 Mark::Link => {
-                                    let anchor = tx.press_point().map(|p| (p.window_x, p.window_y));
-
                                     if s.start_link(anchor) {
                                         tx.instant();
                                     }

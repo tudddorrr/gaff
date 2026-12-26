@@ -149,6 +149,64 @@ pub(super) fn icon_button(
         .child(icon(glyph, theme::font::MD).color(ink).a11y_hidden())
 }
 
+// Places a menu at the anchor's bottom-left edge, or above it when the window's foot leaves no
+// room, inside the window's edges.
+pub(super) fn place_menu(
+    x: f32,
+    below: f32,
+    above: f32,
+    width: f32,
+    height: f32,
+    across: f32,
+    down: f32,
+) -> (f32, f32) {
+    let x = x.clamp(space::SM, (across - width - space::SM).max(space::SM));
+    let y = match below + height + space::SM > down {
+        true => above.max(theme::TOPBAR + space::SM),
+        false => below,
+    };
+
+    (x, y)
+}
+
+// Places the slash menu under the caret line, or above it when the window's foot leaves no room.
+// When the full menu fits neither side, it takes the roomier side and shrinks to that room, so
+// it never covers the slash it was typed on.
+pub(super) fn fit_menu(
+    x: f32,
+    caret_top: f32,
+    caret_bottom: f32,
+    width: f32,
+    height: f32,
+    across: f32,
+    down: f32,
+) -> (f32, f32, f32) {
+    let x = x.clamp(space::SM, (across - width - space::SM).max(space::SM));
+    let top = theme::TOPBAR + space::SM;
+    let below_room = (down - caret_bottom - space::SM * 2.0).max(0.0);
+    let above_room = (caret_top - space::SM - top).max(0.0);
+
+    if height <= below_room {
+        return (x, caret_bottom + space::SM, height);
+    }
+
+    if height <= above_room {
+        return (x, caret_top - space::SM - height, height);
+    }
+
+    let below = below_room >= above_room;
+    let fit = match below {
+        true => below_room,
+        false => above_room,
+    };
+    let y = match below {
+        true => caret_bottom + space::SM,
+        false => caret_top - space::SM - fit,
+    };
+
+    (x, y, fit)
+}
+
 /// The menus and the placeholder, as layers over the window: each is placed from a window point
 /// the field reports, so they stand in the window's own corner and not inside the pane.
 pub fn overlays(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Vec<El> {
@@ -249,5 +307,59 @@ fn peer_name(peer: &crate::sync::Peer) -> String {
     match peer.name.trim() {
         "" => words::text(Message::Someone).into_owned(),
         name => name.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fit_menu, place_menu};
+    use crate::theme::{self, space};
+
+    #[test]
+    fn a_tall_menu_shrinks_into_the_room_on_the_roomier_side() {
+        // Below fits the whole menu.
+        assert_eq!(
+            fit_menu(100., 100., 124., 200., 120., 1280., 720.),
+            (100., 132., 120.)
+        );
+        // The foot leaves no room, so it flips above the caret line.
+        assert_eq!(
+            fit_menu(100., 600., 624., 200., 120., 1280., 720.),
+            (100., 472., 120.)
+        );
+        // Neither side holds the whole menu: below is roomier, so it shrinks to that room.
+        assert_eq!(
+            fit_menu(100., 152., 176., 200., 400., 1280., 480.),
+            (100., 184., 288.)
+        );
+        // Above is roomier here, so it flips and shrinks to the top bar.
+        assert_eq!(
+            fit_menu(100., 400., 424., 200., 400., 1280., 480.),
+            (100., theme::TOPBAR + space::SM, 340.)
+        );
+    }
+
+    #[test]
+    fn a_menu_hangs_under_its_anchor_and_flips_above_the_foot() {
+        assert_eq!(
+            place_menu(100., 200., 60., 200., 120., 1280., 720.),
+            (100., 200.)
+        );
+        assert_eq!(
+            place_menu(100., 600., 420., 200., 120., 1280., 720.),
+            (100., 420.)
+        );
+        assert_eq!(
+            place_menu(0., 200., 60., 200., 120., 1280., 720.),
+            (space::SM, 200.)
+        );
+        assert_eq!(
+            place_menu(1200., 200., 60., 200., 120., 1280., 720.),
+            (1072., 200.)
+        );
+        assert_eq!(
+            place_menu(100., 600., 10., 200., 120., 1280., 720.),
+            (100., theme::TOPBAR + space::SM)
+        );
     }
 }

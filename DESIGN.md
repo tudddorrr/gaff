@@ -124,7 +124,7 @@ A dropped room retries at 500 ms, doubling each attempt to a ceiling of 5 s. A r
 
 A screen carries every affordance the product has. An action a person can take appears on screen, not only behind a right-click, a hover or a keyboard shortcut. A control never offers an action the product cannot do.
 
-A menu or popover hangs from the control that opens it. One edge lines up with that control's edge, and the card keeps its place when its content changes.
+A menu or popover hangs from the bottom-left edge of what opens it: a control, the block a slash was typed in, the first selected word or the link's first word. It flips above its anchor when the window's foot leaves no room. When the full menu fits neither side, it shrinks to the roomier side and scrolls, so it never covers its anchor. The card keeps its place when its content changes.
 
 A control keeps its shape when its state changes. A caret that swaps for a spinner, a row that gains a name, a field that opens: the box stays, and a mark beside text keeps its width.
 

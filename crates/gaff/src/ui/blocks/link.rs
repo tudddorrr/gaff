@@ -2,31 +2,11 @@ use rune::{Cx, El, Key, KeyEvent, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, TextInput};
 
 use crate::icons as marks;
-use crate::screen::{Mark, Screen};
+use crate::screen::Screen;
 use crate::text::{self as words, Message};
 use crate::theme::{self, space, stroke};
 
-use super::selection::mark_cell_x;
-
-// Places a popover with its top at `below`, or above `above` when the window's foot leaves no
-// room, inside the window's edges.
-fn place_popover(
-    x: f32,
-    below: f32,
-    above: f32,
-    width: f32,
-    height: f32,
-    across: f32,
-    down: f32,
-) -> (f32, f32) {
-    let x = x.clamp(space::SM, (across - width - space::SM).max(space::SM));
-    let y = match below + height + space::SM > down {
-        true => above.max(theme::TOPBAR + space::SM),
-        false => below,
-    };
-
-    (x, y)
-}
+use super::place_menu;
 
 // The address box the Link mark opens for the words the selection covers.
 pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
@@ -34,42 +14,25 @@ pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
     let (across, down) = cx.window_size();
     let width = theme::DIALOG;
     let height = space::LG * 2.0 + theme::ROW_HEIGHT + space::MD + space::XXL;
-    let anchor = linking.anchor.unwrap_or((
-        (across - width) / 2.0 + width / 2.0,
-        theme::TOPBAR + space::XXXL,
-    ));
-    // The popover's left edge lines up with the Link button's own left edge, padding and all,
-    // so it reads as growing out of the button that opened it. Editing a hovered link takes the
-    // place its link card had instead.
-    let (x, y) = match linking.from_hover {
-        Some(rect) => place_popover(
-            rect[0],
-            rect[1] + rect[3] + space::XS,
-            rect[1] - height - space::XS,
+    let (x, y) = match linking.anchor {
+        Some((x, top, bottom)) => place_menu(
+            x,
+            bottom + space::XS,
+            top - height - space::XS,
             width,
             height,
             across,
             down,
         ),
-        None => {
-            let lined_up = match match (s.menu_ready, s.menu_closed) {
-                (true, false) => s.menu_spot(),
-                _ => None,
-            } {
-                Some((menu_x, _)) => mark_cell_x(menu_x, Mark::Link),
-                None => anchor.0 - width / 2.0,
-            };
-
-            place_popover(
-                lined_up,
-                anchor.1 + theme::ROW_HEIGHT / 2.0 + space::XS,
-                anchor.1 - theme::ROW_HEIGHT / 2.0 - space::XS - height,
-                width,
-                height,
-                across,
-                down,
-            )
-        }
+        None => place_menu(
+            (across - width) / 2.0,
+            theme::TOPBAR + space::XXXL,
+            theme::TOPBAR + space::XXXL - height - space::XS,
+            width,
+            height,
+            across,
+            down,
+        ),
     };
     let input = TextInput::new(&linking.url)
         .label(words::text(Message::Link).into_owned())
@@ -156,7 +119,7 @@ pub(super) fn link_hover_pop(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option
     let (across, down) = cx.window_size();
     let max = theme::DIALOG;
     let height = space::XXXL;
-    let (x, y) = place_popover(
+    let (x, y) = place_menu(
         hover.rect[0],
         hover.rect[1] + hover.rect[3] + space::XS,
         hover.rect[1] - height - space::XS,
@@ -182,9 +145,7 @@ pub(super) fn link_hover_pop(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option
         &marks::PENCIL,
         Message::Edit,
         |s: &mut Screen, tx: &mut rune::Tx| {
-            let anchor = tx.press_point().map(|p| (p.window_x, p.window_y));
-
-            if s.edit_hovered_link(anchor) {
+            if s.edit_hovered_link() {
                 tx.instant();
             }
         },
