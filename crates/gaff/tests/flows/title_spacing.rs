@@ -27,6 +27,7 @@ fn the_title_sits_close_to_its_first_block() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Ship it");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -92,6 +93,7 @@ fn the_title_sits_close_to_its_first_block() {
         support::field_text(&mut test, text(Message::Title).as_ref()).as_deref(),
         Some("Notes")
     );
+    support::press_first_block(&mut test);
     test.write_text("Hello");
     eventually(&mut test, "the typed line", |screen| {
         screen.contains("Hello")

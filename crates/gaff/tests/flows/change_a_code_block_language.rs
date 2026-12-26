@@ -44,6 +44,7 @@ fn a_code_block_language_is_picked_from_the_list_and_saved_in_the_fence() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     open_code_block(&mut test);
     test.write_text("const x = 1");
     settle(&mut test);
@@ -181,6 +182,7 @@ fn a_code_block_title_is_typed_from_the_header_and_saved_on_the_fence() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     open_code_block(&mut test);
     test.write_text("let x = 1");
     settle(&mut test);
@@ -263,6 +265,7 @@ fn clicking_another_block_while_a_code_title_is_open_saves_it_and_moves_the_care
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("Intro");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -321,6 +324,7 @@ fn a_code_language_list_stays_clear_of_its_button_in_a_short_window() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     open_code_block(&mut test);
     test.write_text("const x = 1");
     settle(&mut test);
@@ -382,6 +386,7 @@ fn changing_a_code_block_to_text_drops_its_code_language_and_title() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     open_code_block(&mut test);
     test.write_text("let x = 1");
     settle(&mut test);

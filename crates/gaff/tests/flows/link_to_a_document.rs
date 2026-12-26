@@ -47,6 +47,7 @@ fn a_document_link_picks_a_document_opens_it_and_edits_it() {
         Some(plan.id.clone()),
         "the plan did not open from the tree"
     );
+    support::press_first_block(&mut test);
     test.write_text("gamma");
     settle(&mut test);
 
@@ -159,11 +160,11 @@ fn a_document_link_picks_a_document_opens_it_and_edits_it() {
     eventually(&mut test, "the link prompt again", |screen| {
         screen.contains(text(Message::Apply).as_ref())
     });
-    let hit = support::boxes_by_key(&mut test, &format!("link-hit/{}", release.id.as_str()))
+    let row = support::boxes_by_key(&mut test, &format!("link-hit/{}", release.id.as_str()))
         .into_iter()
         .next()
-        .expect("the Release notes row in the link box");
-    test.click_cursor((hit.0 + hit.2 / 2.0, hit.1 + hit.3 / 2.0));
+        .expect("the document row in the link prompt");
+    test.click_cursor((row.0 + row.2 / 2.0, row.1 + row.3 / 2.0));
     settle(&mut test);
     assert_eq!(
         support::markdown(&test.inner.state),
@@ -242,6 +243,7 @@ fn a_missing_document_link_names_itself_and_says_so_when_pressed() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     let missing = "11111111-1111-4111-8111-111111111111";
 

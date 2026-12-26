@@ -28,8 +28,8 @@ fn the_pane_holds_one_editable_surface_and_a_reopen_keeps_the_text() {
         "{listed}"
     );
 
-    // The pane takes the keyboard as soon as a document is open, so the first key writes.
-    settle(&mut test);
+    // A press places the caret before the first key writes.
+    support::press_first_block(&mut test);
     // A newline splits the block, and the block under it takes the keyboard a frame later, so
     // the flow waits the way a person's typing waits.
     test.write_text("# Ship it");
@@ -58,6 +58,64 @@ fn the_pane_holds_one_editable_surface_and_a_reopen_keeps_the_text() {
 }
 
 #[test]
+fn opening_a_document_leaves_the_caret_nowhere_until_a_press() {
+    shows("Opening a document leaves no caret in the title or the body until a press places one.");
+
+    let dir = temp_dir("editor-open-caret");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+
+    let mut focused = Vec::new();
+
+    for _ in 0..8 {
+        test.sync_and_update();
+
+        if let Some(info) = test
+            .inner
+            .elements()
+            .into_iter()
+            .find(|info| info.focused && !info.exiting)
+        {
+            focused.push(
+                info.key
+                    .or(info.accessible_name)
+                    .unwrap_or_else(|| info.path.clone()),
+            );
+        }
+
+        test.poll_n(std::time::Duration::from_millis(20), 1);
+    }
+
+    assert!(
+        focused.is_empty(),
+        "opening a document focused a field: {focused:?}"
+    );
+
+    let first = test.inner.state.blocks[0].id.clone();
+    let read = support::boxes_by_key(&mut test, &format!("read-{first}"))
+        .first()
+        .copied()
+        .expect("the first block's read text");
+
+    test.click_cursor((read.0 + read.2 / 2., read.1 + read.3 / 2.));
+    settle(&mut test);
+    test.write_text("Hello");
+
+    eventually(&mut test, "the words after a press", |screen| {
+        screen.contains("Hello")
+    });
+    assert_eq!(support::markdown(&test.inner.state), "Hello");
+
+    drop(server);
+}
+
+#[test]
 fn the_title_and_the_document_share_one_left_guide() {
     shows("The title and the document's text start on one left guide.");
 
@@ -71,6 +129,7 @@ fn the_title_and_the_document_share_one_left_guide() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Ship it");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -106,6 +165,7 @@ fn a_heading_and_a_line_read_as_paragraphs_in_the_pane() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Ship it");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -141,6 +201,7 @@ fn the_pane_scrolls_to_the_lines_outside_the_window() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     for n in 1..=30 {
         test.write_text(format!("line {n}"));
@@ -188,6 +249,7 @@ fn a_keystroke_at_the_start_of_a_heading_lands_after_its_mark() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Title");
 
     eventually(&mut test, "the heading the person typed", |screen| {
@@ -225,6 +287,7 @@ fn the_caret_grows_with_the_heading_it_stands_on() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     let plain = support::caret_box(&mut test).expect("the caret on an empty line");
 
@@ -288,6 +351,7 @@ fn an_empty_heading_names_itself_until_backspace_takes_the_block_off() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     // The mark lands the heading, and the empty line names the block it now is.
     test.write_text("# ");
@@ -381,6 +445,7 @@ fn a_backspace_on_an_empty_block_keeps_the_lines_under_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
 
     // Enter starts the block under para, and a heading lands on it.
     test.write_text("para");
@@ -440,6 +505,7 @@ fn an_empty_block_changes_with_the_mark_typed_on_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# ");
 
     eventually(&mut test, "the heading's name", |screen| {
@@ -488,6 +554,7 @@ fn enter_leaves_a_blank_line_between_blocks() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("# Head");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -514,6 +581,7 @@ fn enter_splits_again_from_the_line_it_just_made() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("one");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -574,6 +642,7 @@ fn three_dashes_become_a_divider_and_keep_even_air() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("Above");
     test.press_key(Key::Enter);
     settle(&mut test);
