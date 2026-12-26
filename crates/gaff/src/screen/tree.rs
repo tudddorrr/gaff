@@ -13,6 +13,7 @@ impl Screen {
     }
 
     pub fn open_document(&mut self, document: DocumentId) {
+        self.reveal_document(&document);
         self.selected = Some(Row::Document(document.clone()));
 
         if self.open.as_ref() == Some(&document) {
@@ -47,6 +48,7 @@ impl Screen {
 
         if open_gone {
             self.open = self.tabs.last().cloned();
+            self.reveal_open();
             self.connect();
         }
 
@@ -66,6 +68,7 @@ impl Screen {
 
         if self.open.as_ref() == Some(document) {
             self.open = self.tabs.get(at.saturating_sub(1)).cloned();
+            self.reveal_open();
             self.remember_view();
             self.connect();
         }
@@ -93,6 +96,7 @@ impl Screen {
 
         if previous_open.as_ref() != Some(keep) {
             self.open = Some(keep.clone());
+            self.reveal_open();
             self.connect();
         }
 
@@ -107,6 +111,19 @@ impl Screen {
 
         if self.has_row(&Row::Document(document.clone())) {
             self.open_document(document);
+        }
+    }
+
+    pub(super) fn reveal_document(&mut self, document: &DocumentId) {
+        let row = Row::Document(document.clone());
+
+        self.reveal(&row);
+        self.scroll_row = Some(row);
+    }
+
+    pub(super) fn reveal_open(&mut self) {
+        if let Some(document) = self.open.clone() {
+            self.reveal_document(&document);
         }
     }
 
@@ -372,6 +389,7 @@ impl Screen {
 
         if self.open.as_ref() == Some(&id) {
             self.open = self.tabs.last().cloned();
+            self.reveal_open();
             self.remember_view();
             self.connect();
         }

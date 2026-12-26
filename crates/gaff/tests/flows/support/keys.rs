@@ -1,7 +1,10 @@
 use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods};
 
+use gaff::text::{Message, text as words};
+
 use super::Window;
 use super::window::reads_as;
+use super::{keyboard_on, when};
 
 /// Presses the chord an action names, such as the rename chord a row's menu shows.
 pub fn press_chord(test: &mut Window, action: gaff::keys::Action) {
@@ -47,6 +50,19 @@ pub fn press_label(test: &mut Window, text: &str) {
     let at = point_by_label(test, text).unwrap_or_else(|| panic!("no control labelled {text}"));
 
     test.click_cursor(at);
+}
+
+/// Opens the search palette, types the query, and picks the listed document with Enter.
+pub fn pick_document(test: &mut Window, query: &str, title: &str) {
+    press_label(test, words(Message::SearchDocuments).as_ref());
+    keyboard_on(test, "palette-search", "the palette's field");
+    test.write_text(query);
+
+    when(test, "the palette to list the match", |test| {
+        point_by_label(test, title).map(|_| ())
+    });
+
+    test.press_key(Key::Enter);
 }
 
 /// Clicks the middle of the element that reads this text.

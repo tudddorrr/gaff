@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::http::{self, Document, Folder};
 use crate::ids::{DocumentId, FolderId};
-use crate::screen::Screen;
+use crate::screen::{DocumentHit, Screen};
 use crate::sync;
 
 /// What a row in the tree names. A folder and a document never share an id.
@@ -252,12 +252,34 @@ impl Screen {
         }
     }
 
+    /// Every document whose title holds the query, in the tree's order. An empty query finds every document.
+    pub fn documents_matching(&self, query: &str) -> Vec<DocumentHit> {
+        let query = query.trim().to_lowercase();
+
+        self.documents
+            .iter()
+            .filter(|document| document.title.to_lowercase().contains(&query))
+            .map(|document| DocumentHit {
+                id: document.id.clone(),
+                title: document.title.clone(),
+                path: self.path_of(&Row::Document(document.id.clone())),
+            })
+            .collect()
+    }
+
     /// The folders a row sits in, the outermost first, so a page can say where a document lives.
     pub fn path_of(&self, row: &Row) -> Vec<String> {
-        let mut path: Vec<String> = Vec::new();
+        self.folders_over(row)
+            .into_iter()
+            .map(|folder| folder.name.clone())
+            .collect()
+    }
+
+    // A folder that sits inside itself would walk for ever, so the walk stays inside the tree.
+    fn folders_over(&self, row: &Row) -> Vec<&Folder> {
+        let mut path: Vec<&Folder> = Vec::new();
         let mut next = self.parent_of(row);
 
-        // A folder that sits inside itself would walk for ever, so the walk stays inside the tree.
         while let Some(id) = next
             && path.len() <= self.folders.len()
         {
@@ -265,7 +287,7 @@ impl Screen {
                 break;
             };
 
-            path.push(folder.name.clone());
+            path.push(folder);
             next = folder.parent_id.clone();
         }
 
@@ -392,6 +414,21 @@ impl Screen {
             })
             .map(|document| Row::Document(document.id.clone()))
             .collect()
+    }
+
+    /// Opens every folder over a row, so the row shows in the tree.
+    pub fn reveal(&mut self, row: &Row) {
+        let ids: Vec<FolderId> = self
+            .folders_over(row)
+            .into_iter()
+            .map(|folder| folder.id.clone())
+            .collect();
+
+        for id in ids {
+            if !self.expanded.contains(&id) {
+                self.expanded.push(id);
+            }
+        }
     }
 
     pub fn expand(&mut self, folder: &FolderId) {

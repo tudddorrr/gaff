@@ -3,40 +3,17 @@ use rune_kit::Kit;
 
 use crate::icons as marks;
 use crate::ids::DocumentId;
-use crate::screen::Screen;
+use crate::screen::{DocumentHit, Screen};
 use crate::text::{self as words, Message};
 use crate::theme::{self, space};
-use crate::tree::Row;
+
+use super::document_row;
 
 pub(super) const FIELD_KEY: &str = "palette-search";
 
-/// One line of the palette: the document, and the folders that hold it.
-pub struct Hit {
-    pub document: DocumentId,
-    pub name: String,
-    pub path: Vec<String>,
-}
-
 /// The documents a query finds, in the tree's own order. An empty query finds every document.
-pub fn hits(s: &Screen) -> Vec<Hit> {
-    let query = s.search.text.trim().to_lowercase();
-    let mut found = Vec::new();
-
-    // Every document, not only the rows on screen: a folder that is closed holds documents a
-    // person is looking for.
-    for document in &s.documents {
-        if !document.title.to_lowercase().contains(&query) {
-            continue;
-        }
-
-        found.push(Hit {
-            document: document.id.clone(),
-            name: document.title.clone(),
-            path: s.path_of(&Row::Document(document.id.clone())),
-        });
-    }
-
-    found
+pub fn hits(s: &Screen) -> Vec<DocumentHit> {
+    s.documents_matching(&s.search.text)
 }
 
 /// The search palette: a field over a list of the documents that match, floating over the window.
@@ -65,7 +42,19 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
     }
 
     for (at, hit) in hits.iter().take(theme::HITS).enumerate() {
-        listed = listed.child(hit_row(k, hit, at == chosen));
+        let document = hit.id.clone();
+
+        listed = listed.child(document_row::row(
+            k,
+            format!("hit/{}", hit.id.as_str()),
+            hit,
+            at == chosen,
+            theme::PALETTE * 0.6,
+            move |s: &mut Screen, tx: &mut Tx| {
+                open(s, &document);
+                tx.instant();
+            },
+        ));
     }
 
     let field = row()
@@ -129,55 +118,6 @@ pub fn palette(s: &Screen, k: &Kit) -> Option<El> {
     )
 }
 
-fn hit_row(k: &Kit, hit: &Hit, active: bool) -> El {
-    let mut line = row()
-        .key(format!("hit/{}", hit.document.as_str()))
-        .w_full()
-        .h(theme::ROW_HEIGHT)
-        .px(space::SM)
-        .gap(space::SM)
-        .items_center()
-        .radius(k.radius.sm)
-        .role("button")
-        .label(hit.name.clone())
-        .fill(match active {
-            true => k.c.pressed,
-            false => rune::Color::TRANSPARENT,
-        })
-        .on_press({
-            let document = hit.document.clone();
-
-            move |s: &mut Screen, tx: &mut Tx| {
-                open(s, &document);
-                tx.instant();
-            }
-        })
-        .child(icon(&rune_kit::glyphs::FILE_TEXT, theme::font::SM).color(k.c.text_muted))
-        .child(
-            text(hit.name.clone())
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .max_w(theme::PALETTE * 0.6)
-                .truncate(),
-        );
-
-    if !hit.path.is_empty() {
-        line = line.child(
-            text(
-                words::text(Message::Path {
-                    folders: hit.path.clone(),
-                })
-                .into_owned(),
-            )
-            .font(k.ty.small)
-            .color(k.c.text_faint)
-            .truncate(),
-        );
-    }
-
-    line
-}
-
 // The palette owns the keys while it shows: the arrows move, Enter opens, Escape puts it away.
 fn keys(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
     let count = hits(s).len().min(theme::HITS);
@@ -203,7 +143,7 @@ fn keys(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Enter => {
             if let Some(hit) = hits(s).get(s.search_at.min(count.saturating_sub(1))) {
-                let document = hit.document.clone();
+                let document = hit.id.clone();
 
                 open(s, &document);
             }

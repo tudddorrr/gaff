@@ -299,10 +299,9 @@ fn dropping_above_a_folder_lifts_a_document_to_the_root() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
-
-    support::click(&mut test, "Work");
-    eventually_labels(&mut test, "the child", |labels| labels.contains("Plan"));
+    tree_eventually(&mut test, "the folder and its child", |labels| {
+        labels.contains("Work") && labels.contains("Plan")
+    });
 
     // The head of the tree has no words of its own: it is the icon row above the first one.
     let head = (
