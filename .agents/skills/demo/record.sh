@@ -32,18 +32,28 @@ for suite in $suites; do
   GAFF_DEMO_DIR="$out/$suite" cargo test -q -p gaff --test flows -- "$suite::$filter" >&2
 done
 
+found=0
+
 for frames in "$out"/*/*/; do
   [ -d "$frames" ] || continue
 
   if [ -n "$GAFF_DEMO_KEEP_FRAMES" ]; then
-    find "$frames" -name '*.png' | sort
+    pngs=$(find "$frames" -name '*.png' | sort)
+    if [ -z "$pngs" ]; then
+      echo "$frames holds no frame. Is rune's cpu-boot feature on in crates/gaff/Cargo.toml?" >&2
+      exit 1
+    fi
+    printf '%s\n' "$pngs"
+    found=$((found + 1))
     continue
   fi
 
   if ! [ -f "$frames/holds.txt" ]; then
-    echo "$frames holds no frame" >&2
-    continue
+    echo "$frames holds no frame. Is rune's cpu-boot feature on in crates/gaff/Cargo.toml?" >&2
+    exit 1
   fi
+
+  found=$((found + 1))
 
   suite=$(basename "$(dirname "$frames")")
   name=$(basename "$frames")
@@ -77,3 +87,8 @@ for frames in "$out"/*/*/; do
 
   echo "$video"
 done
+
+if [ "$found" = 0 ]; then
+  echo "No flow ran; check the suite and filter names." >&2
+  exit 1
+fi
