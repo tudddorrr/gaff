@@ -124,6 +124,10 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
     if !s.restored_marks().is_empty() {
         pane = pane.on_press(|s: &mut Screen, _: &mut Tx| s.clear_selection());
     }
+    if s.find_open {
+        pane = pane.child(super::find::bar(s, k));
+    }
+
     // The agent's bar floats over the foot of the middle column, so the page never shifts when
     // a run starts or stops.
     if let Some((name, step, rise)) = s.agent_bar() {
@@ -490,7 +494,15 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                     content.child(field().pin(Some(0.0), Some(0.0), Some(0.0), None).w_full());
             }
 
-            content.child(read(k, block, &id, focused, locked, copy_breaks(s, index)))
+            content.child(read(
+                s,
+                k,
+                block,
+                &id,
+                focused,
+                locked,
+                copy_breaks(s, index),
+            ))
         }
     };
 

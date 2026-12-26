@@ -34,6 +34,18 @@ impl Screen {
         self.code_language = None;
         self.code_title_block = None;
         self.code_title = TextEdit::default();
+        self.find_open = false;
+        self.find_query = TextEdit::default();
+        self.find_replacement = TextEdit::default();
+        self.find_replace_open = false;
+        self.find_matches.clear();
+        self.find_at = 0;
+        self.focus_find = false;
+        self.focus_find_replace = false;
+        self.find_seen.clear();
+        self.find_digest = 0;
+        self.find_need_scroll = false;
+        self.find_back = None;
         self.focused_block = None;
         self.pending_focus = None;
         self.table_edit = None;

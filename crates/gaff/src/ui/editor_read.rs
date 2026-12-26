@@ -90,11 +90,38 @@ pub(super) fn with_links(
     })
 }
 
+pub(super) fn highlights(
+    s: &Screen,
+    block: &str,
+    cell: Option<(usize, usize)>,
+    read: &markdown::BlockRead,
+    k: &Kit,
+) -> Vec<rune::TextHighlight> {
+    s.find_marks(block, cell)
+        .into_iter()
+        .filter_map(|(raw, current)| {
+            let range = read.shown_range(raw);
+
+            if range.start >= range.end {
+                return None;
+            }
+
+            let highlight = k.find_highlight(range, current);
+
+            Some(match current {
+                true => highlight.key("find-current"),
+                false => highlight,
+            })
+        })
+        .collect()
+}
+
 // One block's read text: the words with their inline marks taken out, styled as the field styles
 // them, in the document's selection group. A press puts the caret where it landed. While the block
 // is edited the read text stands under the field. It takes the pointer alone and paints nothing,
 // so a drag starts in any block and runs across all of them.
 pub(super) fn read(
+    s: &Screen,
     k: &Kit,
     block: &LiveBlock,
     id: &str,
@@ -138,6 +165,7 @@ pub(super) fn read(
         .map(|range| (range.start, range.end, Some(k.c.text_base)))
         .collect();
     let key = format!("read-{id}");
+    let find = highlights(s, id, None, &read, k);
     let style = theme::body_style(k);
     let line = match kind {
         markdown::Block::Heading(level) => markdown::heading_size(level) * theme::LINE,
@@ -158,6 +186,7 @@ pub(super) fn read(
         })
         .spans(spans)
         .strikes(strikes)
+        .text_highlights(find)
         .line_layouts(match empty {
             true => Vec::new(),
             false => read.line_layouts.clone(),

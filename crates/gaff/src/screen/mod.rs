@@ -23,8 +23,10 @@ mod code;
 mod connectors;
 mod editing;
 mod editor;
+mod find;
 mod lists;
 mod live_agent;
+mod notice;
 mod overlays;
 mod room;
 mod slash;
@@ -36,6 +38,7 @@ mod tree;
 mod tests;
 
 pub use editing::{Edit, Filled, Form, Mark};
+pub use find::FindMatch;
 pub use live_agent::{AgentBarView, AgentMark, Chosen, LiveBlock};
 pub use overlays::{Act, Confirm, Field, Notice, Page, Where};
 pub use sync_status::Status;
@@ -52,6 +55,8 @@ pub struct DocumentHit {
     pub title: String,
     pub path: Vec<String>,
 }
+
+use find::FindBack;
 
 /// A link the pointer rests on, with the rectangle of its words.
 #[derive(Clone)]
@@ -184,6 +189,19 @@ pub struct Screen {
     pub search: TextEdit,
     pub searching: bool,
     pub search_at: usize,
+    // The in-document find bar, its query, replacement and matches, and the match in force.
+    pub find_open: bool,
+    pub find_query: TextEdit,
+    pub find_replacement: TextEdit,
+    pub find_replace_open: bool,
+    pub find_matches: Vec<FindMatch>,
+    pub find_at: usize,
+    pub focus_find: bool,
+    pub focus_find_replace: bool,
+    find_seen: String,
+    find_digest: u64,
+    find_need_scroll: bool,
+    find_back: Option<FindBack>,
     // The chat stands on the right until a person puts it away.
     pub chat_open: bool,
     pub people: Vec<Person>,
@@ -364,6 +382,18 @@ impl Screen {
             search: TextEdit::default(),
             searching: false,
             search_at: 0,
+            find_open: false,
+            find_query: TextEdit::default(),
+            find_replacement: TextEdit::default(),
+            find_replace_open: false,
+            find_matches: Vec::new(),
+            find_at: 0,
+            focus_find: false,
+            focus_find_replace: false,
+            find_seen: String::new(),
+            find_digest: 0,
+            find_need_scroll: false,
+            find_back: None,
             chat_open: true,
             people: Vec::new(),
             settings: false,
@@ -454,11 +484,7 @@ impl Screen {
             http::Error::Decode => Message::Failed,
         };
 
-        self.notice = Some(Notice {
-            at,
-            text: text::text(key).into_owned(),
-            retry,
-        });
+        self.notice = Some(Notice::failure(at, text::text(key).into_owned(), retry));
     }
 
     /// The tree's own failure: a row that could not be made, named, moved or removed.

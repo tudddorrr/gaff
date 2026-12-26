@@ -74,6 +74,11 @@ pub const PALETTE: f32 = 560.;
 pub const PALETTE_TOP: f32 = 120.;
 pub const PALETTE_INPUT: f32 = 48.;
 
+// The floating find bar over a document, its row and its match readout.
+pub const FIND: f32 = 400.;
+pub const FIND_ROW: f32 = 44.;
+pub const FIND_COUNT: f32 = 80.;
+
 // How many documents the palette lists before it stops.
 pub const HITS: usize = 8;
 

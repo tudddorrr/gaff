@@ -15,6 +15,7 @@ mod editor;
 mod editor_lists;
 mod editor_read;
 mod editor_table;
+pub(crate) mod find;
 pub(crate) mod markdown;
 pub(crate) mod offline;
 mod quote;
@@ -61,9 +62,7 @@ pub fn view(s: &Screen, cx: &mut Cx<Screen>) -> El {
         layer.push(palette);
     }
 
-    if let Some(notice) = toast::notice(s, &k) {
-        layer.push(notice);
-    }
+    layer.push(toast::notice(s, &k));
 
     // The menus and the placeholder stand over the document at the caret or the selection.
     layer.extend(blocks::overlays(s, &k, cx));
@@ -223,6 +222,13 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
 
+        if s.find_open {
+            s.close_find();
+            tx.instant();
+
+            return true;
+        }
+
         // Escape in the title of a document that was just made takes the document back.
         if in_title(tx) && s.fresh.is_some() {
             s.cancel_title();
@@ -237,6 +243,26 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
 
             return true;
         }
+    }
+
+    // Cmd+F toggles the find bar over the open document when nothing else holds the keyboard.
+    if event.is_command('f')
+        && s.open.is_some()
+        && !s.settings
+        && !s.searching
+        && s.confirm.is_none()
+        && s.form.is_none()
+        && s.edit.is_none()
+        && s.linking.is_none()
+        && s.code_title_block.is_none()
+        && s.code_language.is_none()
+        && s.renaming.is_none()
+        && !in_title(tx)
+    {
+        s.toggle_find();
+        tx.instant();
+
+        return true;
     }
 
     // A name field and the confirm own the keys they need. The document's title is a name field
@@ -547,6 +573,30 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         }
     }
 
+    if s.focus_find {
+        let held = tx
+            .focused_path()
+            .is_some_and(|path| path.split('/').any(|part| part == find::FIELD_KEY));
+
+        if held {
+            s.focus_find = false;
+        } else {
+            tx.focus(find::FIELD_KEY, false);
+        }
+    }
+
+    if s.focus_find_replace {
+        let held = tx
+            .focused_path()
+            .is_some_and(|path| path.split('/').any(|part| part == find::REPLACE_KEY));
+
+        if held {
+            s.focus_find_replace = false;
+        } else {
+            tx.focus(find::REPLACE_KEY, false);
+        }
+    }
+
     // A block a split, a join, an arrow or a press asked for takes the keyboard even from the block
     // it came from. The ask repeats until the field that carries the key holds it, so a block the
     // view has not drawn yet still gets the keyboard on the frame it shows.
@@ -611,6 +661,10 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
                     tx.instant();
                 }
 
+                if s.find_open && !s.focus_find && !s.focus_find_replace {
+                    s.forget_find_back();
+                }
+
                 s.focused_block = Some(id);
                 s.focused_on = s.open.clone();
             }
@@ -641,6 +695,13 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         s.pending_focus = None;
     }
     s.sync_history();
+    changed |= s.settle_find();
+
+    if s.find_open && s.take_find_scroll() {
+        s.scroll_find(tx);
+        changed = true;
+    }
+
     changed |= s.settle_menus(seconds, tx);
     changed |= s.settle_block_list(seconds, tx);
     changed |= s.settle_link_popover(seconds, tx);

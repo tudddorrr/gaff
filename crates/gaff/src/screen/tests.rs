@@ -61,7 +61,7 @@ fn the_agent_bar_rises_then_falls_over_its_slide_time() {
     assert!(bar.is_none());
 }
 
-fn fixture(name: &str) -> (rune::Runtime<Screen>, std::path::PathBuf) {
+pub(super) fn fixture(name: &str) -> (rune::Runtime<Screen>, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("gaff-screen-{}-{name}", std::process::id()));
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -156,11 +156,7 @@ fn a_tree_reload_clears_only_the_refresh_notice() {
     let (mut rt, dir) = fixture("notice");
     let s = &mut rt.state;
 
-    s.notice = Some(Notice {
-        at: Where::Form,
-        text: "form".to_string(),
-        retry: None,
-    });
+    s.notice = Some(Notice::failure(Where::Form, "form".to_string(), None));
     s.dismiss_notice(&Retry::Refresh);
     assert!(s.notice.is_some());
 
@@ -539,7 +535,7 @@ fn a_heading_placeholder_space_leaves_the_history_digest_alone() {
 mod title;
 
 // Helper for table tests: one table block with the given markdown.
-fn table_block(text: &str) -> LiveBlock {
+pub(super) fn table_block(text: &str) -> LiveBlock {
     LiveBlock {
         id: "b1".to_string(),
         kind: Block::Table,

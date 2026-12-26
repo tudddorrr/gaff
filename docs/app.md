@@ -11,6 +11,7 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - The chat mark puts the chat away and brings it back. A window with no room open shows no chat at all.
 - The foot of the tree holds how the room stands. Nothing else stands down there.
 - A search narrows the tree: a row whose name holds the words stays, with the folders over it, and a folder opens to show a match inside it. An empty field leaves every row where it was.
+- ⌘F on a Mac, Ctrl+F elsewhere, toggles a find bar at the document's top-right corner, 8 px in from the top and right edges with the chat card's 4 px corner. The field opens with any selected words, else the last query, and takes the keyboard. Find searches the visible body text of every block, code and table cells included, while hidden markdown marks and the document title stay out. Find folds case and accents, and recalculates matches as the document changes. The bar shows `3 of 10`, or `No matches` when none stand. The arrows, Enter and Shift+Enter step through matches and wrap at both ends, centring the match in force, which draws a ring over the same tint every match takes. The replace mark toggles a second row with a replacement field and Replace and Replace all, both quiet ghost buttons. Replace changes the match in force and Replace all changes every match. Each puts the bar away, says `Replaced 1 match` or `Replaced N matches` in a toast at the window foot with Undo, and takes one undo step that reaches the room. The toast slides up from the foot when it arrives and slides back down when it leaves. Both skip a block an agent holds locked. Escape, the close mark or the same chord closes the bar and gives the caret back to the block it came from.
 - The device reads secret values back only through the routes [agents.md](agents.md) and [connectors.md](connectors.md) name, for the page that masks, reveals and replaces them. Every other answer leaves them out, and the remote role does not register either route.
 - The server mints one local `User` on first boot and publishes its id under the URL in `server.url`. The client reads that line, so every document it creates has an owner and every room has an actor.
 - Folders and documents are flat lists over HTTP: `GET` and `POST /folders`, `PATCH` and `DELETE /folders/:id`, and the same four for `/documents`. The client nests folders itself.
@@ -102,6 +103,8 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - Rune resolves the modifier per platform: the command key on a Mac, control elsewhere.
 - A web link opens the address markdown gives it, with no scheme added. The system opens http, https and mailto addresses and refuses the rest.
 - A document link stores `gaff://document/<id>` as its address, so renaming the target keeps the link. A press opens the document in a tab and a missing target says so in a toast.
+- Find searches visible body text only, never the document title or hidden markdown marks, and folds case and accents.
+- Find replace edits the blocks the way typing does, so the room receives the new words and each action is one undo step. A block an agent holds locked is left alone.
 
 ## Not now
 
@@ -149,3 +152,5 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - A line under an empty heading that holds its place after the caret leaves. The zero-width space gives the empty heading its height on the layout the edit builds; Rune measures the line again when the caret moves and drops it to the body's height, so the line below rides up by a heading's worth of space then.
 - A key in the operating system's store. The form writes it to the local database in clear text, and the form says the key stays on this device.
 - A remembered last code language for new code blocks. A new code block opens Plain text until a person picks a working code language.
+- Searching the document title. Find reads body blocks only, so a word that appears only in the title is not found.
+- Case-sensitive, whole-word or regex find. Find folds case and accents and offers no further match toggles.
