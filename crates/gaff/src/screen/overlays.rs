@@ -9,6 +9,12 @@ const BLOCK_LIST_HOLD: Duration = Duration::from_millis(120);
 // How long a hovered link's popover stays after the pointer leaves the link, so it can be reached.
 const LINK_HOVER_HOLD: Duration = Duration::from_millis(140);
 
+fn looks_like_address(query: &str) -> bool {
+    let query = query.trim();
+
+    query.contains("://") || query.to_ascii_lowercase().starts_with("mailto:")
+}
+
 /// Which box of the agent form a failure belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -23,6 +29,7 @@ pub enum Where {
     Tree,
     Chat,
     Form,
+    Document,
 }
 
 #[derive(Clone)]
@@ -304,8 +311,11 @@ impl Screen {
         self.focused_block = None;
         self.menu_closed = true;
 
+        let (url, pick, pin) = self.link_prompt_value(&hover.url);
+        let seen = url.text.clone();
+
         self.linking = Some(Linking {
-            url: TextEdit::new(&hover.url),
+            url,
             pieces: vec![Chosen {
                 block: hover.block,
                 from: hover.raw.start,
@@ -313,6 +323,9 @@ impl Screen {
             }],
             anchor: Some((hover.rect[0], hover.rect[1], hover.rect[1] + hover.rect[3])),
             back: None,
+            pick,
+            seen,
+            pin,
         });
 
         true
@@ -382,6 +395,18 @@ impl Screen {
 
         // The link prompt keeps the formatting menu standing where it opened it.
         if self.linking.is_some() {
+            if let Some(linking) = self.linking.as_mut() {
+                let query = linking.url.text.clone();
+
+                if linking.seen != query {
+                    linking.seen = query;
+                    linking.pick = 0;
+                    linking.pin = None;
+
+                    return true;
+                }
+            }
+
             return changed;
         }
 
@@ -527,17 +552,135 @@ impl Screen {
                 piece
             })
             .collect();
+        let (url, pick, pin) = self.link_prompt_value(&url.text);
+        let seen = url.text.clone();
 
         self.linking = Some(Linking {
             url,
             pieces,
             anchor,
             back,
+            pick,
+            seen,
+            pin,
         });
         self.pending_focus = None;
         self.focused_block = None;
 
         true
+    }
+
+    pub(super) fn link_picker(
+        &self,
+        query: &str,
+        pin: Option<&DocumentId>,
+    ) -> (Vec<DocumentHit>, Option<usize>) {
+        let matches = self.documents_matching(query);
+        let target = pin.and_then(|id| matches.iter().position(|hit| &hit.id == id));
+
+        match target {
+            Some(index) if index >= crate::theme::HITS => {
+                let mut shown: Vec<DocumentHit> = matches[..crate::theme::HITS - 1].to_vec();
+
+                shown.push(matches[index].clone());
+                let at = shown.len() - 1;
+
+                (shown, Some(at))
+            }
+            Some(index) => (
+                matches.into_iter().take(crate::theme::HITS).collect(),
+                Some(index),
+            ),
+            None => (matches.into_iter().take(crate::theme::HITS).collect(), None),
+        }
+    }
+
+    fn link_prompt_value(&self, address: &str) -> (TextEdit, usize, Option<DocumentId>) {
+        let Some(id) = crate::document_link::target(address) else {
+            return (TextEdit::new(address), 0, None);
+        };
+        let Some(title) = self
+            .documents
+            .iter()
+            .find(|document| document.id == id)
+            .map(|document| document.title.clone())
+        else {
+            return (TextEdit::new(address), 0, None);
+        };
+        let (_, pick) = self.link_picker(&title, Some(&id));
+        let Some(pick) = pick else {
+            return (TextEdit::new(address), 0, None);
+        };
+
+        (TextEdit::new(&title), pick, Some(id))
+    }
+
+    /// Whether the link prompt's text searches documents instead of holding an address.
+    pub fn link_searches_documents(&self) -> bool {
+        self.linking
+            .as_ref()
+            .is_some_and(|linking| !looks_like_address(&linking.url.text))
+    }
+
+    /// The documents the link prompt lists, in the tree's order.
+    pub fn link_hits(&self) -> Vec<DocumentHit> {
+        match self.linking.as_ref() {
+            Some(linking) if !looks_like_address(&linking.url.text) => {
+                self.link_picker(&linking.url.text, linking.pin.as_ref()).0
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Moves the document picker's highlight by one row, stopping at both ends.
+    pub fn link_step(&mut self, by: isize) {
+        let count = self.link_hits().len();
+
+        if count == 0 {
+            return;
+        }
+
+        if let Some(linking) = self.linking.as_mut() {
+            let at = linking.pick as isize + by;
+
+            linking.pick = at.clamp(0, count as isize - 1) as usize;
+        }
+    }
+
+    /// Applies the highlighted document, or the typed address when no document matches.
+    pub fn apply_link_choice(&mut self) {
+        let chosen = {
+            let hits = self.link_hits();
+
+            self.linking.as_ref().and_then(|linking| {
+                let at = linking.pick.min(hits.len().saturating_sub(1));
+
+                hits.get(at).map(|hit| hit.id.clone())
+            })
+        };
+
+        match chosen {
+            Some(id) => self.pick_link_document(&id),
+            None => self.apply_link(),
+        }
+    }
+
+    /// Writes a link to the chosen document around the selection.
+    pub fn pick_link_document(&mut self, id: &DocumentId) {
+        if let Some(linking) = self.linking.as_mut() {
+            linking.url = TextEdit::new(crate::document_link::address(id));
+        }
+
+        self.apply_link();
+    }
+
+    /// Says that a pressed document link has no document on this device.
+    pub fn show_missing_document(&mut self) {
+        self.notice = Some(Notice {
+            at: Where::Document,
+            text: text::text(Message::MissingDocumentNotice).into_owned(),
+            retry: None,
+        });
     }
 
     /// Gives the linked words their address; an empty address leaves them as they were.

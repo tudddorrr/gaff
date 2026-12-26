@@ -52,6 +52,17 @@ pub(super) fn open_link(s: &mut Screen, tx: &mut Tx, url: &str) {
         s.mark_link_press(tx.link_rect());
     }
 
+    if let Some(id) = crate::document_link::target(url) {
+        match s.documents.iter().any(|document| document.id == id) {
+            true => s.open_document(id),
+            false => s.show_missing_document(),
+        }
+
+        tx.instant();
+
+        return;
+    }
+
     let _ = tx.open_url(url);
     tx.instant();
 }

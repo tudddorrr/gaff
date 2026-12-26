@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::http::{self, Document, Folder};
 use crate::ids::{DocumentId, FolderId};
-use crate::screen::Screen;
+use crate::screen::{DocumentHit, Screen};
 use crate::sync;
 
 /// What a row in the tree names. A folder and a document never share an id.
@@ -250,6 +250,21 @@ impl Screen {
                 .find(|document| &document.id == id)
                 .and_then(|document| document.folder_id.clone()),
         }
+    }
+
+    /// Every document whose title holds the query, in the tree's order. An empty query finds every document.
+    pub fn documents_matching(&self, query: &str) -> Vec<DocumentHit> {
+        let query = query.trim().to_lowercase();
+
+        self.documents
+            .iter()
+            .filter(|document| document.title.to_lowercase().contains(&query))
+            .map(|document| DocumentHit {
+                id: document.id.clone(),
+                title: document.title.clone(),
+                path: self.path_of(&Row::Document(document.id.clone())),
+            })
+            .collect()
     }
 
     /// The folders a row sits in, the outermost first, so a page can say where a document lives.
