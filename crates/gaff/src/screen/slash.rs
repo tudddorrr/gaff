@@ -128,8 +128,7 @@ impl Screen {
         });
 
         block_now.edit.amend_text(without);
-        block_now.kind = block;
-        block_now.raw_kind = None;
+        block_now.set_kind(block);
 
         if let Some(table) = table {
             block_now.edit.amend_text(table.serialize());

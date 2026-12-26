@@ -7,6 +7,8 @@ impl Screen {
             kind: Block::Text,
             raw_kind: None,
             depth: 0,
+            code_language: None,
+            title: None,
             edit: TextEdit::default(),
             region: None,
             owner: None,
@@ -335,8 +337,7 @@ impl Screen {
                 let (next, at) = match covers_all {
                     true => {
                         if block.kind == Block::Table {
-                            block.kind = Block::Text;
-                            block.raw_kind = None;
+                            block.set_kind(Block::Text);
                             block.depth = 0;
                         }
 
@@ -478,8 +479,7 @@ impl Screen {
         }
 
         if let Some(block) = self.focused_mut() {
-            block.kind = Block::Text;
-            block.raw_kind = None;
+            block.set_kind(Block::Text);
             block.depth = 0;
             block.edit.amend_text(String::new());
             block.edit.set_caret(0);
@@ -524,6 +524,8 @@ impl Screen {
                 kind: right_kind,
                 raw_kind: None,
                 depth,
+                code_language: None,
+                title: None,
                 edit,
                 region: None,
                 owner: None,

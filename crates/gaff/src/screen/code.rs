@@ -3,6 +3,38 @@ use super::*;
 const CODE_INDENT: &str = "  ";
 
 impl Screen {
+    /// Keeps the code language picker and title field tied to a code block that still holds them,
+    /// and restarts the code language list's highlight when the query narrows.
+    pub fn settle_code_controls(&mut self) {
+        if let Some(pick) = self.code_language.as_mut() {
+            let query = pick.query.text.clone();
+
+            if pick.seen != query {
+                pick.seen = query;
+                pick.pick = 0;
+            }
+        }
+
+        if let Some(id) = &self.code_title_block
+            && !self
+                .blocks
+                .iter()
+                .any(|block| &block.id == id && block.kind == Block::Code)
+        {
+            self.code_title_block = None;
+            self.code_title = TextEdit::default();
+        }
+
+        if let Some(pick) = &self.code_language
+            && !self
+                .blocks
+                .iter()
+                .any(|block| block.id == pick.block && block.kind == Block::Code)
+        {
+            self.code_language = None;
+        }
+    }
+
     /// Indents the code block at the caret, or every line its selection touches, by one level.
     pub fn indent_code(&mut self, id: &str) -> bool {
         let Some(index) = self.code_block(id) else {
@@ -65,6 +97,200 @@ impl Screen {
         self.blocks
             .iter()
             .position(|block| block.id == id && block.kind == Block::Code)
+    }
+
+    pub fn code_language_hits(&self) -> Vec<&'static crate::code_language::CodeLanguage> {
+        let query = self
+            .code_language
+            .as_ref()
+            .map_or("", |pick| pick.query.text.as_str());
+
+        crate::code_language::hits(query)
+    }
+
+    /// Opens the code language picker on one code block.
+    pub fn open_code_language(&mut self, id: &str) -> bool {
+        self.commit_code_title();
+        let Some(index) = self.code_block(id) else {
+            return false;
+        };
+
+        if self.block_locked(index) {
+            return false;
+        }
+
+        let pick = crate::code_language::position(self.blocks[index].code_language.as_deref());
+
+        self.code_language = Some(CodeLanguagePick {
+            block: id.to_string(),
+            query: TextEdit::default(),
+            pick,
+            seen: String::new(),
+        });
+
+        true
+    }
+
+    /// Closes the code language picker and gives the block its caret back.
+    pub fn close_code_language(&mut self) {
+        let Some(pick) = self.code_language.take() else {
+            return;
+        };
+        let caret = self
+            .blocks
+            .iter()
+            .find(|block| block.id == pick.block && block.kind == Block::Code)
+            .map(|block| block.edit.focus.min(block.edit.text.len()));
+
+        if let Some(caret) = caret {
+            self.focus_block(&pick.block, caret);
+        }
+    }
+
+    /// Moves the picker's highlight by one row, wrapping at both ends.
+    pub fn code_language_step(&mut self, by: isize, tx: &mut rune::Tx) {
+        let found = self.code_language_hits();
+        let Some(pick) = self.code_language.as_mut() else {
+            return;
+        };
+
+        if found.is_empty() {
+            return;
+        }
+
+        pick.pick = (pick.pick as isize + by).rem_euclid(found.len() as isize) as usize;
+        let key = format!(
+            "code-language-{}",
+            match found[pick.pick].token {
+                "" => "plain",
+                token => token,
+            }
+        );
+
+        tx.scroll_into_view(key);
+    }
+
+    /// Applies the code language the picker has under the highlight.
+    pub fn code_language_pick(&mut self) {
+        let Some(pick) = self.code_language.as_ref() else {
+            return;
+        };
+        let found = self.code_language_hits();
+
+        if found.is_empty() {
+            return;
+        }
+
+        let index = pick.pick.min(found.len() - 1);
+        let token = found[index].token;
+        let block = pick.block.clone();
+
+        self.choose_code_language(&block, token);
+    }
+
+    /// Opens the title field on one code block.
+    pub fn start_code_title(&mut self, id: &str) -> bool {
+        let Some(index) = self.code_block(id) else {
+            return false;
+        };
+
+        if self.block_locked(index) {
+            return false;
+        }
+
+        let title = self.blocks[index].title.clone().unwrap_or_default();
+
+        self.code_title = TextEdit::new(&title);
+        self.code_title_block = Some(id.to_string());
+
+        true
+    }
+
+    /// Saves the code title field, removing the title when the field is empty.
+    pub fn commit_code_title(&mut self) {
+        let Some(block_id) = self.code_title_block.take() else {
+            return;
+        };
+        let title = self.code_title.text.trim().to_string();
+        let next = match title.is_empty() {
+            true => None,
+            false => Some(title),
+        };
+        let mut changed = false;
+
+        if let Some(block) = self
+            .blocks
+            .iter_mut()
+            .find(|block| block.id == block_id && block.kind == Block::Code)
+            && block.title != next
+        {
+            block.title = next;
+            changed = true;
+        }
+
+        self.code_title = TextEdit::default();
+
+        if changed {
+            self.close_typing_run();
+        }
+    }
+
+    /// Saves the code title field on Enter and puts the caret back in the code block.
+    pub fn submit_code_title(&mut self) {
+        let block = self.code_title_block.clone();
+
+        self.commit_code_title();
+
+        if let Some(block) = block {
+            self.focus_code_block(&block);
+        }
+    }
+
+    /// Closes the code title field without saving it and puts the caret back in the code block.
+    pub fn cancel_code_title(&mut self) {
+        let Some(block) = self.code_title_block.take() else {
+            return;
+        };
+
+        self.code_title = TextEdit::default();
+        self.focus_code_block(&block);
+    }
+
+    fn focus_code_block(&mut self, id: &str) {
+        let caret = self
+            .blocks
+            .iter()
+            .find(|block| block.id == id && block.kind == Block::Code)
+            .map(|block| block.edit.focus.min(block.edit.text.len()));
+
+        if let Some(caret) = caret {
+            self.focus_block(id, caret);
+        }
+    }
+
+    /// Sets one code block's code language, with an empty token for Plain text, and closes the picker.
+    pub fn choose_code_language(&mut self, id: &str, token: &str) {
+        let next = match token.trim() {
+            "" => None,
+            word => Some(word.to_string()),
+        };
+        let mut changed = false;
+
+        if let Some(block) = self
+            .blocks
+            .iter_mut()
+            .find(|block| block.id == id && block.kind == Block::Code)
+            && block.code_language != next
+        {
+            block.code_language = next;
+            changed = true;
+        }
+
+        if changed {
+            self.close_typing_run();
+        }
+
+        self.close_code_language();
     }
 }
 

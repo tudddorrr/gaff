@@ -345,6 +345,8 @@ impl Screen {
 
     /// Settles the slash query and the selection menu's delay.
     pub fn settle_menus(&mut self, seconds: f64, tx: &mut rune::Tx) -> bool {
+        self.settle_code_controls();
+
         let query = self.slash_query().to_string();
 
         if let Some(slash) = self.slash.as_mut()

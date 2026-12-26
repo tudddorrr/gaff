@@ -68,6 +68,22 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
     }
 
     // A readable column, 32 either side, so the text never runs the window's whole width.
+    let trailing_table = s
+        .blocks
+        .last()
+        .is_some_and(|block| block.kind == markdown::Block::Table);
+    let doc_scroll = col()
+        .key("doc-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default());
+    let doc_scroll = match trailing_table {
+        true => {
+            doc_scroll.on_background_press(|s: &mut Screen, tx: &mut Tx| s.press_under_table(tx))
+        }
+        false => doc_scroll,
+    };
     let doc = col()
         .key("doc")
         .w_full()
@@ -76,31 +92,25 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
         .min_h(0.0)
         // The document grows past the window, so the pane scrolls it and the caret follows.
         .child(
-            col()
-                .key("doc-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(
-                    col()
-                        .key("doc-text")
-                        .w_full()
-                        .pt(space::XXXL)
-                        .pb(theme::OVERSCROLL)
-                        .px(space::XXXL)
-                        .gap(theme::block::TEXT_AFTER + theme::block::HEADING_BEFORE)
-                        .child(title(s, k))
-                        .child(
-                            col()
-                                .key("blocks")
-                                .w_full()
-                                .selection_group(true)
-                                .selection_copy(copy_source)
-                                .on_selection_change(selection_changed)
-                                .children(views),
-                        ),
-                ),
+            doc_scroll.child(
+                col()
+                    .key("doc-text")
+                    .w_full()
+                    .pt(space::XXXL)
+                    .pb(theme::OVERSCROLL)
+                    .px(space::XXXL)
+                    .gap(theme::block::TEXT_AFTER + theme::block::HEADING_BEFORE)
+                    .child(title(s, k))
+                    .child(
+                        col()
+                            .key("blocks")
+                            .w_full()
+                            .selection_group(true)
+                            .selection_copy(copy_source)
+                            .on_selection_change(selection_changed)
+                            .children(views),
+                    ),
+            ),
         );
 
     let mut pane = row()
@@ -415,7 +425,12 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         .peers
         .iter()
         .find(|peer| !peer.agent && peer.block == Some(index));
-    let drawn = markdown::block_draw(block.kind, &block.edit.text, k);
+    let drawn = markdown::block_draw_code_language(
+        block.kind,
+        &block.edit.text,
+        k,
+        block.code_language.as_deref(),
+    );
     let field_key = Screen::block_key(&id);
     let embedded = !block.kind.has_field();
     let focused = !embedded && s.focused_block.as_ref() == Some(&id);
@@ -475,15 +490,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                     content.child(field().pin(Some(0.0), Some(0.0), Some(0.0), None).w_full());
             }
 
-            content.child(read(
-                k,
-                block.kind,
-                &block.edit.text,
-                &id,
-                focused,
-                locked,
-                copy_breaks(s, index),
-            ))
+            content.child(read(k, block, &id, focused, locked, copy_breaks(s, index)))
         }
     };
 
@@ -499,7 +506,35 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                 .w_full()
                 .fill(k.c.layer_02)
                 .radius(k.radius.md)
-                .padding(space::SM)
+                .pt(space::SM)
+                .pb(space::LG)
+                .pl(space::LG)
+                .pr(space::SM)
+                .child(
+                    row()
+                        .key(format!("code-head-{id}"))
+                        .w_full()
+                        .h(theme::ROW_HEIGHT)
+                        .items_center()
+                        .gap(space::XS)
+                        .mb(space::XS)
+                        .child(
+                            row()
+                                .key("code-title-slot")
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .child(blocks::title::control(s, k, block, &id, locked)),
+                        )
+                        .child(
+                            row()
+                                .key("code-actions")
+                                .items_center()
+                                .gap(space::XS)
+                                .shrink()
+                                .child(blocks::code_language::button(s, k, block, &id, locked))
+                                .child(blocks::code_language::copy_button(k, &id)),
+                        ),
+                )
                 .child(body),
         ),
         markdown::Block::Table => col().w_full().child(body),

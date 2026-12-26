@@ -25,6 +25,8 @@ fn the_title_gives_every_first_block_the_heading_gap_and_later_blocks_keep_their
         kind,
         raw_kind: None,
         depth: 0,
+        code_language: None,
+        title: None,
         edit: TextEdit::new(match kind {
             Block::Divider => "",
             _ => "Words",

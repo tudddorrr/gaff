@@ -1,3 +1,4 @@
+pub mod code_language;
 pub mod discovery;
 pub mod drag;
 pub mod headless;

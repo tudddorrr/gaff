@@ -31,6 +31,8 @@ fn block(id: &str, kind: &str, text: &str) -> StoredBlock {
         kind: kind.to_string(),
         text: text.to_string(),
         depth: 0,
+        code_language: None,
+        title: None,
         region: None,
         owner: None,
         alt: None,
@@ -89,6 +91,28 @@ fn an_unchanged_block_inserts_no_items() {
         room.state_vector(),
         before,
         "unchanged blocks still inserted items"
+    );
+}
+
+// A code block's code language travels with the block through the room.
+#[test]
+fn a_code_language_round_trips_through_the_room() {
+    let room = replica();
+    let mut code = block("b1", "code", "const x = 1");
+    code.code_language = Some("javascript".to_string());
+    code.title = Some("documents.js".to_string());
+
+    room.set_blocks(&[code.clone()]);
+    assert_eq!(room.blocks(), vec![code.clone()]);
+
+    let before = room.state_vector();
+    code.code_language = Some("typescript".to_string());
+    room.set_blocks(&[code.clone()]);
+    assert_eq!(room.blocks(), vec![code]);
+    assert_ne!(
+        room.state_vector(),
+        before,
+        "the changed code language sent no update"
     );
 }
 

@@ -145,6 +145,8 @@ impl Screen {
                         && then.kind == now.kind
                         && then.raw_kind == now.raw_kind
                         && then.depth == now.depth
+                        && then.code_language == now.code_language
+                        && then.title == now.title
                         && then.region == now.region
                         && then.owner == now.owner
                         && then.alt == now.alt
@@ -200,6 +202,8 @@ impl Screen {
                 || then.kind != now.kind
                 || then.raw_kind != now.raw_kind
                 || then.depth != now.depth
+                || then.code_language != now.code_language
+                || then.title != now.title
                 || then.region != now.region
                 || then.owner != now.owner
                 || then.alt != now.alt
@@ -406,11 +410,13 @@ impl Screen {
         let stored = block.stored();
 
         format!(
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
             stored.id,
             stored.kind,
             stored.text,
             stored.depth,
+            stored.code_language,
+            stored.title,
             stored.region,
             stored.owner,
             stored.alt

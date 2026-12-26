@@ -31,6 +31,9 @@ impl Screen {
         self.menu_ready = false;
         self.menu_spot.set(None);
         self.slash = None;
+        self.code_language = None;
+        self.code_title_block = None;
+        self.code_title = TextEdit::default();
         self.focused_block = None;
         self.pending_focus = None;
         self.table_edit = None;
@@ -308,8 +311,7 @@ impl Screen {
             {
                 let block = &mut self.blocks[index];
 
-                block.kind = next_kind;
-                block.raw_kind = None;
+                block.set_kind(next_kind);
 
                 if !next_kind.is_list() {
                     block.depth = 0;

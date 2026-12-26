@@ -28,6 +28,8 @@ pub struct StoredBlock {
     pub kind: String,
     pub text: String,
     pub depth: u8,
+    pub code_language: Option<String>,
+    pub title: Option<String>,
     pub region: Option<String>,
     pub owner: Option<String>,
     pub alt: Option<String>,

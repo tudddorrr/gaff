@@ -1,4 +1,4 @@
-use rune::{Cx, El, icon, row, text};
+use rune::{Cx, El, TextStyle, el, icon, row, text};
 use rune_kit::Kit;
 
 use crate::icons as marks;
@@ -7,16 +7,27 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 use crate::ui::markdown::{self, Block};
 
+pub(crate) mod code_language;
 mod keys;
 mod link;
 mod selection;
 mod slash;
+pub(crate) mod title;
 
 pub use keys::on_key;
 
 // The formatting marks stand in a four-column grid, so their buttons keep one rhythm however
 // many marks the menu holds.
 pub(super) const MARK_COLUMNS: usize = 4;
+
+// The code language button and the title field in a code block's header share one text style.
+pub(super) fn code_style(k: &Kit) -> TextStyle {
+    TextStyle {
+        size: crate::theme::font::XS,
+        line_height: 0.0,
+        ..k.ty.ui
+    }
+}
 
 /// The words a block goes by in both menus, and in the placeholder an empty block draws.
 pub fn label(block: Block) -> Message {
@@ -216,6 +227,24 @@ pub fn overlays(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Vec<El> {
 
     if let Some(menu) = slash::slash_menu(s, k, cx) {
         out.push(menu);
+    }
+
+    if s.code_language.is_some() {
+        out.push(
+            el().key("code-language-scrim")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .fill(rune::Color::TRANSPARENT)
+                .on_press(|s: &mut Screen, tx: &mut rune::Tx| {
+                    s.close_code_language();
+                    tx.instant();
+                }),
+        );
+
+        if let Some(menu) = code_language::menu(s, k, cx) {
+            out.push(menu);
+        }
     }
 
     if let Some(prompt) = link::link_prompt(s, k, cx) {

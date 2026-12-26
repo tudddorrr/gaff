@@ -100,7 +100,11 @@ fn a_link_in_a_table_cell_opens_and_a_modifier_press_places_the_caret() {
     settle(&mut test);
 
     let boxes = support::read_boxes(&mut test);
-    assert_eq!(boxes.len(), 2, "the table cells did not draw: {boxes:?}");
+    assert_eq!(
+        boxes.len(),
+        3,
+        "the table cells and the text line added under the table did not draw: {boxes:?}"
+    );
     let on_link = (
         boxes[1][0] as f64 + 10.0,
         (boxes[1][1] + boxes[1][3] / 2.0) as f64,
@@ -271,6 +275,149 @@ fn undo_restores_a_selection_spanning_table_cells() {
     assert!(
         !test.inner.state.restored_marks().is_empty() || test.inner.selected_text().is_some(),
         "undo did not put the table selection back"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn down_at_the_last_row_of_a_trailing_table_adds_a_text_block_below() {
+    shows(
+        "Down on the last row of a table that ends the document adds a text block under it and puts the caret there.",
+    );
+
+    let dir = temp_dir("table-down");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    click_field(
+        &mut test,
+        gaff::text::text(gaff::text::Message::Document).as_ref(),
+    );
+    settle(&mut test);
+
+    test.inner.paste("| Area |\n| --- |\n| Blocks |");
+    settle(&mut test);
+
+    test.press_key(Key::Down);
+    settle(&mut test);
+    test.press_key(Key::Down);
+    settle(&mut test);
+    test.write_text("After the table");
+    settle(&mut test);
+
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "| Area |\n| --- |\n| Blocks |\n\nAfter the table",
+        "Down on the last row of a table at the document end did not add a text block below it"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn a_press_under_a_trailing_table_adds_a_text_block_there() {
+    shows(
+        "A press in the blank space under a table that ends the document adds a text block below it and puts the caret there.",
+    );
+
+    let dir = temp_dir("table-press-below");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    click_field(
+        &mut test,
+        gaff::text::text(gaff::text::Message::Document).as_ref(),
+    );
+    settle(&mut test);
+
+    test.inner.paste("| Area |\n| --- |\n| Blocks |");
+    settle(&mut test);
+
+    let boxes = support::read_boxes(&mut test);
+    let last = boxes.last().expect("a table cell").to_owned();
+    let under = (
+        (last[0] + last[2] / 2.0) as f64,
+        (last[1] + last[3] + 80.0) as f64,
+    );
+
+    test.click_cursor(under);
+    settle(&mut test);
+    test.write_text("After the table");
+    settle(&mut test);
+
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "| Area |\n| --- |\n| Blocks |\n\nAfter the table",
+        "a press under a trailing table did not add a text block below it"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn a_press_in_the_padding_under_a_trailing_table_adds_a_text_block() {
+    shows(
+        "A press in the 12 px of blank space directly under a table that ends the document adds a text block below it.",
+    );
+
+    let dir = temp_dir("table-press-padding");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    click_field(
+        &mut test,
+        gaff::text::text(gaff::text::Message::Document).as_ref(),
+    );
+    settle(&mut test);
+
+    test.inner.paste("| Area |\n| --- |\n| Blocks |");
+    settle(&mut test);
+
+    let table_id = test
+        .inner
+        .state
+        .blocks
+        .last()
+        .expect("the table block")
+        .id
+        .clone();
+    let table = support::boxes_by_key(&mut test, &format!("table-{table_id}"))
+        .into_iter()
+        .next()
+        .expect("the table box");
+    let under = (
+        table.0 + table.2 / 2.0,
+        table.1 + table.3 + gaff::theme::block::EMBED_AFTER as f64 - 4.0,
+    );
+
+    test.click_cursor(under);
+    settle(&mut test);
+    test.write_text("After the table");
+    settle(&mut test);
+
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        "| Area |\n| --- |\n| Blocks |\n\nAfter the table",
+        "a press in the padding under a trailing table did not add a text block below it"
     );
 
     drop(server);
