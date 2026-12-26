@@ -58,6 +58,7 @@ fn the_title_gives_every_first_block_the_heading_gap_and_later_blocks_keep_their
 
     for kind in kinds {
         rt.state.blocks = vec![block("b0", kind), block("b1", Block::Text)];
+        rt.invalidate();
         rt.frame(0.0);
 
         let title = keyed(&rt, "doc-title");
@@ -78,6 +79,7 @@ fn the_title_gives_every_first_block_the_heading_gap_and_later_blocks_keep_their
 
     for kind in kinds {
         rt.state.blocks = vec![block("b0", Block::Text), block("b1", kind)];
+        rt.invalidate();
         rt.frame(0.0);
 
         let first = keyed(&rt, "wrap-b0");

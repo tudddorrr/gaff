@@ -20,8 +20,15 @@ pub(super) fn slash_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El>
     let rows = found.len().max(1) as f32;
     let natural = rows * (theme::ROW_HEIGHT + theme::ROW_GAP) + space::SM * 2.0;
     let width = theme::MENU;
-    let (x, y, height) =
-        super::fit_menu(block_x, at[1], at[1] + at[3], width, natural, across, down);
+    let (x, y, height) = super::fit_menu(
+        block_x,
+        at[1] + at[3] + space::SM,
+        at[1] - space::SM,
+        width,
+        natural,
+        across,
+        down,
+    );
     let listed = match found.is_empty() {
         true => row()
             .key("slash-none")

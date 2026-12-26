@@ -169,13 +169,13 @@ pub(super) fn place_menu(
     (x, y)
 }
 
-// Places the slash menu under the caret line, or above it when the window's foot leaves no room.
-// When the full menu fits neither side, it takes the roomier side and shrinks to that room, so
-// it never covers the slash it was typed on.
+// Places a list menu with its top at `below`, or its bottom at `above` when the window's foot
+// leaves no room. When the full menu fits neither side, it takes the roomier side and shrinks to
+// that room, so its rows scroll and it never covers the anchor.
 pub(super) fn fit_menu(
     x: f32,
-    caret_top: f32,
-    caret_bottom: f32,
+    below: f32,
+    above: f32,
     width: f32,
     height: f32,
     across: f32,
@@ -183,28 +183,22 @@ pub(super) fn fit_menu(
 ) -> (f32, f32, f32) {
     let x = x.clamp(space::SM, (across - width - space::SM).max(space::SM));
     let top = theme::TOPBAR + space::SM;
-    let below_room = (down - caret_bottom - space::SM * 2.0).max(0.0);
-    let above_room = (caret_top - space::SM - top).max(0.0);
+    let below_room = (down - below - space::SM).max(0.0);
+    let above_room = (above - top).max(0.0);
 
     if height <= below_room {
-        return (x, caret_bottom + space::SM, height);
+        return (x, below, height);
     }
 
     if height <= above_room {
-        return (x, caret_top - space::SM - height, height);
+        return (x, above - height, height);
     }
 
-    let below = below_room >= above_room;
-    let fit = match below {
-        true => below_room,
-        false => above_room,
-    };
-    let y = match below {
-        true => caret_bottom + space::SM,
-        false => caret_top - space::SM - fit,
-    };
+    if below_room >= above_room {
+        return (x, below, below_room);
+    }
 
-    (x, y, fit)
+    (x, top, above_room)
 }
 
 /// The menus and the placeholder, as layers over the window: each is placed from a window point
@@ -319,22 +313,22 @@ mod tests {
     fn a_tall_menu_shrinks_into_the_room_on_the_roomier_side() {
         // Below fits the whole menu.
         assert_eq!(
-            fit_menu(100., 100., 124., 200., 120., 1280., 720.),
+            fit_menu(100., 132., 92., 200., 120., 1280., 720.),
             (100., 132., 120.)
         );
-        // The foot leaves no room, so it flips above the caret line.
+        // The foot leaves no room, so it flips above the anchor.
         assert_eq!(
-            fit_menu(100., 600., 624., 200., 120., 1280., 720.),
+            fit_menu(100., 632., 592., 200., 120., 1280., 720.),
             (100., 472., 120.)
         );
         // Neither side holds the whole menu: below is roomier, so it shrinks to that room.
         assert_eq!(
-            fit_menu(100., 152., 176., 200., 400., 1280., 480.),
+            fit_menu(100., 184., 144., 200., 400., 1280., 480.),
             (100., 184., 288.)
         );
         // Above is roomier here, so it flips and shrinks to the top bar.
         assert_eq!(
-            fit_menu(100., 400., 424., 200., 400., 1280., 480.),
+            fit_menu(100., 432., 392., 200., 400., 1280., 480.),
             (100., theme::TOPBAR + space::SM, 340.)
         );
     }
