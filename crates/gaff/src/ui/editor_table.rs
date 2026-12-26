@@ -306,7 +306,8 @@ fn toolbar(k: &Kit, id: &str) -> El {
         .w_full()
         .h(theme::ROW_HEIGHT)
         .gap(space::SM)
-        .items_center();
+        .items_center()
+        .justify_center();
 
     let add_row_id = id.to_string();
     out = out.child(tool_button(
