@@ -159,7 +159,11 @@ fn a_document_link_picks_a_document_opens_it_and_edits_it() {
     eventually(&mut test, "the link prompt again", |screen| {
         screen.contains(text(Message::Apply).as_ref())
     });
-    press_label(&mut test, "Release notes");
+    let row = support::boxes_by_key(&mut test, &format!("link-hit/{}", release.id.as_str()))
+        .into_iter()
+        .next()
+        .expect("the link prompt's document row");
+    test.click_cursor((row.0 + row.2 / 2.0, row.1 + row.3 / 2.0));
     settle(&mut test);
     assert_eq!(
         support::markdown(&test.inner.state),
