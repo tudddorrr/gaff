@@ -90,12 +90,15 @@ pub(super) fn menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
         + space::SM
         + theme::CODE_LANGUAGE_LIST
             .min(visible * theme::ROW_HEIGHT + (visible - 1.0) * theme::ROW_GAP);
-    let x =
-        (rect[0] + rect[2] - width).clamp(space::SM, (across - width - space::SM).max(space::SM));
-    let y = match rect[1] + rect[3] + space::XS + height > down {
-        true => (rect[1] - height - space::XS).max(theme::TOPBAR),
-        false => rect[1] + rect[3] + space::XS,
-    };
+    let (x, y, height) = super::fit_menu(
+        rect[0] + rect[2] - width,
+        rect[1] + rect[3] + space::XS,
+        rect[1] - space::XS,
+        width,
+        height,
+        across,
+        down,
+    );
     let chosen = code_language::entry_for(
         s.blocks
             .iter()
@@ -148,6 +151,8 @@ pub(super) fn menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
         false => col()
             .key("code-language-rows")
             .w_full()
+            .grow(1.0)
+            .min_h(0.0)
             .max_h(theme::CODE_LANGUAGE_LIST)
             .scroll(ScrollSpec::default())
             .gap(theme::ROW_GAP)
@@ -183,6 +188,7 @@ pub(super) fn menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
             .key("code-language-menu")
             .absolute(x, y)
             .w(width)
+            .h(height)
             .radius(k.radius.md)
             .border(stroke::HAIRLINE, k.c.border_base)
             .fill(k.c.bg_base)

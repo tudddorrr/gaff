@@ -6,6 +6,7 @@ use crate::support::{
 };
 use gaff::code_language;
 use gaff::text::{Message, text};
+use gaff::theme::{self, space};
 use rune::Key;
 
 fn open_code_block(test: &mut support::Window) {
@@ -299,6 +300,68 @@ fn clicking_another_block_while_a_code_title_is_open_saves_it_and_moves_the_care
         test.inner.state.focused_block.as_deref(),
         Some(intro.as_str()),
         "the caret stayed in the title after clicking another block"
+    );
+
+    drop(server);
+}
+
+#[test]
+fn a_code_language_list_stays_clear_of_its_button_in_a_short_window() {
+    shows(
+        "On a short window the code language list shrinks to the roomier side of its button and its rows scroll, so it never covers the button.",
+    );
+
+    let dir = temp_dir("code-language-short");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = support::sized(begin(Some(&base), Some(user.as_str()), &dir), (1280., 480.));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    open_code_block(&mut test);
+    test.write_text("const x = 1");
+    settle(&mut test);
+    click(&mut test, "Plain text");
+    settle(&mut test);
+
+    let menu = support::boxes_by_key(&mut test, "code-language-menu")
+        .into_iter()
+        .next()
+        .expect("the code language list");
+    let button = test
+        .inner
+        .elements()
+        .into_iter()
+        .find(|info| {
+            !info.exiting
+                && info
+                    .key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("lang-"))
+        })
+        .map(|info| info.rect)
+        .expect("the code language button");
+    let top = f64::from(theme::TOPBAR + space::SM);
+    let foot = 480.0 - f64::from(space::SM);
+    let natural = f64::from(
+        space::SM * 2.0 + theme::ROW_HEIGHT + space::SM + theme::CODE_LANGUAGE_LIST,
+    );
+
+    assert!(
+        menu.1 >= top - 0.5 && menu.1 + menu.3 <= foot + 0.5,
+        "the code language list left the window: {menu:?}"
+    );
+    assert!(
+        menu.1 >= f64::from(button[1] + button[3]) + f64::from(space::XS) - 0.5
+            || menu.1 + menu.3 <= f64::from(button[1]) - f64::from(space::XS) + 0.5,
+        "the code language list covered its button: {menu:?} against {button:?}"
+    );
+    assert!(
+        menu.3 < natural,
+        "the list did not shrink to the room it had: {menu:?}"
     );
 
     drop(server);
