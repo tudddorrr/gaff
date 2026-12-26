@@ -32,19 +32,11 @@ fn a_document_in_a_folder_sits_under_it() {
 
     let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
 
-    let labels = tree_eventually(&mut test, "the folder in the tree", |labels| {
-        labels.contains("Work")
+    // The window opens the first document and its folder, so the document sits one level inside.
+    tree_eventually(&mut test, "the folder and its document", |labels| {
+        labels.contains("Work") && labels.contains("Plan")
     });
 
-    // A closed folder shows the folder and nothing under it.
-    assert!(!labels.contains("Plan"), "{labels}");
-
-    support::click(&mut test, "Work");
-    tree_eventually(&mut test, "the document under the open folder", |labels| {
-        labels.contains("Plan")
-    });
-
-    // A folder and a document at one level hold one column, and a level inside steps in once.
     let folder_x = support::left_of(&mut test, "Work").expect("the folder name");
     let document_x = support::left_of(&mut test, "Plan").expect("the document name");
 
@@ -54,11 +46,17 @@ fn a_document_in_a_folder_sits_under_it() {
         "a level inside steps in once"
     );
 
+    // Folding the folder hides its documents, and unfolding brings them back.
     support::click(&mut test, "Work");
-    let labels = tree_eventually(&mut test, "the folder folded again", |labels| {
-        !labels.contains("Plan")
+    let labels = tree_eventually(&mut test, "the folder folded", |labels| {
+        labels.contains("Work") && !labels.contains("Plan")
     });
     assert!(labels.contains("Work"), "{labels}");
+
+    support::click(&mut test, "Work");
+    tree_eventually(&mut test, "the document under the open folder", |labels| {
+        labels.contains("Plan")
+    });
 
     drop(server);
 }
@@ -177,10 +175,29 @@ fn every_level_steps_in_once() {
         labels.contains("Work")
     });
 
+    // Fold the folder when it is already open, so the presses below start from closed.
+    if support::tree_shows(&mut test, "Chapter")
+        || support::tree_shows(&mut test, "Plan")
+        || support::tree_shows(&mut test, "Leaf")
+    {
+        click(&mut test, "Work");
+        tree_eventually(&mut test, "the folded folder", |labels| {
+            !labels.contains("Chapter") && !labels.contains("Plan") && !labels.contains("Leaf")
+        });
+    }
+
     click(&mut test, "Work");
     eventually_labels(&mut test, "the rows inside Work", |labels| {
         labels.contains("Chapter")
     });
+
+    // Fold the folder when it is already open, so the press below opens it.
+    if support::tree_shows(&mut test, "Leaf") {
+        click(&mut test, "Chapter");
+        tree_eventually(&mut test, "the folder folded", |labels| {
+            !labels.contains("Leaf")
+        });
+    }
 
     click(&mut test, "Chapter");
     eventually_labels(&mut test, "the rows inside Chapter", |labels| {
@@ -468,6 +485,12 @@ fn a_search_finds_a_document_and_opens_it() {
 
     eventually_labels(&mut test, "the folder", |labels| labels.contains("Work"));
 
+    // Close the tree so the palette finds a document a closed folder hides.
+    support::click(&mut test, "Work");
+    tree_eventually(&mut test, "the folder closed", |labels| {
+        labels.contains("Work") && !labels.contains("Plan")
+    });
+
     // The mark opens the palette with the field ready.
     press_label(&mut test, text(Message::SearchDocuments).as_ref());
     support::keyboard_on(&mut test, "palette-search", "the palette's field");
@@ -501,6 +524,11 @@ fn a_search_finds_a_document_and_opens_it() {
         support::field_text(&mut test, text(Message::Title).as_ref()).as_deref(),
         Some("Plan")
     );
+
+    // The opened document opens the folders over it in the tree.
+    tree_eventually(&mut test, "the opened path in the tree", |labels| {
+        labels.contains("Work") && labels.contains("Notes") && labels.contains("Plan")
+    });
 
     drop(server);
 }

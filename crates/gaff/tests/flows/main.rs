@@ -14,6 +14,7 @@ mod markdown_tables;
 mod move_documents_and_folders;
 mod name_a_document;
 mod nest_a_list;
+mod open_a_document;
 mod organise_documents;
 mod reopen_the_app;
 mod reorder_documents;

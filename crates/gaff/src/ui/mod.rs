@@ -495,6 +495,15 @@ fn in_title(tx: &Tx) -> bool {
 pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     let mut changed = s.received();
 
+    if let Some(row) = s.scroll_row.clone()
+        && s.name_of(&row).is_some()
+    {
+        s.reveal(&row);
+        s.scroll_row = None;
+        tx.scroll_into_view(format!("row/{}", row.key()));
+        changed = true;
+    }
+
     changed |= s.tick_status(seconds);
 
     if let Some(wait) = s.status_wake(seconds) {
