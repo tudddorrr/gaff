@@ -23,6 +23,7 @@ fn undo_restores_a_selection_removed_across_blocks() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -136,6 +137,7 @@ fn undo_history_restores_the_selection_the_typing_replaced() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha beta");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -214,6 +216,7 @@ fn deleting_a_block_leaves_the_caret_inside_the_next_blocks_marks() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -253,6 +256,7 @@ fn option_typing_replaces_a_selection_across_blocks() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -305,6 +309,7 @@ fn a_typed_word_replaces_a_selection_in_one_undo_step_and_redo_stays_current() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -393,6 +398,7 @@ fn undo_steps_back_word_by_word_in_a_block() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("one two three");
     settle(&mut test);
 
@@ -422,6 +428,7 @@ fn redo_keeps_going_after_undoing_blocks() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("alpha");
     test.press_key(Key::Enter);
     settle(&mut test);

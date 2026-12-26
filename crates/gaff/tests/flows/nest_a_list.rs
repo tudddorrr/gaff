@@ -19,6 +19,7 @@ fn tab_nests_list_items_and_backspace_outdents_them() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("- one");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -110,6 +111,7 @@ fn a_task_box_toggles_with_a_press_and_lands_in_markdown() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("- [ ] task");
     settle(&mut test);
     assert_eq!(support::markdown(&test.inner.state), "- [ ] task");
@@ -165,6 +167,7 @@ fn nested_list_items_step_in_once_and_list_lines_sit_close_together() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("- one");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -249,6 +252,7 @@ fn every_list_mark_centres_on_one_guide_and_nested_items_step_in() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("- one");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -342,6 +346,7 @@ fn selected_list_items_shift_and_unshift_together() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("- one");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -442,6 +447,7 @@ fn ordered_list_marks_cycle_numbers_letters_and_romans_by_depth() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("1. one");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -486,6 +492,7 @@ fn selected_nested_items_outdent_with_shift_tab_and_keep_the_selection() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("- one");
     test.press_key(Key::Enter);
     settle(&mut test);
@@ -543,6 +550,7 @@ fn outdenting_selected_deep_items_keeps_their_selection_inside_the_parent_list()
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     test.write_text("- root");
     test.press_key(Key::Enter);
     settle(&mut test);

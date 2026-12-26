@@ -1,4 +1,4 @@
-use rune::{Color, El, Tx, icon, row, text};
+use rune::{Color, El, PointerPress, PopupItem, PopupMenu, Tx, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::icons as marks;
@@ -148,6 +148,22 @@ fn tab(s: &Screen, k: &Kit, document: &crate::ids::DocumentId) -> El {
 
             move |s: &mut Screen| s.open_document(document.clone())
         })
+        .on_secondary_press({
+            let document = document.clone();
+
+            move |s: &mut Screen, at: PointerPress, tx: &mut Tx| {
+                let menu = tab_menu(s);
+                let pressed = document.clone();
+
+                tx.popup_menu(
+                    menu,
+                    at,
+                    move |s: &mut Screen, picked: Option<&str>, tx: &mut Tx| {
+                        pick_tab(s, &pressed, picked, tx);
+                    },
+                );
+            }
+        })
         .child(
             text(name.clone())
                 .font(k.ty.ui)
@@ -158,24 +174,64 @@ fn tab(s: &Screen, k: &Kit, document: &crate::ids::DocumentId) -> El {
         );
 
     if active {
-        element = element.child(
-            row()
-                .key("close-tab")
-                .role("button")
-                .label(words::text(Message::CloseTab { name }).into_owned())
-                .size(theme::font::XS, theme::font::XS)
-                .center()
-                .cursor(rune::Cursor::Pointer)
-                .on_press({
-                    let document = document.clone();
-
-                    move |s: &mut Screen| s.close_tab(&document)
-                })
-                .child(icon(&marks::CLOSE, theme::font::XS).color(k.c.text_faint)),
+        let named = words::text(Message::CloseTab { name: name.clone() }).into_owned();
+        let label = words::labelled(
+            &Message::CloseTab { name },
+            Some(keys::TabAction::Close.printed()),
         );
+        let mut close = row()
+            .key("close-tab")
+            .role("button")
+            .label(label)
+            .help(named)
+            .size(theme::font::XS, theme::font::XS)
+            .center()
+            .cursor(rune::Cursor::Pointer)
+            .on_press({
+                let document = document.clone();
+
+                move |s: &mut Screen| s.close_tab(&document)
+            })
+            .child(icon(&marks::CLOSE, theme::font::XS).color(k.c.text_faint));
+        let caps = keys::keycaps(keys::TabAction::Close.chord());
+
+        if !caps.is_empty() {
+            close = close.help_keys(caps);
+        }
+
+        element = element.child(close);
     }
 
     element
+}
+
+fn tab_menu(s: &Screen) -> PopupMenu {
+    let mut close = PopupItem::new("close-tab", words::text(Message::CloseTabMenu).into_owned());
+
+    if let Ok(shortcut) = keys::TabAction::Close.spec().parse() {
+        close = close.key_equivalent(shortcut);
+    }
+
+    let mut menu = PopupMenu::new().item(close);
+
+    if s.tabs.len() > 1 {
+        menu = menu.item(PopupItem::new(
+            "close-other-tabs",
+            words::text(Message::CloseOtherTabs).into_owned(),
+        ));
+    }
+
+    menu
+}
+
+fn pick_tab(s: &mut Screen, document: &crate::ids::DocumentId, picked: Option<&str>, tx: &mut Tx) {
+    match picked {
+        Some("close-tab") => s.close_tab(document),
+        Some("close-other-tabs") => s.close_other_tabs(document),
+        _ => {}
+    }
+
+    tx.instant();
 }
 
 // A bar that is nothing but the way back, above a page that holds the window. Its own contents

@@ -129,6 +129,8 @@ pub struct Screen {
     pub open: Option<DocumentId>,
     // The documents open in the top bar, in the order they were opened.
     pub tabs: Vec<DocumentId>,
+    // The last tab a person closed, so the window can put it back for the session.
+    last_closed: Option<DocumentId>,
     // The document as blocks; an empty block is a blank block the room keeps too.
     pub blocks: Vec<LiveBlock>,
     // The block the caret stands in, and the block a split or a menu asked the keyboard for.
@@ -255,8 +257,6 @@ pub struct Screen {
     pub grip_from: Option<f32>,
     // A closed folder a carried row rests on, and the moment it opens.
     pub dwell: Option<crate::drag::Dwell>,
-    // The document the pane took the keyboard for, so a new one takes it once.
-    pub focused_on: Option<DocumentId>,
     // The block list the selection menu opened, and whether a press dismissed it.
     pub menu_blocks: bool,
     pub menu_closed: bool,
@@ -278,6 +278,8 @@ pub struct Screen {
     menu_seen: (String, usize, usize, String),
     // Whether a document just made waits for its title to take the keyboard.
     pub focus_title: bool,
+    // Whether a document just opened waits for the keyboard to leave every field.
+    pub open_unfocused: bool,
     handle: AppHandle<Screen>,
     waker: Waker,
     pub load: Latest<Loaded>,
@@ -317,6 +319,7 @@ impl Screen {
             documents: Vec::new(),
             open: None,
             tabs: Vec::new(),
+            last_closed: None,
             blocks: vec![LiveBlock {
                 id: "b0".to_string(),
                 kind: Block::Text,
@@ -410,7 +413,6 @@ impl Screen {
             chat_width: crate::theme::CHAT,
             grip_from: None,
             dwell: None,
-            focused_on: None,
             menu_blocks: false,
             menu_closed: false,
             menu_spot: Cell::new(None),
@@ -424,6 +426,7 @@ impl Screen {
             code_title: TextEdit::default(),
             menu_seen: (String::new(), 0, 0, String::new()),
             focus_title: false,
+            open_unfocused: false,
             load: Latest::new(waker.clone()),
             agent_load: Latest::new(waker.clone()),
             model_load: Latest::new(waker.clone()),

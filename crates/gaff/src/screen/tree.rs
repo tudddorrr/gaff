@@ -38,6 +38,12 @@ impl Screen {
 
         self.tabs.retain(|id| held.iter().any(|one| &one.id == id));
 
+        if let Some(id) = self.last_closed.clone()
+            && !self.documents.iter().any(|one| one.id == id)
+        {
+            self.last_closed = None;
+        }
+
         let open_gone = self.open.as_ref().is_some_and(|id| !self.tabs.contains(id));
 
         if open_gone {
@@ -58,15 +64,54 @@ impl Screen {
         };
 
         self.tabs.remove(at);
+        self.last_closed = Some(document.clone());
 
-        if self.open.as_ref() != Some(document) {
+        if self.open.as_ref() == Some(document) {
+            self.open = self.tabs.get(at.saturating_sub(1)).cloned();
+            self.reveal_open();
+            self.remember_view();
+            self.connect();
+        }
+    }
+
+    /// Takes every tab except this one out of the top bar and shows it.
+    pub fn close_other_tabs(&mut self, keep: &DocumentId) {
+        if !self.tabs.contains(keep) || self.tabs.len() <= 1 {
             return;
         }
 
-        self.open = self.tabs.get(at.saturating_sub(1)).cloned();
-        self.reveal_open();
+        let previous_open = self.open.clone();
+        let closed: Vec<DocumentId> = self
+            .tabs
+            .iter()
+            .filter(|document| *document != keep)
+            .cloned()
+            .collect();
+
+        self.tabs.retain(|document| document == keep);
+        self.last_closed = match &previous_open {
+            Some(open) if open != keep => Some(open.clone()),
+            _ => closed.last().cloned(),
+        };
+
+        if previous_open.as_ref() != Some(keep) {
+            self.open = Some(keep.clone());
+            self.reveal_open();
+            self.connect();
+        }
+
         self.remember_view();
-        self.connect();
+    }
+
+    /// Puts the last closed tab back and shows it.
+    pub fn reopen_last_closed(&mut self) {
+        let Some(document) = self.last_closed.take() else {
+            return;
+        };
+
+        if self.has_row(&Row::Document(document.clone())) {
+            self.open_document(document);
+        }
     }
 
     pub(super) fn reveal_document(&mut self, document: &DocumentId) {
@@ -337,6 +382,10 @@ impl Screen {
         let retry = Retry::DeleteDocument(id.clone());
 
         self.tabs.retain(|one| one != &id);
+
+        if self.last_closed.as_ref() == Some(&id) {
+            self.last_closed = None;
+        }
 
         if self.open.as_ref() == Some(&id) {
             self.open = self.tabs.last().cloned();

@@ -55,6 +55,7 @@ fn tab_indents_and_shift_tab_outdents_a_code_block() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     open_code_block(&mut test);
     test.write_text("if true {");
     test.press_key(Key::Enter);
@@ -145,6 +146,7 @@ fn undo_after_tab_at_the_end_of_a_code_block_keeps_the_word_before_it() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     open_code_block(&mut test);
     test.write_text("let x");
     settle(&mut test);
@@ -181,6 +183,7 @@ fn selected_code_lines_shift_together_and_keep_the_selection() {
         screen.contains("Plan")
     });
     settle(&mut test);
+    support::press_first_block(&mut test);
     open_code_block(&mut test);
     test.write_text("alpha");
     test.press_key(Key::Enter);
