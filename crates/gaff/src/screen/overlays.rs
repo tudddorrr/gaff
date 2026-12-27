@@ -37,6 +37,7 @@ pub struct Notice {
     pub at: Where,
     pub text: String,
     pub retry: Option<Retry>,
+    pub undo: bool,
 }
 
 /// What a confirm does once the person agrees.
@@ -676,11 +677,11 @@ impl Screen {
 
     /// Says that a pressed document link has no document on this device.
     pub fn show_missing_document(&mut self) {
-        self.notice = Some(Notice {
-            at: Where::Document,
-            text: text::text(Message::MissingDocumentNotice).into_owned(),
-            retry: None,
-        });
+        self.notice = Some(Notice::failure(
+            Where::Document,
+            text::text(Message::MissingDocumentNotice).into_owned(),
+            None,
+        ));
     }
 
     /// Gives the linked words their address; an empty address leaves them as they were.

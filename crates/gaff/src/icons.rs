@@ -160,6 +160,21 @@ mark!(
     r#"<path d="M18 6l-12 12"/><path d="M6 6l12 12"/>"#
 );
 mark!(
+    CHEVRON_UP,
+    "gaff-chevron-up",
+    r#"<path d="m6 15l6 -6l6 6"/>"#
+);
+mark!(
+    CHEVRON_DOWN,
+    "gaff-chevron-down",
+    r#"<path d="m6 9l6 6l6 -6"/>"#
+);
+mark!(
+    REPLACE,
+    "gaff-replace",
+    r#"<path d="M4 12V9a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3m3 3v3a3 3 0 0 1 -3 3H4m3 3l-3 -3l3 -3"/>"#
+);
+mark!(
     BACK,
     "gaff-back",
     r#"<path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/>"#

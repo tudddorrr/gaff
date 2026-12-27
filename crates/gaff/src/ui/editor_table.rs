@@ -152,6 +152,7 @@ fn cell(
             .no_focus_ring()
     };
     let read = markdown::block_read(Block::Text, &cell_text, k);
+    let find = super::editor_read::highlights(s, id, Some((row_at, col)), &read, k);
     let empty = cell_text.trim().is_empty();
     let shown = match empty {
         true => String::new(),
@@ -196,6 +197,7 @@ fn cell(
         })
         .spans(spans)
         .strikes(strikes)
+        .text_highlights(find)
         .w_full()
         .wrap_anywhere()
         .align(align)

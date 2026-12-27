@@ -9,6 +9,7 @@ mod connect_to_server;
 mod connect_trello;
 mod delete_a_selection;
 mod edit_together;
+mod find_in_a_document;
 mod format_a_selection;
 mod indent_a_code_block;
 mod link_to_a_document;

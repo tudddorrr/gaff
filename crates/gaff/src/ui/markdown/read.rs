@@ -83,6 +83,13 @@ impl BlockRead {
         raw.saturating_sub(hidden)
     }
 
+    /// Whether the raw range touches bytes the read text leaves out.
+    pub fn contains_hidden(&self, raw: Range<usize>) -> bool {
+        self.hidden
+            .iter()
+            .any(|hidden| hidden.start < raw.end && hidden.end > raw.start)
+    }
+
     /// The range in the read text that a range of the block's own bytes covers.
     pub fn shown_range(&self, raw: Range<usize>) -> Range<usize> {
         let from = self.shown_at(raw.start);

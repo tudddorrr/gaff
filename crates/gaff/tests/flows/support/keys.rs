@@ -31,6 +31,7 @@ pub fn press_keys(test: &mut Window, chord: Chord) {
         ChordKey::Function(n) => Key::Function(n),
         ChordKey::Backspace => Key::Backspace,
         ChordKey::Delete => Key::Delete,
+        ChordKey::Enter => Key::Enter,
         other => panic!("the chord names a key this test does not know: {other:?}"),
     };
 

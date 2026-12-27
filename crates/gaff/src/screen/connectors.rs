@@ -105,11 +105,11 @@ impl Screen {
 
     /// Says which box stands empty before a service's page can open.
     pub fn need_api_key(&mut self) {
-        self.notice = Some(Notice {
-            at: Where::Form,
-            text: text::text(Message::NeedApiKey).into_owned(),
-            retry: None,
-        });
+        self.notice = Some(Notice::failure(
+            Where::Form,
+            text::text(Message::NeedApiKey).into_owned(),
+            None,
+        ));
     }
 
     pub fn cancel_edit(&mut self) {
