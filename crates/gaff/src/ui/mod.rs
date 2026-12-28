@@ -68,13 +68,7 @@ pub fn view(s: &Screen, cx: &mut Cx<Screen>) -> El {
     layer.extend(blocks::overlays(s, &k, cx));
 
     // The window names its root, so a flow can capture exactly what a person sees.
-    rune_kit::root(body.fill(k.c.page), layer)
-        .key("window")
-        .on_paste(|s: &mut Screen, text: &str, tx: &mut Tx| {
-            if s.paste_link_selection(text) {
-                tx.instant();
-            }
-        })
+    editor::root_paste(rune_kit::root(body.fill(k.c.page), layer).key("window"))
 }
 
 fn workspace(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> El {

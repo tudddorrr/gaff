@@ -10,6 +10,15 @@ use crate::ui::markdown;
 
 use super::editor_read::{copy_breaks, read, select_embed};
 
+// Takes a URL pasted over a selection that spans blocks, where no field holds the keyboard.
+pub(super) fn root_paste(el: El) -> El {
+    el.on_paste(|s: &mut Screen, text: &str, tx: &mut Tx| {
+        if s.paste_link_selection(text) {
+            tx.instant();
+        }
+    })
+}
+
 pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
     // The pane shares the row with the tree and the chat, so it takes what they leave.
     let Some(_) = s.open else {
