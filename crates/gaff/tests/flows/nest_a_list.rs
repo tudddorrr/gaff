@@ -3,6 +3,7 @@ use crate::support;
 use crate::support::{
     EMPTY_ROOM, Server, begin, eventually, runner, seed, settle, shows, temp_dir,
 };
+use gaff::text::{Message, text};
 use rune::Key;
 
 #[test]
@@ -224,6 +225,7 @@ fn markers(test: &mut support::Window) -> Vec<(String, f32)> {
     test.inner
         .elements()
         .into_iter()
+        .filter(|info| !info.exiting)
         .filter_map(|info| {
             let text = info.text?;
             let mark = text == "•"
@@ -474,6 +476,78 @@ fn ordered_list_marks_cycle_numbers_letters_and_romans_by_depth() {
         .collect();
 
     assert_eq!(texts, ["1.", "a.", "b.", "i.", "1."]);
+
+    drop(server);
+}
+
+#[test]
+fn an_empty_numbered_item_keeps_its_number_and_the_count() {
+    shows("An empty numbered item shows its mark, and the items under it keep counting.");
+
+    let dir = temp_dir("editor-number-blank");
+    let server = Server::spawn(&dir);
+
+    let (base, user) = seed(&dir);
+    let mut test = runner(begin(Some(&base), Some(user.as_str()), &dir));
+
+    eventually(&mut test, "the document in the pane", |screen| {
+        screen.contains("Plan")
+    });
+    settle(&mut test);
+    support::press_first_block(&mut test);
+    test.write_text("1. ");
+    settle(&mut test);
+
+    assert!(support::screen(&mut test).contains(text(Message::NumberedList).as_ref()));
+    assert_eq!(
+        markers(&mut test)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect::<Vec<_>>(),
+        ["1."]
+    );
+
+    test.write_text("one");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+
+    assert_eq!(
+        markers(&mut test)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect::<Vec<_>>(),
+        ["1.", "2."]
+    );
+
+    test.write_text("two");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    test.write_text("three");
+    settle(&mut test);
+
+    assert_eq!(
+        markers(&mut test)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect::<Vec<_>>(),
+        ["1.", "2.", "3."]
+    );
+
+    // Emptying the middle item leaves its number in place and the third item at 3.
+    test.press_key(Key::Up);
+    settle(&mut test);
+    for _ in 0..3 {
+        test.press_key(Key::Backspace);
+    }
+    settle(&mut test);
+    assert!(test.inner.state.blocks[1].edit.text.is_empty());
+    assert_eq!(
+        markers(&mut test)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect::<Vec<_>>(),
+        ["1.", "2.", "3."]
+    );
 
     drop(server);
 }

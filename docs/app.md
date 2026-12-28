@@ -100,7 +100,7 @@ One window: a bar of open documents across the top, a folder tree on the left, t
 - A divider holds no words, carries no list depth, and writes `---` on its own line in markdown. `---` alone on a line parses or converts to a divider.
 - Markdown lists write two spaces per level. Import reads a tab or two to four spaces as one nesting level.
 - A nested quote inside a quote block keeps its `>` marks in the block's text, so markdown round-trips. The pane hides those marks.
-- An ordered list counts each depth from 1 and restarts when a shallower item or another kind interrupts that level. It draws the count as numbers at depth 0, lowercase letters at depth 1, lowercase roman numerals at depth 2, then numbers again every three depths.
+- An ordered list counts each depth from 1 and restarts when a shallower item or another kind interrupts that level. It draws the count as numbers at depth 0, lowercase letters at depth 1, lowercase roman numerals at depth 2, then numbers again every three depths. An empty numbered item draws its number and keeps the count. An empty item of another kind or a blank line clears it.
 - A selection menu changes every item in the nested list and keeps each item's depth.
 - A chord lives in `keys.rs`, one entry per action: Rune's own spelling of the modifier, the key and the printed label. The menu and the window read that one entry, so a chord shown is a chord that runs.
 - A dropped room retries by itself. [DESIGN.md](../DESIGN.md) holds the backoff and the refusal rule.
