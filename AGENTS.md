@@ -45,9 +45,14 @@ The server plays two roles from one package. `local` runs on the user's machine:
 - When a guardrails test fails, fix the call site, not the test.
 - Comments only for a gotcha, a required order, or a fact that lives in another file. In Rust, `///` sits on a type, a function or a method, and `//` sits on a constant, a field and a note inside a body. In TypeScript, `//` only: `///` there is a directive.
 - A part used in two roles takes one size and one edge.
+- A new part takes its air, corner and type size from the part it sits beside or matches. When the user names that part as the reference, read its value from the code and leave the named part alone.
 - When the user steers a colour, size or gap without naming its value, show two or three values in the design frame and ask which one before changing the code.
 - User-facing text states what is true. Developer instructions appear only in debug builds.
 - Commit subject only, lowercase, imperative, 72 characters maximum.
+
+## Design
+
+- A Doop page holds one set of frames: update the frames it already has instead of adding new ones, and delete the option frames once the user picks.
 
 ## Widgets
 

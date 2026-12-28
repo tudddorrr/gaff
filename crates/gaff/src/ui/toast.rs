@@ -45,8 +45,6 @@ pub fn notice(s: &Screen, k: &Kit) -> El {
         );
     }
 
-    // The tree's own failure can be asked for again from the same toast. The word starts on the
-    // title's own column, so the two never sit ragged.
     if notice.undo {
         toast = toast.child(
             row().key("undo-row").w_full().child(
@@ -62,6 +60,8 @@ pub fn notice(s: &Screen, k: &Kit) -> El {
             ),
         );
     } else if notice.at == Where::Tree && notice.retry.is_some() {
+        // The tree's own failure can be asked for again from the same toast. The word starts on the
+        // title's own column, so the two never sit ragged.
         toast = toast.child(
             row()
                 .key("retry-row")
