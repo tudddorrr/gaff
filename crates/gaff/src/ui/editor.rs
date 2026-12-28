@@ -469,7 +469,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                 let id = id.clone();
 
                 move |s: &mut Screen, content: &rune::ClipboardContent, _: &mut rune::Tx| {
-                    s.paste_table(&id, content.text())
+                    s.paste_link_block(&id, content.text()) || s.paste_table(&id, content.text())
                 }
             })
             .on_key_preview({

@@ -19,6 +19,7 @@ mod name_a_document;
 mod nest_a_list;
 mod open_a_document;
 mod organise_documents;
+mod paste_a_link_over_selection;
 mod reopen_the_app;
 mod reorder_documents;
 mod resize_the_panels;
