@@ -96,6 +96,7 @@ fn cell(
     };
     let drawn = markdown::block_draw(Block::Text, &cell_text, k);
     let field = || {
+        let paste_id = id.to_string();
         let edit = s
             .table_edit
             .as_ref()
@@ -123,6 +124,10 @@ fn cell(
             })
             .on_input_paste(
                 move |s: &mut Screen, content: &rune::ClipboardContent, _: &mut Tx| {
+                    if s.paste_link_cell(&paste_id, content.text()) {
+                        return true;
+                    }
+
                     if !content.text().contains(['\n', '\r']) {
                         return false;
                     }
