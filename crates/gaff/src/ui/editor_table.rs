@@ -367,77 +367,41 @@ fn toolbar(k: &Kit, id: &str) -> El {
     ))
 }
 
-pub(super) fn copy_source(
-    blocks: Vec<(String, Block, String)>,
-) -> impl Fn(&rune::TextSelection) -> Option<String> + 'static {
-    move |selection| {
-        let texts = selection.texts();
-        let any_table = texts.iter().any(|text| {
-            text.is_selected()
-                && text
-                    .key()
-                    .is_some_and(|key| crate::screen::tables::parse_cell_read_key(key).is_some())
-        });
+pub(super) fn table_copy(
+    block_text: &str,
+    cells: &[(usize, usize, &rune::SelectedText)],
+) -> String {
+    let table = parse_layout(block_text).table;
+    let prepared: Vec<(usize, usize, String, bool)> = cells
+        .iter()
+        .map(|(row, col, text)| {
+            (
+                *row,
+                *col,
+                cell_slice(&table, *row, *col, text),
+                text.is_whole(),
+            )
+        })
+        .collect();
 
-        if !any_table {
-            return None;
-        }
-
-        let mut out = String::new();
-
-        for (id, kind, block_text) in &blocks {
-            if *kind == Block::Table {
-                let cells: Vec<(usize, usize, &rune::SelectedText)> = texts
-                    .iter()
-                    .filter(|text| text.is_selected())
-                    .filter_map(|text| {
-                        let (block, row, col) =
-                            crate::screen::tables::parse_cell_read_key(text.key()?)?;
-
-                        (&block == id).then_some((row, col, text))
-                    })
-                    .collect();
-
-                if cells.is_empty() {
-                    continue;
-                }
-
-                if !out.is_empty() {
-                    out.push_str("\n\n");
-                }
-
-                out.push_str(&table_copy(block_text, &cells));
-                continue;
-            }
-
-            if let Some(text) = texts.iter().find(|text| {
-                text.is_selected()
-                    && text.key().and_then(|key| key.strip_prefix("read-")) == Some(id.as_str())
-            }) {
-                if !out.is_empty() {
-                    out.push_str("\n\n");
-                }
-
-                out.push_str(text.text());
-            }
-        }
-
-        (!out.is_empty()).then_some(out)
-    }
+    table_cells_markdown(block_text, &prepared)
 }
 
-fn table_copy(block_text: &str, cells: &[(usize, usize, &rune::SelectedText)]) -> String {
+pub(super) fn table_cells_markdown(
+    block_text: &str,
+    cells: &[(usize, usize, String, bool)],
+) -> String {
     let layout = parse_layout(block_text);
     let table = &layout.table;
     let cols = table.columns();
     let total = table.rows.len().max(1) * cols;
 
-    if cells.len() == total && cells.iter().all(|(_, _, text)| text.is_whole()) {
+    if cells.len() == total && cells.iter().all(|(_, _, _, whole)| *whole) {
         return block_text.to_string();
     }
 
-    if let [(row, col, text)] = cells {
-        return cell_slice(table, *row, *col, text);
+    if let [(_, _, slice, _)] = cells {
+        return slice.clone();
     }
 
     let mut partial = Table {
@@ -446,13 +410,13 @@ fn table_copy(block_text: &str, cells: &[(usize, usize, &rune::SelectedText)]) -
     };
     let mut header_selected = false;
 
-    for (row, col, text) in cells {
+    for (row, col, slice, _) in cells {
         if *row == 0 {
             header_selected = true;
         }
 
         if *row < partial.rows.len() && *col < cols {
-            partial.rows[*row][*col] = cell_slice(table, *row, *col, text);
+            partial.rows[*row][*col] = slice.clone();
         }
     }
 

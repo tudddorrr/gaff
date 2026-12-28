@@ -483,3 +483,95 @@ fn a_flat_quote_leaves_the_second_bar_alone() {
     assert!(drawn.line_layouts.is_empty());
     assert!(drawn.line_fills.is_empty());
 }
+
+fn block<'a>(kind: Block, text: &'a str) -> BlockText<'a> {
+    BlockText {
+        kind,
+        text,
+        depth: 0,
+        numbered: 0,
+        code_language: None,
+        title: None,
+        alt: None,
+    }
+}
+
+// Copying a block writes the same markdown the server derives for a model or a share.
+#[test]
+fn a_block_writes_its_markdown() {
+    let mut numbered = block(Block::Numbered, "three");
+    numbered.numbered = 3;
+
+    assert_eq!(block_markdown(&block(Block::Heading(2), "Head")), "## Head");
+    assert_eq!(block_markdown(&numbered), "3. three");
+
+    let mut nested = block(Block::Bullet, "one\ntwo");
+    nested.depth = 1;
+    assert_eq!(block_markdown(&nested), "  - one\ntwo");
+
+    assert_eq!(
+        block_markdown(&block(Block::Task(false), "open")),
+        "- [ ] open"
+    );
+    assert_eq!(
+        block_markdown(&block(Block::Task(true), "done")),
+        "- [x] done"
+    );
+    assert_eq!(
+        block_markdown(&block(Block::Quote, "Outer\n\nInner")),
+        "> Outer\n>\n> Inner"
+    );
+    assert_eq!(block_markdown(&block(Block::Divider, "")), "---");
+    assert_eq!(block_markdown(&block(Block::Text, "")), "");
+
+    let mut code = block(Block::Code, "let x = 1;");
+    code.code_language = Some("rust");
+    code.title = Some("main.rs");
+    assert_eq!(block_markdown(&code), "```rust main.rs\nlet x = 1;\n```");
+
+    let mut titled = block(Block::Code, "plain");
+    titled.title = Some("notes.txt");
+    assert_eq!(block_markdown(&titled), "```text notes.txt\nplain\n```");
+
+    let mut image = block(Block::Image, "https://example.test/a.png");
+    image.alt = Some("A shot");
+    assert_eq!(
+        block_markdown(&image),
+        "![A shot](https://example.test/a.png)"
+    );
+    assert_eq!(
+        block_markdown(&block(Block::Video, "https://youtu.be/x")),
+        "https://youtu.be/x"
+    );
+    assert_eq!(
+        block_markdown(&block(Block::Table, "| A |\n| --- |\n| B |")),
+        "| A |\n| --- |\n| B |"
+    );
+}
+
+// Blocks join with a blank line, adjacent list items with one newline, and blank blocks add one.
+#[test]
+fn block_markdown_joins_like_the_server() {
+    let pieces = vec![
+        (0, Block::Heading(1), "# Head".to_string()),
+        (1, Block::Bullet, "- one".to_string()),
+        (2, Block::Bullet, "- two".to_string()),
+        (4, Block::Text, "after".to_string()),
+    ];
+
+    assert_eq!(join_markdown(&pieces), "# Head\n\n- one\n- two\n\n\nafter");
+}
+
+// A slice that crosses two separate marks drops the closing and opening delimiters it cuts.
+#[test]
+fn a_partial_slice_drops_crossed_delimiters_on_both_sides() {
+    let text = "**a** plain **b**";
+    let read = block_read(Block::Text, text, &k());
+    let from = read.raw_at(text, 0);
+    let to = read.raw_end(text, "a plain b".len());
+
+    assert_eq!(
+        slice_markdown(text, read.delimiters(), from, to),
+        "a plain b"
+    );
+}

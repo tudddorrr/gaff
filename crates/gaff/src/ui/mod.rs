@@ -12,6 +12,7 @@ pub(crate) mod chat;
 mod divider;
 mod document_row;
 mod editor;
+pub(crate) mod editor_copy;
 mod editor_lists;
 mod editor_read;
 mod editor_table;
@@ -363,7 +364,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         if event.is_command('x') {
             let copied = tx
                 .text_selection()
-                .map(|selection| selection.text().to_string())
+                .and_then(|selection| editor_copy::selection_markdown_for(&s.blocks, selection))
                 .or_else(|| {
                     let text = s.restored_copy();
 
@@ -472,7 +473,7 @@ fn keep_shifted_selection(s: &mut Screen, tx: &mut Tx) {
     }
 
     s.restored_marks = marks;
-    s.restored_text = s.selection_text.clone();
+    s.restored_text = editor_copy::chosen_markdown(&s.blocks, &s.chosen);
     s.selection_hold = true;
 }
 
