@@ -8,13 +8,15 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, font, space};
 
 // The number each ordered item takes, counted per nesting level and restarted when a shallower
-// item or another kind interrupts its level.
+// item or another kind interrupts its level. An empty numbered item keeps its number and the count.
 pub(super) fn numbers(blocks: &[LiveBlock]) -> Vec<usize> {
     let mut numbers = vec![0usize; blocks.len()];
     let mut counters = [0usize; crate::screen::MAX_LIST_DEPTH as usize + 1];
 
     for (index, block) in blocks.iter().enumerate() {
-        if block.edit.text.trim().is_empty() || !block.kind.is_list() {
+        if block.kind != markdown::Block::Numbered
+            && (block.edit.text.trim().is_empty() || !block.kind.is_list())
+        {
             counters.fill(0);
             continue;
         }
@@ -114,18 +116,11 @@ pub(super) fn row_content(
                 .label(name)
                 .key(format!("check-{id}"))
         }
-        markdown::Block::Numbered => {
-            let mark = match block.edit.text.trim() {
-                "" => String::new(),
-                _ => ordered_mark(numbered, block.depth),
-            };
-
-            text(mark)
-                .font(theme::body_style(k))
-                .color(k.c.text_muted)
-                .max_lines(1)
-                .a11y_hidden()
-        }
+        markdown::Block::Numbered => text(ordered_mark(numbered, block.depth))
+            .font(theme::body_style(k))
+            .color(k.c.text_muted)
+            .max_lines(1)
+            .a11y_hidden(),
         _ => text(words::text(Message::BulletMark).into_owned())
             .font(theme::body_style(k))
             .color(k.c.text_muted)
@@ -308,43 +303,43 @@ mod tests {
     }
 
     #[test]
-    fn blank_numbered_items_clear_counters_like_markdown() {
-        let blocks = [("one", 0), ("", 0), ("three", 0)]
-            .into_iter()
-            .enumerate()
-            .map(|(at, (text, depth))| LiveBlock {
-                id: format!("b{}", at + 1),
-                kind: markdown::Block::Numbered,
-                raw_kind: None,
-                depth,
-                code_language: None,
-                title: None,
-                edit: rune::TextEdit::new(text),
-                region: None,
-                owner: None,
-                alt: None,
-            })
-            .collect::<Vec<_>>();
+    fn blank_numbered_items_keep_their_numbers_and_the_count() {
+        let build = |rows: &[(&str, u8, markdown::Block)]| {
+            rows.iter()
+                .enumerate()
+                .map(|(at, (text, depth, kind))| LiveBlock {
+                    id: format!("b{}", at + 1),
+                    kind: *kind,
+                    raw_kind: None,
+                    depth: *depth,
+                    code_language: None,
+                    title: None,
+                    edit: rune::TextEdit::new(*text),
+                    region: None,
+                    owner: None,
+                    alt: None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let numbered = markdown::Block::Numbered;
+        let bullet = markdown::Block::Bullet;
 
-        assert_eq!(numbers(&blocks), vec![1, 0, 1]);
+        let blocks = build(&[
+            ("one", 0, numbered),
+            ("", 0, numbered),
+            ("three", 0, numbered),
+        ]);
+        assert_eq!(numbers(&blocks), vec![1, 2, 3]);
 
-        let nested = [("one", 0), ("child", 1), ("", 1), ("two", 0)]
-            .into_iter()
-            .enumerate()
-            .map(|(at, (text, depth))| LiveBlock {
-                id: format!("b{}", at + 1),
-                kind: markdown::Block::Numbered,
-                raw_kind: None,
-                depth,
-                code_language: None,
-                title: None,
-                edit: rune::TextEdit::new(text),
-                region: None,
-                owner: None,
-                alt: None,
-            })
-            .collect::<Vec<_>>();
+        let nested = build(&[
+            ("one", 0, numbered),
+            ("child", 1, numbered),
+            ("", 1, numbered),
+            ("two", 0, numbered),
+        ]);
+        assert_eq!(numbers(&nested), vec![1, 1, 2, 2]);
 
-        assert_eq!(numbers(&nested), vec![1, 1, 0, 1]);
+        let broken = build(&[("one", 0, numbered), ("", 0, bullet), ("two", 0, numbered)]);
+        assert_eq!(numbers(&broken), vec![1, 0, 1]);
     }
 }
