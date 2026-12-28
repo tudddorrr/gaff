@@ -16,6 +16,8 @@ pub struct BlockDraw {
     // Each link's words and whole range in the block's own text, and the address it opens.
     pub links: Vec<(Range<usize>, Range<usize>, String)>,
     pub hidden: Vec<Range<usize>>,
+    // Each inline mark's opening and closing delimiter ranges, in the block's own bytes.
+    pub delimiters: Vec<(Range<usize>, bool)>,
     // What a range draws instead of its own bytes: the space an empty heading holds, drawn as a
     // zero-width space so it measures at the heading's size and shows nothing.
     pub shown: Vec<(Range<usize>, String)>,
@@ -29,6 +31,13 @@ impl BlockDraw {
         if at < to {
             self.hidden.push(at..to);
         }
+    }
+
+    pub(super) fn mark(&mut self, open: Range<usize>, close: Range<usize>) {
+        self.hide(open.start, open.end);
+        self.hide(close.start, close.end);
+        self.delimiters.push((open, true));
+        self.delimiters.push((close, false));
     }
 }
 

@@ -7,6 +7,7 @@ mod change_the_settings;
 mod close_tabs;
 mod connect_to_server;
 mod connect_trello;
+mod copy_as_markdown;
 mod delete_a_selection;
 mod edit_together;
 mod find_in_a_document;

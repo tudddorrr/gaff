@@ -518,7 +518,8 @@ impl Screen {
 
             if !self.restore_selection(&snapshot.chosen, tx) {
                 self.restored_marks = snapshot.marks;
-                self.restored_text = snapshot.text;
+                self.restored_text =
+                    crate::ui::editor_copy::chosen_markdown(&self.blocks, &snapshot.chosen);
             }
 
             self.menu_seen = (String::new(), 0, 0, String::new());
