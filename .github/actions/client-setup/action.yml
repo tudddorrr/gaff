@@ -9,15 +9,20 @@ runs:
   using: composite
   steps:
     - id: toolchain
+      name: read the pinned toolchain
       if: inputs.rust == 'true'
-      run: echo "version=$(awk -F'"' '/^channel/{print $2}' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      run: |
+        version=$(awk -F'"' '/^channel/{print $2}' rust-toolchain.toml)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
       shell: bash
     - uses: actions/cache@v6
+      name: restore the toolchain
       if: inputs.rust == 'true'
       with:
         path: ~/.rustup/toolchains/${{ steps.toolchain.outputs.version }}-*
         key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
-    - run: |
+    - name: install system packages and the toolchain
+      run: |
         set -e
 
         packages=(
@@ -29,7 +34,7 @@ runs:
           sudo apt-get install -y --no-install-recommends "${packages[@]}"
         }
 
-        install_packages || { sudo apt-get update && install_packages; } &
+        (install_packages || { sudo apt-get update && install_packages; }) &
         apt_pid=$!
 
         if [ "$INPUT_RUST" = true ]; then
@@ -48,6 +53,7 @@ runs:
       env:
         INPUT_RUST: ${{ inputs.rust }}
     - uses: jdx/mr-boxington-action@v1
+      name: restore the build cache
       if: inputs.rust == 'true'
       with:
         cache-key-suffix: ${{ github.job }}
