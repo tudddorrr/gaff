@@ -1,0 +1,15 @@
+name: server deps
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+      with:
+        package_json_file: server/package.json
+        cache: true
+        cache_dependency_path: server/pnpm-lock.yaml
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 26
+    - run: pnpm -C server install --frozen-lockfile
+      shell: bash
