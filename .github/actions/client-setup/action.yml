@@ -1,24 +1,53 @@
 name: client setup
 
 inputs:
-  components:
-    description: Rust components to add, such as rustfmt and clippy.
-    default: ""
+  rust:
+    description: Install the Rust toolchain and set up the build cache. Set to "false" for jobs that only run prebuilt test binaries.
+    default: "true"
 
 runs:
   using: composite
   steps:
-    - run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev lld \
-          libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev \
-          libasound2-dev libudev-dev liblzma-dev
+    - id: toolchain
+      if: inputs.rust == 'true'
+      run: echo "version=$(awk -F'"' '/^channel/{print $2}' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
       shell: bash
-    - run: |
-        echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
-        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
-      shell: bash
-    - uses: dtolnay/rust-toolchain@1.100.1
+    - uses: actions/cache@v6
+      if: inputs.rust == 'true'
       with:
-        components: ${{ inputs.components }}
+        path: ~/.rustup/toolchains/${{ steps.toolchain.outputs.version }}-*
+        key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+    - run: |
+        set -e
+
+        packages=(
+          build-essential pkg-config libssl-dev lld
+          libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev
+          libasound2-dev libudev-dev liblzma-dev
+        )
+        install_packages() {
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+        }
+
+        install_packages || { sudo apt-get update && install_packages; } &
+        apt_pid=$!
+
+        if [ "$INPUT_RUST" = true ]; then
+          {
+            echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld"
+            echo "CARGO_INCREMENTAL=0"
+            echo "CARGO_PROFILE_DEV_DEBUG=0"
+            echo "CARGO_TERM_COLOR=always"
+          } >> "$GITHUB_ENV"
+
+          rustup toolchain install --profile minimal --no-self-update --no-update --force-non-host
+        fi
+
+        wait "$apt_pid"
+      shell: bash
+      env:
+        INPUT_RUST: ${{ inputs.rust }}
     - uses: jdx/mr-boxington-action@v1
+      if: inputs.rust == 'true'
+      with:
+        cache-key-suffix: ${{ github.job }}

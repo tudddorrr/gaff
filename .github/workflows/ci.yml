@@ -35,14 +35,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/client-setup
-        with:
-          components: rustfmt, clippy
       - run: sh scripts/file-size.sh
       - run: cargo fmt --all --check
       - run: mbx clippy --locked -p gaff --all-targets -- -D warnings
 
+  client-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/client-setup
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - run: mbx nextest archive --locked -p gaff --archive-file gaff-tests.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gaff-tests
+          path: gaff-tests.tar.zst
+          retention-days: 1
+
   client:
     # The sync suite spawns the real server, so this job installs node and the server deps too.
+    needs: client-build
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -52,6 +67,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/client-setup
+        with:
+          rust: "false"
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: server/package.json
@@ -64,4 +81,9 @@ jobs:
         with:
           tool: nextest
       - run: pnpm -C server install --frozen-lockfile
-      - run: mbx nextest run --locked --no-fail-fast -p gaff --partition count:${{ matrix.shard }}/${{ strategy.job-total }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: gaff-tests
+      # Run cargo-nextest directly so the rustup cargo shim does not install the pinned toolchain
+      # for a job that compiles nothing.
+      - run: cargo-nextest nextest run --archive-file gaff-tests.tar.zst --workspace-remap . --no-fail-fast --partition count:${{ matrix.shard }}/${{ strategy.job-total }}
