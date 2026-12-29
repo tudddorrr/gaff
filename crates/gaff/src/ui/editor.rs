@@ -11,10 +11,10 @@ use crate::ui::markdown;
 use super::editor_copy;
 use super::editor_read::{copy_breaks, read, select_embed};
 
-// Takes a URL pasted over a selection that spans blocks, where no field holds the keyboard.
+// Takes a paste over a selection that spans blocks, where no field holds the keyboard.
 pub(super) fn root_paste(el: El) -> El {
     el.on_paste(|s: &mut Screen, text: &str, tx: &mut Tx| {
-        if s.paste_link_selection(text) {
+        if s.paste_link_selection(text) || s.paste_blocks(text, tx) {
             tx.instant();
         }
     })
@@ -473,8 +473,8 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
             .on_input_paste({
                 let id = id.clone();
 
-                move |s: &mut Screen, content: &rune::ClipboardContent, _: &mut rune::Tx| {
-                    s.paste_link_block(&id, content.text()) || s.paste_table(&id, content.text())
+                move |s: &mut Screen, content: &rune::ClipboardContent, tx: &mut rune::Tx| {
+                    s.paste_link_block(&id, content.text()) || s.paste_blocks(content.text(), tx)
                 }
             })
             .on_input_copy({

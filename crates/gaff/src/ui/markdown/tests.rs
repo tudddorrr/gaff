@@ -575,3 +575,89 @@ fn a_partial_slice_drops_crossed_delimiters_on_both_sides() {
         "a plain b"
     );
 }
+
+// Every markdown shape a paste names, and the block it becomes.
+#[test]
+fn a_pasted_markdown_line_becomes_the_block_it_names() {
+    let cases: [(&str, Block, &str); 17] = [
+        ("# Head", Block::Heading(1), "Head"),
+        ("### Deep", Block::Heading(3), "Deep"),
+        ("####### Seven", Block::Text, "####### Seven"),
+        ("- one", Block::Bullet, "one"),
+        ("1. one", Block::Numbered, "one"),
+        ("- [ ] open", Block::Task(false), "open"),
+        ("- [x] done", Block::Task(true), "done"),
+        ("- [ ]", Block::Task(false), ""),
+        ("> quoted", Block::Quote, "quoted"),
+        ("---", Block::Divider, ""),
+        ("**bold** words", Block::Text, "**bold** words"),
+        (
+            "![A shot](https://example.test/a.png)",
+            Block::Image,
+            "https://example.test/a.png",
+        ),
+        (
+            "| A |\n| --- |\n| B |",
+            Block::Table,
+            "| A |\n| --- |\n| B |",
+        ),
+        ("```\nplain\n```", Block::Code, "plain"),
+        (
+            "```rust main.rs\nfn main() {}\n```",
+            Block::Code,
+            "fn main() {}",
+        ),
+        ("one", Block::Text, "one"),
+        ("one\ntwo", Block::Text, "one"),
+    ];
+
+    for (markdown, kind, text) in cases {
+        let blocks = pasted_blocks(markdown);
+
+        assert!(!blocks.is_empty(), "{markdown:?} named no block");
+        assert_eq!(blocks[0].kind, kind, "{markdown:?} became the wrong kind");
+        assert_eq!(blocks[0].text, text, "{markdown:?} kept the wrong words");
+    }
+}
+
+#[test]
+fn a_pasted_fence_keeps_its_code_language_and_title() {
+    let with_language = &pasted_blocks("```rust main.rs\nfn main() {}\n```")[0];
+
+    assert_eq!(with_language.code_language.as_deref(), Some("rust"));
+    assert_eq!(with_language.title.as_deref(), Some("main.rs"));
+
+    let plain = &pasted_blocks("```text note\nx\n```")[0];
+
+    assert_eq!(plain.code_language, None);
+    assert_eq!(plain.title.as_deref(), Some("note"));
+}
+
+#[test]
+fn pasted_lines_split_where_a_block_starts_and_blank_lines_add_none() {
+    let blocks = pasted_blocks("Before.\n\n| A |\n| --- |\n| B |\n\nAfter.\n- one\n    - four");
+
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|block| (block.kind, block.depth))
+            .collect::<Vec<_>>(),
+        vec![
+            (Block::Text, 0),
+            (Block::Table, 0),
+            (Block::Text, 0),
+            (Block::Bullet, 0),
+            (Block::Bullet, 1),
+        ]
+    );
+    assert_eq!(blocks[1].text, "| A |\n| --- |\n| B |");
+}
+
+#[test]
+fn a_pasted_quote_keeps_its_lines_in_one_block() {
+    let blocks = pasted_blocks("> one\n> > two");
+
+    assert_eq!(blocks.len(), 1, "the quote split into more than one block");
+    assert_eq!(blocks[0].kind, Block::Quote);
+    assert_eq!(blocks[0].text, "one\n> two");
+}

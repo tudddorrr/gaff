@@ -28,6 +28,7 @@ mod lists;
 mod live_agent;
 mod notice;
 mod overlays;
+mod paste;
 mod room;
 mod search;
 mod slash;
