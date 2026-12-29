@@ -51,3 +51,4 @@ runs:
       if: inputs.rust == 'true'
       with:
         cache-key-suffix: ${{ github.job }}
+        cache-generation: v2
