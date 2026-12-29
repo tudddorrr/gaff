@@ -149,6 +149,43 @@ fn a_document_link_picks_a_document_opens_it_and_edits_it() {
         "Apply left the link prompt standing"
     );
 
+    // New words on a document link keep the document's address and its title.
+    test.move_cursor(on_link);
+    eventually(&mut test, "the document link card again", |screen| {
+        screen.contains(text(Message::CopyLink).as_ref())
+    });
+    test.move_cursor((card.0 + card.2 / 2.0, card.1 + card.3 / 2.0));
+    settle(&mut test);
+    press_label(&mut test, text(Message::Edit).as_ref());
+    eventually(&mut test, "the link prompt for the words", |screen| {
+        screen.contains(text(Message::Apply).as_ref())
+    });
+    assert_eq!(
+        support::field_text(&mut test, text(Message::LinkText).as_ref()).as_deref(),
+        Some("gamma"),
+        "editing a document link did not open on the link's words"
+    );
+    test.press_key(Key::Tab);
+    support::keyboard_on(&mut test, "link-text", "the link words");
+    let select_all: rune::Chord = "mod+a".parse().expect("the select all chord");
+    support::press_keys(&mut test, select_all);
+    test.write_text("the plan");
+    test.press_key(Key::Enter);
+    settle(&mut test);
+    assert_eq!(
+        support::markdown(&test.inner.state),
+        format!("[the plan]({url})"),
+        "new words changed the document link's address"
+    );
+    assert!(
+        test.inner
+            .state
+            .documents
+            .iter()
+            .any(|document| document.title == "Release notes"),
+        "new words renamed the document"
+    );
+
     // Pressing the document row also keeps the address.
     test.move_cursor(on_link);
     eventually(&mut test, "the document link card again", |screen| {
@@ -168,7 +205,7 @@ fn a_document_link_picks_a_document_opens_it_and_edits_it() {
     settle(&mut test);
     assert_eq!(
         support::markdown(&test.inner.state),
-        format!("[gamma]({url})"),
+        format!("[the plan]({url})"),
         "a press on the document row wrote the title instead of the address"
     );
 
