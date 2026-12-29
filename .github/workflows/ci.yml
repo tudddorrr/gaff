@@ -29,22 +29,29 @@ jobs:
       - run: pnpm -C server test
       - run: pnpm -C server build
 
+  client-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/client-setup
+        with:
+          components: rustfmt, clippy
+      - run: sh scripts/file-size.sh
+      - run: cargo fmt --all --check
+      - run: mbx clippy --locked -p gaff --all-targets -- -D warnings
+
   client:
     # The sync suite spawns the real server, so this job installs node and the server deps too.
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # lld links a test binary in a fraction of the time GNU ld takes.
-      RUSTFLAGS: -C link-arg=-fuse-ld=lld
-      CARGO_INCREMENTAL: "0"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      # The Linux build deps the client and lld need.
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev lld \
-            libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev \
-            libasound2-dev libudev-dev liblzma-dev
+      - uses: ./.github/actions/client-setup
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: server/package.json
@@ -53,12 +60,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: taiki-e/install-action@v2
         with:
-          components: rustfmt, clippy
-      - uses: jdx/mr-boxington-action@v1
+          tool: nextest
       - run: pnpm -C server install --frozen-lockfile
-      - run: sh scripts/file-size.sh
-      - run: cargo fmt --all --check
-      - run: mbx clippy --locked -p gaff --all-targets -- -D warnings
-      - run: mbx test --locked -p gaff
+      - run: mbx nextest run --locked --no-fail-fast -p gaff --partition count:${{ matrix.shard }}/${{ strategy.job-total }}
