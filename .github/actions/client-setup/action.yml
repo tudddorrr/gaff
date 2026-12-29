@@ -1,0 +1,24 @@
+name: client setup
+
+inputs:
+  components:
+    description: Rust components to add, such as rustfmt and clippy.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev lld \
+          libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev \
+          libasound2-dev libudev-dev liblzma-dev
+      shell: bash
+    - run: |
+        echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+      shell: bash
+    - uses: dtolnay/rust-toolchain@1.100.1
+      with:
+        components: ${{ inputs.components }}
+    - uses: jdx/mr-boxington-action@v1
