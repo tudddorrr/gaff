@@ -14,15 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: server/package.json
-          cache: true
-          cache_dependency_path: server/pnpm-lock.yaml
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-      - run: pnpm -C server install --frozen-lockfile
+      - uses: ./.github/actions/server-deps
       - run: pnpm -C server lint
       - run: pnpm -C server fmt
       - run: pnpm -C server typecheck
@@ -35,9 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/client-setup
-      - run: sh scripts/file-size.sh
-      - run: cargo fmt --all --check
-      - run: mbx clippy --locked -p gaff --all-targets -- -D warnings
+      - name: check file sizes
+        run: sh scripts/file-size.sh
+      - name: check formatting
+        run: cargo fmt --all --check
+      - name: run clippy
+        run: mbx clippy --locked -p gaff --all-targets -- -D warnings
 
   client-build:
     runs-on: ubuntu-latest
@@ -45,11 +40,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/client-setup
-      - uses: taiki-e/install-action@v2
+      - name: install nextest
+        uses: taiki-e/install-action@v2
         with:
           tool: nextest
-      - run: mbx nextest archive --locked -p gaff --archive-file gaff-tests.tar.zst
-      - uses: actions/upload-artifact@v7
+      - name: build the test archive
+        run: mbx nextest archive --locked -p gaff --archive-file gaff-tests.tar.zst
+      - name: upload the test archive
+        uses: actions/upload-artifact@v7
         with:
           name: gaff-tests
           path: gaff-tests.tar.zst
@@ -66,24 +64,20 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/client-setup
+      - name: set up the client runtime
+        uses: ./.github/actions/client-setup
         with:
           rust: "false"
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: server/package.json
-          cache: true
-          cache_dependency_path: server/pnpm-lock.yaml
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-      - uses: taiki-e/install-action@v2
+      - uses: ./.github/actions/server-deps
+      - name: install nextest
+        uses: taiki-e/install-action@v2
         with:
           tool: nextest
-      - run: pnpm -C server install --frozen-lockfile
-      - uses: actions/download-artifact@v8
+      - name: download the test archive
+        uses: actions/download-artifact@v8
         with:
           name: gaff-tests
       # Run cargo-nextest directly so the rustup cargo shim does not install the pinned toolchain
       # for a job that compiles nothing.
-      - run: cargo-nextest nextest run --archive-file gaff-tests.tar.zst --workspace-remap . --no-fail-fast --partition count:${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: run the test shard
+        run: cargo-nextest nextest run --archive-file gaff-tests.tar.zst --workspace-remap . --no-fail-fast --partition count:${{ matrix.shard }}/${{ strategy.job-total }}
