@@ -624,7 +624,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
             .as_ref()
             .map(|block| blocks::title::key(block)),
         false if s.code_language.is_some() => Some(blocks::code_language::FIELD_KEY.to_string()),
-        false if s.linking.is_some() => Some("link-url".to_string()),
+        false if s.linking.is_some() => Some(blocks::link::URL_KEY.to_string()),
         false if pending.is_some() && !s.focus_title && s.renaming.is_none() => pending.clone(),
         false => None,
     };
@@ -633,12 +633,14 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         // The palette owns the keyboard while it shows, even if the mark that opened it holds
         // focus. The document's fields only take it when nothing else has, so they never steal.
         // A block field's inner editor carries its own key, so the path is what names it.
-        let held = tx
-            .focused_path()
-            .is_some_and(|path| path.contains(key.as_str()));
+        // The link prompt's two fields share the keyboard, so a Tab to the words is not taken back.
+        let held = tx.focused_path().is_some_and(|path| {
+            path.contains(key.as_str())
+                || (key == blocks::link::URL_KEY && path.contains(blocks::link::TEXT_KEY))
+        });
         let free = key == search::FIELD_KEY
             || key == blocks::code_language::FIELD_KEY
-            || key == "link-url"
+            || key == blocks::link::URL_KEY
             || s.code_title_block.is_some()
             || tx.focused().is_none()
             || s.pending_focus.is_some();

@@ -9,6 +9,9 @@ use crate::theme::{self, space, stroke};
 use super::place_menu;
 use crate::ui::document_row;
 
+pub(crate) const URL_KEY: &str = "link-url";
+pub(crate) const TEXT_KEY: &str = "link-text";
+
 // The link box the Link mark opens for the words the selection covers.
 pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
     let linking = s.linking.as_ref()?;
@@ -24,6 +27,10 @@ pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
     };
     let height = space::LG * 2.0
         + field
+        + match linking.words.is_some() {
+            true => space::MD + field,
+            false => 0.0,
+        }
         + space::MD
         + actions
         + match searching {
@@ -58,18 +65,32 @@ pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
         .on_edit(|s: &mut Screen| &mut s.linking.as_mut().expect("the link prompt is open").url)
         .on_key_preview(|s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx| keys(s, event, tx))
         .build(k)
-        .key("link-url")
+        .key(URL_KEY)
         .no_focus_ring();
-    let field_box = col()
-        .key("link-field")
-        .w_full()
-        .gap(space::SM)
-        .child(
-            text(words::text(Message::Link).into_owned())
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base),
-        )
-        .child(input);
+    let field_box = labelled(k, "link-field", Message::Link, input);
+    let words_box = linking.words.as_ref().map(|kept| {
+        let input = TextInput::new(&kept.text)
+            .label(words::text(Message::LinkText).into_owned())
+            .placeholder(kept.hint.clone().unwrap_or_default())
+            .width(None)
+            .height(theme::ROW_HEIGHT)
+            .on_edit(|s: &mut Screen| {
+                &mut s
+                    .linking
+                    .as_mut()
+                    .and_then(|linking| linking.words.as_mut())
+                    .expect("the link prompt is open")
+                    .text
+            })
+            .on_key_preview(|s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx| {
+                keys(s, event, tx)
+            })
+            .build(k)
+            .key(TEXT_KEY)
+            .no_focus_ring();
+
+        labelled(k, "link-words", Message::LinkText, input)
+    });
     let cancel = Button::new(words::text(Message::Cancel).into_owned())
         .variant(ButtonVariant::Ghost)
         .on_press(|s: &mut Screen| s.cancel_link())
@@ -91,6 +112,10 @@ pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
         .gap(space::MD)
         .transition(rune::Transition::none())
         .child(field_box);
+
+    if let Some(words_box) = words_box {
+        card = card.child(words_box);
+    }
 
     if searching {
         match hits.is_empty() {
@@ -143,6 +168,20 @@ pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El
                 .children([cancel, apply]),
         ),
     )
+}
+
+// One label over one field of the prompt.
+fn labelled(k: &Kit, key: &str, label: Message, input: El) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .gap(space::SM)
+        .child(
+            text(words::text(label).into_owned())
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base),
+        )
+        .child(input)
 }
 
 fn keys(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx) -> bool {

@@ -24,6 +24,7 @@ mod connectors;
 mod editing;
 mod editor;
 mod find;
+mod linking;
 mod lists;
 mod live_agent;
 mod notice;
@@ -69,9 +70,17 @@ pub struct HoveredLink {
     pub rect: [f32; 4],
 }
 
+/// The words a link carries in the prompt, and the words it keeps when the field is left empty.
+pub struct LinkWords {
+    pub text: TextEdit,
+    // Empty when the pieces keep their own words, as a selection of several links does.
+    pub hint: Option<String>,
+}
+
 /// The link a selection waits for: the words it will wrap, and the address typed for it.
 pub struct Linking {
     pub url: TextEdit,
+    pub words: Option<LinkWords>,
     pub pieces: Vec<Chosen>,
     // The link's left edge, top and bottom in window points.
     pub anchor: Option<(f32, f32, f32)>,
