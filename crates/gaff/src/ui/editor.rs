@@ -8,9 +8,10 @@ use crate::theme::{self, font, space, stroke};
 use crate::ui::blocks;
 use crate::ui::markdown;
 
+use super::editor_copy;
 use super::editor_read::{copy_breaks, read, select_embed};
 
-// Takes an image or a URL pasted where no field holds the keyboard.
+// Takes an image, a URL or a paste over a selection that spans blocks where no field holds the keyboard.
 pub(super) fn root_paste(el: El) -> El {
     el.on_paste_content(
         |s: &mut Screen, content: &rune::ClipboardContent, tx: &mut Tx| {
@@ -22,7 +23,7 @@ pub(super) fn root_paste(el: El) -> El {
                 return;
             }
 
-            if s.paste_link_selection(content.text()) {
+            if s.paste_link_selection(content.text()) || s.paste_blocks(content.text(), tx) {
                 tx.instant();
             }
         },
@@ -40,12 +41,7 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
     }
 
     let numbers = super::editor_lists::numbers(&s.blocks);
-    let copy_blocks = s
-        .blocks
-        .iter()
-        .map(|block| (block.id.clone(), block.kind, block.edit.text.clone()))
-        .collect();
-    let copy_source = super::editor_table::copy_source(copy_blocks);
+    let copy_source = editor_copy::copy_source(editor_copy::snapshot(&s.blocks));
 
     let mut views: Vec<El> = Vec::with_capacity(s.blocks.len());
     let mut starts: Vec<usize> = Vec::with_capacity(s.blocks.len());
@@ -514,8 +510,13 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                         return true;
                     }
 
-                    s.paste_link_block(&id, content.text()) || s.paste_table(&id, content.text())
+                    s.paste_link_block(&id, content.text()) || s.paste_blocks(content.text(), tx)
                 }
+            })
+            .on_input_copy({
+                let id = id.clone();
+
+                move |s: &mut Screen, _: bool, _: &mut rune::Tx| editor_copy::field_copy(s, &id)
             })
             .on_key_preview({
                 let id = id.clone();

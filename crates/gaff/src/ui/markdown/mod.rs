@@ -6,16 +6,20 @@ mod draw;
 mod inline;
 mod marks;
 mod parse;
+mod paste;
 mod read;
 pub mod table;
 #[cfg(test)]
 mod tests;
+mod write;
 
 pub use draw::*;
 pub use marks::*;
 pub use parse::*;
+pub use paste::{PastedBlock, pasted_blocks};
 pub use read::*;
 pub use table::{Table, parse_layout};
+pub use write::{BlockText, blank, block_markdown, join_markdown, slice_markdown};
 
 use parse::prefix;
 

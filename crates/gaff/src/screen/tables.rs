@@ -2,9 +2,7 @@ use rune::{Key, KeyEvent, Tx};
 
 use super::*;
 use crate::keys;
-use crate::ui::markdown::table::{
-    Table, cell_offset_to_raw, parse_layout, parse_separator, raw_offset_to_cell,
-};
+use crate::ui::markdown::table::{Table, cell_offset_to_raw, parse_layout, raw_offset_to_cell};
 
 #[derive(Clone)]
 pub struct TableEdit {
@@ -46,69 +44,6 @@ fn cell_text(table: &Table, row: usize, col: usize) -> String {
         .and_then(|row| row.get(col))
         .cloned()
         .unwrap_or_default()
-}
-
-fn looks_table_row(line: &str) -> bool {
-    let line = line.trim();
-
-    !line.is_empty() && line.contains('|')
-}
-
-// The block pieces a pasted table brings with it, or none when the text holds no table.
-pub(crate) fn paste_pieces(text: &str) -> Option<Vec<(Block, String)>> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut pieces: Vec<(Block, String)> = Vec::new();
-    let mut prose: Vec<&str> = Vec::new();
-    let mut found = false;
-    let mut at = 0;
-
-    let flush = |prose: &mut Vec<&str>, pieces: &mut Vec<(Block, String)>| {
-        if prose.is_empty() {
-            return;
-        }
-
-        let joined = prose.join("\n");
-        let trimmed = joined.trim_matches('\n');
-
-        if !trimmed.trim().is_empty() {
-            pieces.push((Block::Text, trimmed.to_string()));
-        }
-
-        prose.clear();
-    };
-
-    while at < lines.len() {
-        let line = lines[at];
-
-        if looks_table_row(line)
-            && lines
-                .get(at + 1)
-                .is_some_and(|next| parse_separator(next).is_some())
-        {
-            let mut end = at + 2;
-
-            while end < lines.len() && looks_table_row(lines[end]) {
-                end += 1;
-            }
-
-            let raw = lines[at..end].join("\n");
-
-            flush(&mut prose, &mut pieces);
-            let table = Table::parse(&raw);
-
-            pieces.push((Block::Table, table.serialize()));
-            found = true;
-            at = end;
-            continue;
-        }
-
-        prose.push(line);
-        at += 1;
-    }
-
-    flush(&mut prose, &mut pieces);
-
-    found.then_some(pieces)
 }
 
 impl Screen {
@@ -703,88 +638,6 @@ impl Screen {
         }
 
         None
-    }
-
-    pub fn paste_table(&mut self, id: &str, text: &str) -> bool {
-        let Some(index) = self
-            .blocks
-            .iter()
-            .position(|block| block.id == id && block.kind == Block::Text)
-        else {
-            return false;
-        };
-        let Some(pieces) = paste_pieces(text) else {
-            return false;
-        };
-        let block = &self.blocks[index];
-        let len = block.edit.text.len();
-        let (a, b) = (
-            block.edit.anchor.min(block.edit.focus).min(len),
-            block.edit.anchor.max(block.edit.focus).min(len),
-        );
-        let before = block.edit.text[..a].trim_end().to_string();
-        let after = block.edit.text[b..].trim_start().to_string();
-        let mut specs: Vec<(Block, String)> = Vec::new();
-
-        if !before.trim().is_empty() {
-            specs.push((Block::Text, before));
-        }
-
-        specs.extend(pieces);
-
-        if !after.trim().is_empty() {
-            specs.push((Block::Text, after));
-        }
-
-        let old_id = self.blocks[index].id.clone();
-        let mut replacement = Vec::with_capacity(specs.len());
-        let mut first = true;
-
-        for (kind, text) in specs {
-            let block_id = match first {
-                true => old_id.clone(),
-                false => self.new_block_id(),
-            };
-
-            first = false;
-            let mut edit = TextEdit::new(&text);
-            let len = edit.text.len();
-
-            edit.set_caret(len);
-            replacement.push(LiveBlock {
-                id: block_id,
-                kind,
-                raw_kind: None,
-                depth: 0,
-                code_language: None,
-                title: None,
-                edit,
-                region: None,
-                owner: None,
-                alt: None,
-                width: None,
-            });
-        }
-
-        self.blocks.splice(index..=index, replacement);
-
-        if let Some((_table_at, table_id)) = self
-            .blocks
-            .iter()
-            .enumerate()
-            .skip(index)
-            .find(|(_, block)| block.kind == Block::Table)
-            .map(|(at, block)| (at, block.id.clone()))
-        {
-            self.focus_table_cell(&table_id, 0, 0, Some(0));
-        }
-
-        self.chosen.clear();
-        self.menu_closed = true;
-        self.menu_ready = false;
-        self.menu_spot.set(None);
-
-        true
     }
 }
 

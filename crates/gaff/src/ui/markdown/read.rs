@@ -17,8 +17,9 @@ pub struct BlockRead {
     // Each link's words in the read text, its whole range in the block's text, and its address.
     pub links: Vec<(Range<usize>, Range<usize>, String)>,
     // The raw byte ranges the read text leaves out, so a press can be put back on the block's
-    // own text.
+    // own text, and the inline mark delimiters with whether each opens or closes its mark.
     hidden: Vec<Range<usize>>,
+    delimiters: Vec<(Range<usize>, bool)>,
     raw_len: usize,
     pub line_layouts: Vec<LineLayout>,
     pub line_fills: Vec<LineFill>,
@@ -83,6 +84,11 @@ impl BlockRead {
         raw.saturating_sub(hidden)
     }
 
+    /// Each inline mark delimiter with whether it opens or closes its mark, in raw bytes.
+    pub fn delimiters(&self) -> &[(Range<usize>, bool)] {
+        &self.delimiters
+    }
+
     /// Whether the raw range touches bytes the read text leaves out.
     pub fn contains_hidden(&self, raw: Range<usize>) -> bool {
         self.hidden
@@ -143,6 +149,7 @@ pub fn block_read_code_language(
             strikes: drawn.strikes,
             links: drawn.links,
             hidden: Vec::new(),
+            delimiters: Vec::new(),
             raw_len: text.len(),
             line_layouts: drawn.line_layouts,
             line_fills: drawn.line_fills,
@@ -168,6 +175,7 @@ pub fn block_read_code_language(
         strikes: Vec::new(),
         links: Vec::new(),
         hidden,
+        delimiters: drawn.delimiters,
         raw_len: text.len(),
         line_layouts: drawn.line_layouts,
         line_fills: Vec::new(),

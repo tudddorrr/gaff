@@ -483,3 +483,181 @@ fn a_flat_quote_leaves_the_second_bar_alone() {
     assert!(drawn.line_layouts.is_empty());
     assert!(drawn.line_fills.is_empty());
 }
+
+fn block<'a>(kind: Block, text: &'a str) -> BlockText<'a> {
+    BlockText {
+        kind,
+        text,
+        depth: 0,
+        numbered: 0,
+        code_language: None,
+        title: None,
+        alt: None,
+    }
+}
+
+// Copying a block writes the same markdown the server derives for a model or a share.
+#[test]
+fn a_block_writes_its_markdown() {
+    let mut numbered = block(Block::Numbered, "three");
+    numbered.numbered = 3;
+
+    assert_eq!(block_markdown(&block(Block::Heading(2), "Head")), "## Head");
+    assert_eq!(block_markdown(&numbered), "3. three");
+
+    let mut nested = block(Block::Bullet, "one\ntwo");
+    nested.depth = 1;
+    assert_eq!(block_markdown(&nested), "  - one\ntwo");
+
+    assert_eq!(
+        block_markdown(&block(Block::Task(false), "open")),
+        "- [ ] open"
+    );
+    assert_eq!(
+        block_markdown(&block(Block::Task(true), "done")),
+        "- [x] done"
+    );
+    assert_eq!(
+        block_markdown(&block(Block::Quote, "Outer\n\nInner")),
+        "> Outer\n>\n> Inner"
+    );
+    assert_eq!(block_markdown(&block(Block::Divider, "")), "---");
+    assert_eq!(block_markdown(&block(Block::Text, "")), "");
+
+    let mut code = block(Block::Code, "let x = 1;");
+    code.code_language = Some("rust");
+    code.title = Some("main.rs");
+    assert_eq!(block_markdown(&code), "```rust main.rs\nlet x = 1;\n```");
+
+    let mut titled = block(Block::Code, "plain");
+    titled.title = Some("notes.txt");
+    assert_eq!(block_markdown(&titled), "```text notes.txt\nplain\n```");
+
+    let mut image = block(Block::Image, "https://example.test/a.png");
+    image.alt = Some("A shot");
+    assert_eq!(
+        block_markdown(&image),
+        "![A shot](https://example.test/a.png)"
+    );
+    assert_eq!(
+        block_markdown(&block(Block::Video, "https://youtu.be/x")),
+        "https://youtu.be/x"
+    );
+    assert_eq!(
+        block_markdown(&block(Block::Table, "| A |\n| --- |\n| B |")),
+        "| A |\n| --- |\n| B |"
+    );
+}
+
+// Blocks join with a blank line, adjacent list items with one newline, and blank blocks add one.
+#[test]
+fn block_markdown_joins_like_the_server() {
+    let pieces = vec![
+        (0, Block::Heading(1), "# Head".to_string()),
+        (1, Block::Bullet, "- one".to_string()),
+        (2, Block::Bullet, "- two".to_string()),
+        (4, Block::Text, "after".to_string()),
+    ];
+
+    assert_eq!(join_markdown(&pieces), "# Head\n\n- one\n- two\n\n\nafter");
+}
+
+// A slice that crosses two separate marks drops the closing and opening delimiters it cuts.
+#[test]
+fn a_partial_slice_drops_crossed_delimiters_on_both_sides() {
+    let text = "**a** plain **b**";
+    let read = block_read(Block::Text, text, &k());
+    let from = read.raw_at(text, 0);
+    let to = read.raw_end(text, "a plain b".len());
+
+    assert_eq!(
+        slice_markdown(text, read.delimiters(), from, to),
+        "a plain b"
+    );
+}
+
+// Every markdown shape a paste names, and the block it becomes.
+#[test]
+fn a_pasted_markdown_line_becomes_the_block_it_names() {
+    let cases: [(&str, Block, &str); 17] = [
+        ("# Head", Block::Heading(1), "Head"),
+        ("### Deep", Block::Heading(3), "Deep"),
+        ("####### Seven", Block::Text, "####### Seven"),
+        ("- one", Block::Bullet, "one"),
+        ("1. one", Block::Numbered, "one"),
+        ("- [ ] open", Block::Task(false), "open"),
+        ("- [x] done", Block::Task(true), "done"),
+        ("- [ ]", Block::Task(false), ""),
+        ("> quoted", Block::Quote, "quoted"),
+        ("---", Block::Divider, ""),
+        ("**bold** words", Block::Text, "**bold** words"),
+        (
+            "![A shot](https://example.test/a.png)",
+            Block::Image,
+            "https://example.test/a.png",
+        ),
+        (
+            "| A |\n| --- |\n| B |",
+            Block::Table,
+            "| A |\n| --- |\n| B |",
+        ),
+        ("```\nplain\n```", Block::Code, "plain"),
+        (
+            "```rust main.rs\nfn main() {}\n```",
+            Block::Code,
+            "fn main() {}",
+        ),
+        ("one", Block::Text, "one"),
+        ("one\ntwo", Block::Text, "one"),
+    ];
+
+    for (markdown, kind, text) in cases {
+        let blocks = pasted_blocks(markdown);
+
+        assert!(!blocks.is_empty(), "{markdown:?} named no block");
+        assert_eq!(blocks[0].kind, kind, "{markdown:?} became the wrong kind");
+        assert_eq!(blocks[0].text, text, "{markdown:?} kept the wrong words");
+    }
+}
+
+#[test]
+fn a_pasted_fence_keeps_its_code_language_and_title() {
+    let with_language = &pasted_blocks("```rust main.rs\nfn main() {}\n```")[0];
+
+    assert_eq!(with_language.code_language.as_deref(), Some("rust"));
+    assert_eq!(with_language.title.as_deref(), Some("main.rs"));
+
+    let plain = &pasted_blocks("```text note\nx\n```")[0];
+
+    assert_eq!(plain.code_language, None);
+    assert_eq!(plain.title.as_deref(), Some("note"));
+}
+
+#[test]
+fn pasted_lines_split_where_a_block_starts_and_blank_lines_add_none() {
+    let blocks = pasted_blocks("Before.\n\n| A |\n| --- |\n| B |\n\nAfter.\n- one\n    - four");
+
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|block| (block.kind, block.depth))
+            .collect::<Vec<_>>(),
+        vec![
+            (Block::Text, 0),
+            (Block::Table, 0),
+            (Block::Text, 0),
+            (Block::Bullet, 0),
+            (Block::Bullet, 1),
+        ]
+    );
+    assert_eq!(blocks[1].text, "| A |\n| --- |\n| B |");
+}
+
+#[test]
+fn a_pasted_quote_keeps_its_lines_in_one_block() {
+    let blocks = pasted_blocks("> one\n> > two");
+
+    assert_eq!(blocks.len(), 1, "the quote split into more than one block");
+    assert_eq!(blocks[0].kind, Block::Quote);
+    assert_eq!(blocks[0].text, "one\n> two");
+}

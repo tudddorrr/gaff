@@ -12,6 +12,7 @@ pub(crate) mod chat;
 mod divider;
 mod document_row;
 mod editor;
+pub(crate) mod editor_copy;
 mod editor_lists;
 mod editor_read;
 mod editor_table;
@@ -367,7 +368,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         if event.is_command('x') {
             let copied = tx
                 .text_selection()
-                .map(|selection| selection.text().to_string())
+                .and_then(|selection| editor_copy::selection_markdown_for(&s.blocks, selection))
                 .or_else(|| {
                     let text = s.restored_copy();
 
@@ -474,7 +475,7 @@ fn keep_shifted_selection(s: &mut Screen, tx: &mut Tx) {
     }
 
     s.restored_marks = marks;
-    s.restored_text = s.selection_text.clone();
+    s.restored_text = editor_copy::chosen_markdown(&s.blocks, &s.chosen);
     s.selection_hold = true;
 }
 
@@ -625,7 +626,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
             .as_ref()
             .map(|block| blocks::title::key(block)),
         false if s.code_language.is_some() => Some(blocks::code_language::FIELD_KEY.to_string()),
-        false if s.linking.is_some() => Some("link-url".to_string()),
+        false if s.linking.is_some() => Some(blocks::link::URL_KEY.to_string()),
         false if pending.is_some() && !s.focus_title && s.renaming.is_none() => pending.clone(),
         false => None,
     };
@@ -634,12 +635,11 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         // The palette owns the keyboard while it shows, even if the mark that opened it holds
         // focus. The document's fields only take it when nothing else has, so they never steal.
         // A block field's inner editor carries its own key, so the path is what names it.
-        let held = tx
-            .focused_path()
-            .is_some_and(|path| path.contains(key.as_str()));
+        // The link prompt's two fields share the keyboard, so a Tab to the words is not taken back.
+        let held = blocks::link::holds_key(tx.focused_path(), key.as_str());
         let free = key == search::FIELD_KEY
             || key == blocks::code_language::FIELD_KEY
-            || key == "link-url"
+            || key == blocks::link::URL_KEY
             || s.code_title_block.is_some()
             || tx.focused().is_none()
             || s.pending_focus.is_some();

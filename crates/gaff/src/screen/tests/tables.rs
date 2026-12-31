@@ -252,9 +252,11 @@ fn pasting_a_markdown_table_turns_the_paragraph_into_a_table_block() {
         width: None,
     }];
 
-    assert!(s.paste_table(
-        "b1",
-        "| Area | State |\n| :--- | ---: |\n| Blocks | Shipped |"
+    s.focused_block = Some("b1".to_string());
+
+    assert!(s.paste_blocks(
+        "| Area | State |\n| :--- | ---: |\n| Blocks | Shipped |",
+        &mut rune::Tx::default()
     ));
     assert_eq!(s.blocks.len(), 1);
     assert_eq!(s.blocks[0].kind, Block::Table);
@@ -282,7 +284,9 @@ fn pasting_a_markdown_table_turns_the_paragraph_into_a_table_block() {
         width: None,
     }];
 
-    assert!(s.paste_table("b2", pasted));
+    s.focused_block = Some("b2".to_string());
+
+    assert!(s.paste_blocks(pasted, &mut rune::Tx::default()));
     assert_eq!(
         s.blocks.iter().map(|block| block.kind).collect::<Vec<_>>(),
         vec![Block::Text, Block::Table, Block::Text]

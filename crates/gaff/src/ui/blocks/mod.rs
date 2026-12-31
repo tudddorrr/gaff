@@ -9,7 +9,7 @@ use crate::ui::markdown::{self, Block};
 
 pub(crate) mod code_language;
 mod keys;
-mod link;
+pub(crate) mod link;
 mod selection;
 mod slash;
 pub(crate) mod title;

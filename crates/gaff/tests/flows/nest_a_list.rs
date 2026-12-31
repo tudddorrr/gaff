@@ -383,7 +383,7 @@ fn selected_list_items_shift_and_unshift_together() {
         2,
         "selection kept after Shift+Tab"
     );
-    assert_eq!(test.inner.state.restored_copy(), "two\n\nthree");
+    assert_eq!(test.inner.state.restored_copy(), "- two\n- three");
 
     let marks: Vec<String> = test
         .inner
@@ -598,7 +598,7 @@ fn selected_nested_items_outdent_with_shift_tab_and_keep_the_selection() {
         2,
         "selection kept after Shift+Tab"
     );
-    assert_eq!(test.inner.state.restored_copy(), "two\n\nthree");
+    assert_eq!(test.inner.state.restored_copy(), "- two\n- three");
     assert_eq!(
         test.inner.state.restored_marks().len(),
         2,
@@ -661,7 +661,7 @@ fn outdenting_selected_deep_items_keeps_their_selection_inside_the_parent_list()
         2,
         "selection kept after Shift+Tab"
     );
-    assert_eq!(test.inner.state.restored_copy(), "one\n\ntwo");
+    assert_eq!(test.inner.state.restored_copy(), "  - one\n  - two");
 
     let marks: Vec<String> = test
         .inner

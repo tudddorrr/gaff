@@ -233,8 +233,7 @@ pub(super) fn inline(line: &str, from: usize, k: &Kit, out: &mut BlockDraw) {
                             .bg(k.c.layer_02, space::XXS)
                             .color(k.c.text_base),
                     );
-                    out.hide(start, inner_start);
-                    out.hide(inner_end, from + found.end);
+                    out.mark(start..inner_start, inner_end..from + found.end);
                 }
                 TokenKind::Emphasis {
                     run,
@@ -251,16 +250,17 @@ pub(super) fn inline(line: &str, from: usize, k: &Kit, out: &mut BlockDraw) {
                     };
 
                     out.spans.push(styled);
-                    out.hide(start, inner_start);
-                    out.hide(from + close, from + found.end);
+                    out.mark(start..inner_start, from + close..from + found.end);
                     inline(inner, inner_start, k, out);
                 }
                 TokenKind::Strike { inner, inner_at } => {
                     let inner_start = from + inner_at;
 
                     out.strikes.push(inner_start..inner_start + inner.len());
-                    out.hide(start, inner_start);
-                    out.hide(inner_start + inner.len(), from + found.end);
+                    out.mark(
+                        start..inner_start,
+                        inner_start + inner.len()..from + found.end,
+                    );
                     inline(inner, inner_start, k, out);
                 }
                 TokenKind::Underline { inner, inner_at } => {
@@ -269,8 +269,10 @@ pub(super) fn inline(line: &str, from: usize, k: &Kit, out: &mut BlockDraw) {
                     out.spans.push(
                         Span::new(inner_start, inner_start + inner.len()).underline(k.c.text_base),
                     );
-                    out.hide(start, inner_start);
-                    out.hide(inner_start + inner.len(), from + found.end);
+                    out.mark(
+                        start..inner_start,
+                        inner_start + inner.len()..from + found.end,
+                    );
                     inline(inner, inner_start, k, out);
                 }
                 TokenKind::Link {
@@ -290,8 +292,7 @@ pub(super) fn inline(line: &str, from: usize, k: &Kit, out: &mut BlockDraw) {
                         start..from + found.end,
                         url.to_string(),
                     ));
-                    out.hide(start, label_start);
-                    out.hide(close_at, from + found.end);
+                    out.mark(start..label_start, close_at..from + found.end);
                     inline(label, label_start, k, out);
                 }
             }
