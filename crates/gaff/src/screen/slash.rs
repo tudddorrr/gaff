@@ -122,6 +122,18 @@ impl Screen {
 
         without.push_str(&block_now.edit.text[..slash.at]);
         without.push_str(&block_now.edit.text[caret..]);
+
+        if block == Block::Image {
+            block_now.edit.amend_text(without);
+            block_now.edit.set_caret(slash.at);
+
+            let id = slash.block.clone();
+
+            self.insert_empty_photo_near(Some(&id));
+
+            return;
+        }
+
         let table = (block == Block::Table).then(|| match without.trim().is_empty() {
             true => markdown::Table::starter(),
             false => markdown::Table::from_lines(&without),

@@ -548,9 +548,8 @@ impl Screen {
                 }
 
                 let moved = self.move_focus(id, -1);
-
                 if moved {
-                    tx.instant();
+                    self.finish_focus_move(tx);
                 }
 
                 moved
@@ -565,7 +564,7 @@ impl Screen {
                 let moved = self.move_focus(id, 1);
 
                 if moved {
-                    tx.instant();
+                    self.finish_focus_move(tx);
 
                     return true;
                 }

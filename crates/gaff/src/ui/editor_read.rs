@@ -19,10 +19,19 @@ pub(super) fn select_embed(s: &mut Screen, tx: &mut Tx, id: &str, locked: bool) 
     let Some(block) = s.blocks.iter().find(|block| block.id == id) else {
         return;
     };
+
+    if block.kind == markdown::Block::Image {
+        s.select_photo_with_text(id, tx);
+
+        return;
+    }
+
     let read = markdown::block_read(block.kind, &block.edit.text, &theme::kit(true));
     let len = read.shown.len();
 
     s.clear_selection();
+    s.photo_focus = None;
+    tx.blur();
 
     if len > 0 {
         tx.select_text(format!("read-{id}"), 0..len);
@@ -204,8 +213,11 @@ pub(super) fn read(
         // A press leaves the keyboard where it is. A drag never blinks the field away, and a
         // press on one block doesn't take the keyboard before its release moves it.
         .preserve_focus_on_press(true)
-        // The document and its fields paint one selection, the accent the kit gives a field.
-        .selection_color(k.selection())
+        // An embed's read text carries its address for copy and delete, but paints no selection over the picture.
+        .selection_color(match kind {
+            markdown::Block::Image | markdown::Block::Video => rune::Color::TRANSPARENT,
+            _ => k.selection(),
+        })
         // The block never fades in or out. The field and the read text swap under the pointer.
         .transition(Transition::none())
         .key(key.clone())

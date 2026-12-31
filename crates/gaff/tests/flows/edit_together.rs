@@ -22,6 +22,7 @@ fn stored(id: &str, text: &str) -> gaff::sync::StoredBlock {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }
 }
 

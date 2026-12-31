@@ -2,6 +2,7 @@ pub mod agent;
 pub mod connector;
 pub mod documents;
 pub mod folders;
+pub mod photos;
 pub mod users;
 
 use std::fmt;

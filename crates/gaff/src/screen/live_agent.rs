@@ -184,6 +184,7 @@ pub struct LiveBlock {
     pub region: Option<String>,
     pub owner: Option<String>,
     pub alt: Option<String>,
+    pub width: Option<f32>,
 }
 
 impl LiveBlock {
@@ -222,6 +223,7 @@ impl LiveBlock {
         self.region = stored.region.clone();
         self.owner = stored.owner.clone();
         self.alt = stored.alt.clone();
+        self.width = stored.width.filter(|_| parsed == Some(Block::Image));
 
         let next = match self.kind {
             Block::Divider => String::new(),
@@ -249,6 +251,7 @@ impl LiveBlock {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         };
 
         block.apply_stored(stored);
@@ -281,6 +284,10 @@ impl LiveBlock {
             region: self.region.clone(),
             owner: self.owner.clone(),
             alt: self.alt.clone(),
+            width: match self.kind {
+                Block::Image => self.width,
+                _ => None,
+            },
         }
     }
 }

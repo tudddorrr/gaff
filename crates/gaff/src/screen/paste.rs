@@ -128,6 +128,7 @@ impl Screen {
                 region: None,
                 owner: None,
                 alt: spec.alt,
+                width: None,
             });
         }
 

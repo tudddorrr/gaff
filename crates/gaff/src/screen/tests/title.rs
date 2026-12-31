@@ -34,6 +34,7 @@ fn the_title_gives_every_first_block_the_heading_gap_and_later_blocks_keep_their
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
     let kinds = [
         Block::Text,

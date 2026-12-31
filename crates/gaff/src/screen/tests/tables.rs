@@ -13,6 +13,7 @@ fn table_block(text: &str) -> LiveBlock {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }
 }
 
@@ -212,6 +213,7 @@ fn a_table_picked_from_the_slash_keeps_the_words_in_front_of_it() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }];
     s.focused_block = Some("b1".to_string());
     s.blocks[0].edit.set_caret(11);
@@ -247,6 +249,7 @@ fn pasting_a_markdown_table_turns_the_paragraph_into_a_table_block() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }];
 
     s.focused_block = Some("b1".to_string());
@@ -278,6 +281,7 @@ fn pasting_a_markdown_table_turns_the_paragraph_into_a_table_block() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }];
 
     s.focused_block = Some("b2".to_string());

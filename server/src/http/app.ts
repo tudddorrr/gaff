@@ -4,19 +4,22 @@ import Fastify from 'fastify'
 import { createServer } from 'node:http'
 import type { Deps } from './deps.ts'
 import { HOST } from '../env.ts'
-import { INTERNAL, Refusal } from './reply.ts'
+import { INTERNAL, PAYLOAD_TOO_LARGE, Refusal } from './reply.ts'
 import * as checkAgent from './routes/check-agent.ts'
 import * as checkConnector from './routes/check-connector.ts'
 import * as createAgent from './routes/create-agent.ts'
 import * as createConnector from './routes/create-connector.ts'
 import * as createDocument from './routes/create-document.ts'
+import * as createFile from './routes/create-file.ts'
 import * as createFolder from './routes/create-folder.ts'
 import * as deleteAgent from './routes/delete-agent.ts'
 import * as deleteConnector from './routes/delete-connector.ts'
 import * as deleteDocument from './routes/delete-document.ts'
+import * as deleteFile from './routes/delete-file.ts'
 import * as deleteFolder from './routes/delete-folder.ts'
 import * as getAgentKey from './routes/get-agent-key.ts'
 import * as getAgentModels from './routes/get-agent-models.ts'
+import * as getFile from './routes/get-file.ts'
 import * as listAgents from './routes/list-agents.ts'
 import * as listConnectors from './routes/list-connectors.ts'
 import * as listDocuments from './routes/list-documents.ts'
@@ -41,6 +44,9 @@ const ROUTES = [
   createDocument,
   updateDocument,
   deleteDocument,
+  createFile,
+  getFile,
+  deleteFile,
   sendMessage,
   listAgents,
   createAgent,
@@ -76,6 +82,17 @@ export function startHttp(port: number, upgrade: Upgrade, deps: Deps) {
       return reply.code(error.status).send({
         error: { code: error.code, params: error.params },
       })
+    }
+
+    const status = (error as Error & { statusCode?: number }).statusCode
+    const files = request.url === '/files' || request.url.startsWith('/files/')
+
+    if (files && status === 413) {
+      return reply.code(PAYLOAD_TOO_LARGE).send({ error: { code: 'file_too_large', params: {} } })
+    }
+
+    if (files && status === 415) {
+      return reply.code(400).send({ error: { code: 'file_not_image', params: {} } })
     }
 
     request.log.error(error)

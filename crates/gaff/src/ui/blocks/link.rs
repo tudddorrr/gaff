@@ -12,6 +12,10 @@ use crate::ui::document_row;
 pub(crate) const URL_KEY: &str = "link-url";
 pub(crate) const TEXT_KEY: &str = "link-text";
 
+pub(crate) fn holds_key(path: Option<&str>, key: &str) -> bool {
+    path.is_some_and(|path| path.contains(key) || (key == URL_KEY && path.contains(TEXT_KEY)))
+}
+
 // The link box the Link mark opens for the words the selection covers.
 pub(super) fn link_prompt(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option<El> {
     let linking = s.linking.as_ref()?;

@@ -23,6 +23,7 @@ mod open_a_document;
 mod organise_documents;
 mod paste_a_link_over_selection;
 mod paste_text_over_a_selection;
+mod photos;
 mod reopen_the_app;
 mod reorder_documents;
 mod resize_the_panels;

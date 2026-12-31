@@ -13,6 +13,9 @@ export type Code =
   | 'position_not_number'
   | 'agent_busy'
   | 'agent_not_set_up'
+  | 'file_not_image'
+  | 'file_too_large'
+  | 'no_such_file'
   | 'internal'
 
 export type Params = Record<string, string>

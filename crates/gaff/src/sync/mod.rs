@@ -33,6 +33,8 @@ pub struct StoredBlock {
     pub region: Option<String>,
     pub owner: Option<String>,
     pub alt: Option<String>,
+    // A photo's width as a share of the text column; none fits the column.
+    pub width: Option<f32>,
 }
 
 /// Somebody else in the room, and the block they have the caret in or are writing in.

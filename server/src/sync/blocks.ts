@@ -40,6 +40,8 @@ export type StoredBlock = {
   region?: string
   owner?: string
   alt?: string
+  // A photo's width as a share of the text column; absent means fit the column.
+  width?: number
 }
 
 export type RegionMark = { region: string; owner: string }
@@ -134,17 +136,23 @@ function listIndent(line: string): number {
 // returns to the level it matches, so a document using 4 spaces per level reads the same way.
 function listDepth(stack: number[], line: string): number {
   const indent = listIndent(line)
+  const first = stack[0]
 
-  if (stack.length === 0) {
+  if (first === undefined) {
     stack.push(indent)
     return 0
   }
 
-  if (indent < stack[0]!) stack[0] = indent
+  if (indent < first) stack[0] = indent
 
-  while (stack.length > 1 && indent < stack[stack.length - 1]!) stack.pop()
+  while (stack.length > 1) {
+    const last = stack[stack.length - 1]
+    if (last === undefined || indent >= last) break
+    stack.pop()
+  }
 
-  if (indent > stack[stack.length - 1]!) stack.push(indent)
+  const top = stack[stack.length - 1]
+  if (top !== undefined && indent > top) stack.push(indent)
 
   return Math.min(stack.length - 1, 8)
 }
@@ -196,7 +204,9 @@ export function parseMarkdown(
       }
       at += 1
 
-      out.push(...parseMarkdown(body.join('\n'), makeId, { region: region[2]!, owner: region[1]! }))
+      const regionId = region[2] ?? ''
+      const owner = region[1] ?? ''
+      out.push(...parseMarkdown(body.join('\n'), makeId, { region: regionId, owner }))
       pushed()
       continue
     }
@@ -236,7 +246,7 @@ export function parseMarkdown(
 
     if (heading !== null) {
       pushed()
-      push(`heading${heading[1]!.length}` as BlockKind, heading[2] ?? '')
+      push(`heading${(heading[1] ?? '').length}` as BlockKind, heading[2] ?? '')
       at += 1
       continue
     }
@@ -245,7 +255,7 @@ export function parseMarkdown(
 
     if (image !== null) {
       pushed()
-      push('image', image[2]!, { alt: image[1]! })
+      push('image', image[2] ?? '', { alt: image[1] ?? '' })
       at += 1
       continue
     }
@@ -282,7 +292,7 @@ export function parseMarkdown(
       const body: string[] = []
 
       while (at < lines.length && QUOTE.test(lineAt(at))) {
-        body.push(QUOTE.exec(lineAt(at))![1]!)
+        body.push(QUOTE.exec(lineAt(at))?.[1] ?? '')
         at += 1
       }
 
@@ -310,7 +320,7 @@ export function parseMarkdown(
     if (bullet !== null) {
       const depth = listDepth(listStack, line)
 
-      push('bullet', bullet[1]!, depth > 0 ? { depth } : undefined)
+      push('bullet', bullet[1] ?? '', depth > 0 ? { depth } : undefined)
       at += 1
       continue
     }
@@ -320,7 +330,7 @@ export function parseMarkdown(
     if (numbered !== null) {
       const depth = listDepth(listStack, line)
 
-      push('numbered', numbered[1]!, depth > 0 ? { depth } : undefined)
+      push('numbered', numbered[1] ?? '', depth > 0 ? { depth } : undefined)
       at += 1
       continue
     }
@@ -426,8 +436,10 @@ function listNumbers(blocks: StoredBlock[]): number[] {
     for (let level = depth + 1; level <= 8; level += 1) counters[level] = 0
 
     if (block.kind === 'numbered') {
-      counters[depth] = (counters[depth] ?? 0) + 1
-      return counters[depth]!
+      const current = counters[depth]
+      if (current === undefined) return 0
+      counters[depth] = current + 1
+      return current + 1
     }
 
     counters[depth] = 0
@@ -448,10 +460,10 @@ export function toMarkdown(blocks: StoredBlock[]): string {
   })
 
   let out = ''
+  let previous: { block: StoredBlock; index: number; markdown: string } | undefined
 
-  pieces.forEach((piece, at) => {
-    if (at > 0) {
-      const previous = pieces[at - 1]!
+  for (const piece of pieces) {
+    if (previous !== undefined) {
       const empties = piece.index - previous.index - 1
       const list =
         empties === 0 && LIST_KINDS.has(piece.block.kind) && LIST_KINDS.has(previous.block.kind)
@@ -461,7 +473,8 @@ export function toMarkdown(blocks: StoredBlock[]): string {
     }
 
     out += piece.markdown
-  })
+    previous = piece
+  }
 
   return out
 }
@@ -521,6 +534,7 @@ export function readBlocks(doc: Y.Doc): StoredBlock[] {
     const region = item.get('region')
     const owner = item.get('owner')
     const alt = item.get('alt')
+    const width = item.get('width')
     const depth = item.get('depth')
     const codeLanguage = item.get('codeLanguage')
     const title = item.get('title')
@@ -535,6 +549,7 @@ export function readBlocks(doc: Y.Doc): StoredBlock[] {
       ...(typeof region === 'string' ? { region } : {}),
       ...(typeof owner === 'string' ? { owner } : {}),
       ...(typeof alt === 'string' ? { alt } : {}),
+      ...(typeof width === 'number' ? { width: Math.max(0.25, Math.min(1, width)) } : {}),
     })
   }
 
@@ -556,6 +571,7 @@ export function blockMap(block: StoredBlock): Y.Map<unknown> {
   if (block.region !== undefined) map.set('region', block.region)
   if (block.owner !== undefined) map.set('owner', block.owner)
   if (block.alt !== undefined) map.set('alt', block.alt)
+  if (block.width !== undefined) map.set('width', Math.max(0.25, Math.min(1, block.width)))
 
   return map
 }

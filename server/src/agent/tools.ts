@@ -446,11 +446,13 @@ export function tools(run: RunContext) {
         for (const op of planned.ops) {
           if (op.kind === 'insert') {
             // The lone blank block a new document opens on gives way to the first write.
+            const only = live[0]
             const alone =
               op.after === null &&
               live.length === 1 &&
-              live[0]!.kind === 'text' &&
-              live[0]!.text.trim() === ''
+              only !== undefined &&
+              only.kind === 'text' &&
+              only.text.trim() === ''
             const at = alone
               ? 0
               : op.after === null
