@@ -28,6 +28,7 @@ mod reopen_the_app;
 mod reorder_documents;
 mod resize_the_panels;
 mod select_across_blocks;
+mod select_chat_text;
 mod title_spacing;
 mod type_in_a_document;
 mod undo_a_change;
