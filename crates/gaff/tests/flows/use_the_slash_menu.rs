@@ -420,7 +420,7 @@ fn the_slash_menu_shrinks_and_scrolls_instead_of_covering_the_line() {
     );
 
     // The arrows scroll the pick back into view when it leaves the menu.
-    for _ in 0..11 {
+    for _ in 0..12 {
         test.press_key(Key::Down);
         settle(&mut test);
     }

@@ -13,6 +13,7 @@ fn table_block(text: &str) -> LiveBlock {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }
 }
 
@@ -31,6 +32,7 @@ fn find_reads_visible_body_text_across_blocks_and_table_cells() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     s.blocks = vec![
@@ -99,6 +101,7 @@ fn find_recounts_when_blocks_change_and_keeps_the_active_match() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     s.blocks = vec![block("b1", "zero table"), block("b2", "two table")];
@@ -164,6 +167,7 @@ fn find_replace_refuses_a_match_that_crosses_a_hidden_mark() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     s.blocks = vec![block("b1", "The **quick** fox")];
@@ -203,6 +207,7 @@ fn find_replace_leaves_a_locked_block_alone() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     s.blocks = vec![block("b1", "table here"), block("b2", "table there")];
@@ -243,6 +248,7 @@ fn find_replace_clears_a_selection_it_changes() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     s.blocks = vec![block("b1", "alpha table"), block("b2", "beta table")];

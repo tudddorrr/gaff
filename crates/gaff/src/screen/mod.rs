@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -28,6 +28,8 @@ mod lists;
 mod live_agent;
 mod notice;
 mod overlays;
+mod photo_actions;
+mod photos;
 mod room;
 mod search;
 mod slash;
@@ -42,6 +44,10 @@ pub use editing::{Edit, Filled, Form, Mark};
 pub use find::FindMatch;
 pub use live_agent::{AgentBarView, AgentMark, Chosen, LiveBlock};
 pub use overlays::{Act, Confirm, Field, Notice, Page, Where};
+pub use photos::{
+    PHOTO_CAPTION_KEY, PHOTO_EMPTY_PREFIX, PHOTO_LINK_KEY, PendingUpload, PhotoCaption, PhotoLink,
+    PhotoResize, PhotoSlot, PhotoView,
+};
 pub(crate) use search::match_range;
 pub use sync_status::Status;
 pub use tables::TableEdit;
@@ -147,6 +153,24 @@ pub struct Screen {
     pub table_edit: Option<TableEdit>,
     // The blocks' stretches a selection across blocks covers.
     pub chosen: Vec<Chosen>,
+    // The photo blocks' fetched pictures, keyed by address, and the boxes and uploads around them.
+    pub photos: HashMap<String, PhotoSlot>,
+    photo_cache: rune::ImageCache,
+    pub photo_link: Option<PhotoLink>,
+    pub photo_caption: Option<PhotoCaption>,
+    pub photo_empty: HashMap<String, TextEdit>,
+    pub photo_focus: Option<String>,
+    pub photo_scratch: TextEdit,
+    pub selected_photo: Option<String>,
+    pub photo_motion: bool,
+    pub photo_prev: HashMap<String, String>,
+    pub photo_scroll: Option<String>,
+    pub(super) photo_scroll_offset: f32,
+    pub(super) photo_scroll_armed: bool,
+    photo_urls: HashMap<String, String>,
+    pub photo_drop: Option<usize>,
+    pub photo_resize: Option<PhotoResize>,
+    pub pending_uploads: Vec<PendingUpload>,
     // The link prompt, while a selection waits for its address.
     pub linking: Option<Linking>,
     // The link the pointer rests on and the address popover it opens.
@@ -356,11 +380,29 @@ impl Screen {
                 region: None,
                 owner: None,
                 alt: None,
+                width: None,
             }],
             focused_block: Some("b0".to_string()),
             pending_focus: None,
             table_edit: None,
             chosen: Vec::new(),
+            photos: HashMap::new(),
+            photo_cache: rune::ImageCache::new(waker.clone()),
+            photo_link: None,
+            photo_caption: None,
+            photo_empty: HashMap::new(),
+            photo_focus: None,
+            photo_scratch: TextEdit::default(),
+            selected_photo: None,
+            photo_motion: false,
+            photo_prev: HashMap::new(),
+            photo_scroll: None,
+            photo_scroll_offset: 0.0,
+            photo_scroll_armed: false,
+            photo_urls: HashMap::new(),
+            photo_drop: None,
+            photo_resize: None,
+            pending_uploads: Vec::new(),
             linking: None,
             link_hover: None,
             link_press: None,

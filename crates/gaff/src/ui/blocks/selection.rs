@@ -18,6 +18,17 @@ pub(super) fn selection_menu(s: &Screen, k: &Kit, cx: &mut Cx<Screen>) -> Option
         return None;
     }
 
+    // A photo selection shows its own action row, not the formatting menu.
+    if !s.chosen.is_empty()
+        && s.chosen.iter().all(|piece| {
+            s.blocks
+                .iter()
+                .any(|block| block.id == piece.block && block.kind == Block::Image)
+        })
+    {
+        return None;
+    }
+
     // A selection across blocks belongs to the read texts, and its boxes come from the group.
     // The field's boxes answer while the keyboard holds a selection inside one block. An undone
     // selection the runtime cannot hold paints from its marks, so its boxes come from the read
@@ -139,23 +150,34 @@ fn card(
     let width = theme::MENU;
     let height = menu_height(blocks);
     let listed = match blocks {
-        true => col()
-            .key("menu-blocks")
-            .w_full()
-            .gap(theme::ROW_GAP)
-            .children(markdown::BLOCKS.into_iter().map(|block| {
-                let current = s.selection_kind() == Some(block);
+        true => {
+            let near = s.photo_target_block();
 
-                block_row(k, block, current, move |s: &mut Screen| {
-                    if s.linking.is_some() {
-                        return;
-                    }
+            col()
+                .key("menu-blocks")
+                .w_full()
+                .gap(theme::ROW_GAP)
+                .children(markdown::BLOCKS.into_iter().map(|block| {
+                    let current = s.selection_kind() == Some(block);
+                    let near = near.clone();
 
-                    s.menu_blocks = false;
-                    s.menu_closed = true;
-                    s.set_block(block);
-                })
-            })),
+                    block_row(k, block, current, move |s: &mut Screen| {
+                        if s.linking.is_some() {
+                            return;
+                        }
+
+                        s.menu_blocks = false;
+                        s.menu_closed = true;
+
+                        match block {
+                            Block::Image => {
+                                s.insert_empty_photo_near(near.as_deref());
+                            }
+                            _ => s.set_block(block),
+                        }
+                    })
+                }))
+        }
         false => {
             // Blocks of one kind go by their name. A selection across kinds says so, and carries
             // the first block's mark as Notion's does.

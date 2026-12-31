@@ -36,6 +36,7 @@ fn block(id: &str, kind: &str, text: &str) -> StoredBlock {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }
 }
 
@@ -92,6 +93,18 @@ fn an_unchanged_block_inserts_no_items() {
         before,
         "unchanged blocks still inserted items"
     );
+}
+
+// A photo's width travels with the block through the room.
+#[test]
+fn a_photo_width_round_trips_through_the_room() {
+    let room = replica();
+    let mut photo = block("b1", "image", "/files/one.png");
+    photo.alt = Some("one".to_string());
+    photo.width = Some(0.6);
+
+    room.set_blocks(&[photo.clone()]);
+    assert_eq!(room.blocks(), vec![photo]);
 }
 
 // A code block's code language travels with the block through the room.

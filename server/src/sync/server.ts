@@ -202,13 +202,17 @@ export function createSync(em: EntityManager) {
 
       return {
         async read<T>(view: (doc: Y.Doc) => T) {
-          let seen: T
+          let seen: T | undefined
+          let wrote = false
 
           await connection.transact((doc) => {
             seen = view(doc)
+            wrote = true
           })
 
-          return seen!
+          if (!wrote) throw new Error('the room did not return a view')
+
+          return seen as T
         },
         transact: (write) => connection.transact((doc) => write(doc)),
         async aware(state) {

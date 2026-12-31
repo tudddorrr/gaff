@@ -54,6 +54,9 @@ pub(super) fn refusal(code: &str) -> Message {
         "no_such_document" => Message::NoDocument,
         "no_such_folder" => Message::NoFolder,
         "no_such_connector" => Message::NoConnector,
+        "file_not_image" => Message::NotImage,
+        "file_too_large" => Message::PhotoTooLarge,
+        "no_such_file" => Message::PhotoFailed,
         _ => Message::Failed,
     }
 }
@@ -150,6 +153,7 @@ impl Screen {
                         && then.region == now.region
                         && then.owner == now.owner
                         && then.alt == now.alt
+                        && then.width == now.width
                         && (then.id == *prev_id || then.edit.text == now.edit.text)
                 });
 
@@ -207,6 +211,7 @@ impl Screen {
                 || then.region != now.region
                 || then.owner != now.owner
                 || then.alt != now.alt
+                || then.width != now.width
             {
                 return None;
             }
@@ -273,6 +278,10 @@ impl Screen {
 
     /// Records the frame's change into the one history, coalescing a typing run.
     pub(crate) fn sync_history(&mut self) {
+        if self.photo_resize.is_some() {
+            return;
+        }
+
         let current = self.document_snapshot();
         let Some(previous) = self.history_tracked.clone() else {
             self.history_tracked = Some(current);
@@ -299,6 +308,7 @@ impl Screen {
     /// Drops the document's own selection state, including one undo put back without the runtime.
     pub fn clear_selection(&mut self) {
         self.chosen.clear();
+        self.selected_photo = None;
         self.selection_marks.clear();
         self.selection_text.clear();
         self.selection_hold = false;

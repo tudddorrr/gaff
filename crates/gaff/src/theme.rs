@@ -64,6 +64,14 @@ pub mod block {
     pub const EMBED_HEIGHT: f32 = 160.;
 }
 
+// A photo block's bounds: the text column it fits, the tallest it stands at rest, and the
+// narrowest a drag leaves it.
+pub mod photo {
+    pub const COLUMN: f32 = super::DOC - super::space::XXXL * 2.0;
+    pub const MAX_HEIGHT: f32 = 480.;
+    pub const MIN_WIDTH: f32 = 0.25;
+}
+
 // The line a document's text takes as a share of its size. A field has one line height for every
 // line, so this sets the air inside a heading as well as between two lines of body text.
 pub const LINE: f32 = 1.75;

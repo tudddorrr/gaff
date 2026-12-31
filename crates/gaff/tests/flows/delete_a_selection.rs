@@ -697,9 +697,7 @@ fn an_image_selects_on_a_press_a_drag_and_select_all_then_delete_removes_it() {
         screen.contains("I wrote the block.")
     });
     let images = eventually(&mut test, "the two images in the pane", |screen| {
-        screen.contains(text(Message::ImageBlock).as_ref())
-            && screen.contains("one")
-            && screen.contains("two")
+        screen.contains("one") && screen.contains("two")
     });
     assert!(images.contains("one") && images.contains("two"), "{images}");
     settle(&mut test);

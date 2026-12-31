@@ -125,6 +125,7 @@ fn agent_streaming(s: &mut Screen) {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }];
     s.chat = vec![ChatEntry {
         author: user,
@@ -187,6 +188,7 @@ fn quotes(s: &mut Screen) {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     s.user = Some(user);
@@ -228,6 +230,7 @@ fn dividers(s: &mut Screen) {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     s.user = Some(user);

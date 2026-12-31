@@ -18,6 +18,7 @@ mod editor_table;
 pub(crate) mod find;
 pub(crate) mod markdown;
 pub(crate) mod offline;
+pub(crate) mod photos;
 mod quote;
 mod search;
 mod settings;
@@ -245,6 +246,9 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
 
+    if photos::photo_down(s, event, tx) {
+        return true;
+    }
     // Cmd+F toggles the find bar over the open document when nothing else holds the keyboard.
     if event.is_command('f') && s.can_toggle_find(in_title(tx)) {
         s.toggle_find();
@@ -280,7 +284,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
 
     // A block change across the whole document answers the undo chords when no field holds the
     // keyboard. A focused block answers them through its own preview handler.
-    if s.open.is_some() && !s.searching && s.linking.is_none() {
+    if s.document_keys_free() {
         if keys::undo(event) {
             if s.undo_document(tx) {
                 tx.instant();
@@ -315,7 +319,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
 
     // A selection across blocks has no focused field behind it, so the window removes or replaces
     // it here.
-    if s.open.is_some() && !s.searching && s.linking.is_none() && !s.chosen.is_empty() {
+    if s.document_keys_free() && !s.chosen.is_empty() {
         let plain = !event.mods.cmd && !event.mods.ctrl && !event.mods.alt;
 
         if plain
@@ -385,9 +389,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     // The formatting chords put their mark on the selection, as the menu's buttons do.
-    if s.open.is_some()
-        && !s.searching
-        && s.linking.is_none()
+    if s.document_keys_free()
         && let Some(mark) = Mark::ALL
             .into_iter()
             .find(|mark| mark.chord().is_some_and(|chord| chord.matches(event)))
@@ -655,6 +657,8 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         }
     }
 
+    s.focus_photo_fields(tx);
+
     // A title saves when the keyboard leaves it, as a row's name does.
     if !in_title(tx) {
         s.commit_title();
@@ -700,6 +704,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     let had_focus = s.focused_block.is_some();
 
     changed |= s.settle_blocks();
+    changed |= photos::poll(s, tx);
 
     if !had_focus && s.focused_block.is_some() {
         s.pending_focus = None;
