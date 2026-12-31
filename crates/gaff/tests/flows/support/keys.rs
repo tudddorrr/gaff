@@ -199,6 +199,11 @@ pub fn drag_between(test: &mut Window, boxes: &[[f32; 4]], (from, to): (usize, u
         (boxes[to][1] + boxes[to][3] / 2.0) as f64,
     );
 
+    drag_points(test, start, end);
+}
+
+/// Presses at one point and lets go at another, stepping the pointer so a drag grows.
+pub fn drag_points(test: &mut Window, start: (f64, f64), end: (f64, f64)) {
     test.move_cursor(start);
     test.press_cursor(start);
     test.inner.frame(0.0);
