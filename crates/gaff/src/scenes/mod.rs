@@ -136,6 +136,7 @@ fn agent_streaming(s: &mut Screen) {
         agent: true,
         block: Some(0),
         progress: Some("insert_markdown".to_string()),
+        status: None,
         place: None,
     }];
     s.run_until = Some(LIVE_RUN_UNTIL);

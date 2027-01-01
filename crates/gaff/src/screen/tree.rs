@@ -342,7 +342,7 @@ impl Screen {
             Act::Agent(id) => self.delete_agent(id.clone()),
             Act::Connector(id) => {
                 if self.edit.as_ref().is_some_and(|edit| edit.id == *id) {
-                    self.edit = None;
+                    self.close_edit();
                 }
 
                 self.delete_connector(id.clone());

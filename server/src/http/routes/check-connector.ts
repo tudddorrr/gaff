@@ -1,37 +1,49 @@
 import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import type { Deps } from '../deps.ts'
 import { check } from '../../connectors/check.ts'
-import { knownSource } from '../../connectors/sources.ts'
+import { writeKeys } from '../../connectors/mcp/row.ts'
+import { strings } from '../../json.ts'
+import { parse, valueFields } from '../fields.ts'
 import { connectorOf } from '../find.ts'
-import { BAD_REQUEST, CONFLICT, Refusal, body, pathId } from '../reply.ts'
+import { CONFLICT, RefusalError, pathId } from '../reply.ts'
 
 // A check runs before a row is saved, so the boxes it holds are the ones it sends, not the stored
-// ones. It answers 200 or a refusal the dialog words.
+// ones. It answers what the server needs: connected, a sign-in the dialog can start, or a refusal.
 export function register(app: FastifyInstance, deps: Deps) {
-  app.post('/connectors/:id/check', async (request) => {
+  app.post<{ Params: { id: string } }>('/connectors/:id/check', async (request) => {
     const scoped = deps.em.fork()
-    const id = pathId<'Connector'>((request.params as { id: string }).id, 'no_such_connector')
+    const id = pathId<'Connector'>(request.params.id, 'no_such_connector')
     const connector = await connectorOf(scoped, id)
-    const source = knownSource(connector.source)
-
-    if (source === null) {
-      throw new Refusal(BAD_REQUEST, 'unknown_source', { source: connector.source })
-    }
-
-    const fields = body(request.body)
-    const sent = typeof fields.values === 'object' && fields.values !== null ? fields.values : {}
-    const answer = await check(source, {
-      ...connector.values,
-      ...(sent as Record<string, string>),
+    const fields = parse(request.body, z.object({ values: valueFields }))
+    const answer = await check({
+      em: deps.em,
+      id,
+      source: connector.source,
+      values: { ...connector.values, ...strings(fields.values) },
     })
 
-    if (answer.status !== 200) {
-      throw new Refusal(CONFLICT, 'connector_refused', {
-        status: String(answer.status),
-        field: answer.field ?? '',
-      })
-    }
+    switch (answer.kind) {
+      case 'connected':
+        if (answer.save !== undefined) {
+          await writeKeys(deps.em, id, answer.save)
+        }
 
-    return { ok: true }
+        return { ok: true, connected: true, auth: answer.auth }
+      case 'signing':
+        return {
+          ok: true,
+          connected: false,
+          auth: answer.auth,
+          field: answer.field,
+          header: answer.header,
+        }
+      default:
+        throw new RefusalError(CONFLICT, 'connector_refused', {
+          status: String(answer.status),
+          field: answer.field,
+          reconnect: answer.reconnect ? 'true' : '',
+        })
+    }
   })
 }

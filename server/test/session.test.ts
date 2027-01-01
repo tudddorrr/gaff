@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DocumentId } from '../src/db/ids.ts'
 import { checkHeaders, sessionHeaders } from '../src/agent/session.ts'
+import { asId } from '../src/db/ids.ts'
 
-const DOCUMENT = '0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11' as DocumentId
+const DOCUMENT = asId<'Document'>('0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11')
 
-test('the OpenCode Go gateway is sent a session named by the document', () => {
+void test('the OpenCode Go gateway is sent a session named by the document', () => {
   const headers = sessionHeaders('opencode-go', DOCUMENT)
 
   assert.deepEqual(headers, { 'x-opencode-session': 'ses_0b8f8f1e3a634b399a1e2b0b2b5f0d11' })
 })
 
-test('a check names a session of its own, so the gateway routes it', () => {
+void test('a check names a session of its own, so the gateway routes it', () => {
   const agent = '6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b'
 
   assert.deepEqual(checkHeaders('opencode-go', agent), {
@@ -19,7 +19,7 @@ test('a check names a session of its own, so the gateway routes it', () => {
   })
 })
 
-test('no other provider is told about a session', () => {
+void test('no other provider is told about a session', () => {
   for (const provider of ['opencode', 'openai', 'anthropic', '']) {
     assert.deepEqual(sessionHeaders(provider, DOCUMENT), {}, provider)
     assert.deepEqual(checkHeaders(provider, 'any'), {}, provider)

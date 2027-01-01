@@ -147,6 +147,7 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
                 name,
                 step,
                 prev: s.agent_status_prev(),
+                dots: s.status_dots,
                 roll: s.status_roll,
                 provider: s.agent_provider(),
                 rise,
@@ -164,6 +165,7 @@ struct BarView {
     name: String,
     step: Message,
     prev: Option<Message>,
+    dots: usize,
     roll: f32,
     provider: String,
     rise: f32,
@@ -175,6 +177,7 @@ fn agent_bar(k: &Kit, bar: BarView) -> El {
         name,
         step,
         prev,
+        dots,
         roll,
         provider,
         rise,
@@ -229,13 +232,19 @@ fn agent_bar(k: &Kit, bar: BarView) -> El {
                                 .opacity(alpha)
                                 .child(
                                     text(words::text(shown).into_owned())
-                                        .font(k.ty.small)
+                                        .font(k.ty.ui_medium)
                                         .color(k.c.text_base)
                                         .max_lines(1)
                                         .truncate()
                                         .shrink()
                                         .min_w(0.0),
                                 ),
+                        )
+                        .child(
+                            text(".".repeat(dots))
+                                .font(k.ty.ui_medium)
+                                .color(k.c.text_base)
+                                .max_lines(1),
                         )
                 }),
         )

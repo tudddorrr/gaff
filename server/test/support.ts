@@ -1,16 +1,22 @@
 import type { EntityManager } from '@mikro-orm/sql'
+import type { Server } from 'node:http'
 import { HocuspocusProvider } from '@hocuspocus/provider'
-import * as Y from 'yjs'
+import { Doc } from 'yjs'
 import type { DocumentId, UserId } from '../src/db/ids.ts'
+import type { JsonObject } from '../src/json.ts'
 import { Document } from '../src/db/entities/Document.ts'
 import { newId } from '../src/db/ids.ts'
+import { isObj, parseJson } from '../src/json.ts'
 import { readBlocks, toMarkdown } from '../src/sync/blocks.ts'
 import { token } from '../src/sync/token.ts'
 
-export const WAIT_MS = 10000
+export const WAIT_MS = 10_000
 export const PATIENCE_MS = 20
 
-export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+export const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms)
+  })
 
 export async function waitFor(
   what: string,
@@ -30,7 +36,17 @@ export async function waitFor(
   throw new Error(`timed out waiting for ${what}`)
 }
 
-export type Answer = { status: number; body: Record<string, unknown> }
+export type Answer = { status: number; body: JsonObject }
+
+export function portOf(server: Server): number {
+  const address = server.address()
+
+  if (address === null || typeof address === 'string') {
+    throw new Error('the server is not listening')
+  }
+
+  return address.port
+}
 
 export function client(app: { url: string }) {
   return async function call(method: string, path: string, payload?: unknown): Promise<Answer> {
@@ -39,11 +55,12 @@ export function client(app: { url: string }) {
       headers: payload === undefined ? {} : { 'content-type': 'application/json' },
       body: payload === undefined ? undefined : JSON.stringify(payload),
     })
-    const text = await response.text()
+    const raw = await response.text()
+    const parsed = parseJson(raw)
 
     return {
       status: response.status,
-      body: text === '' ? {} : (JSON.parse(text) as Record<string, unknown>),
+      body: raw === '' || !isObj(parsed) ? {} : parsed,
     }
   }
 }
@@ -69,17 +86,17 @@ export async function seedDocument(
 
 export type Replica = {
   provider: HocuspocusProvider
-  doc: Y.Doc
+  doc: Doc
   markdown: () => string
   close: () => void
 }
 
-export function replica(app: { url: string }, document: DocumentId, actor: string): Replica {
-  const doc = new Y.Doc()
+export function replica(app: { url: string }, document: string, actor: string): Replica {
+  const doc = new Doc()
   const provider = new HocuspocusProvider({
     url: app.url.replace(/^http/, 'ws'),
     name: document,
-    token: token(actor as UserId, 'user'),
+    token: token(actor, 'user'),
     document: doc,
   })
 
@@ -100,7 +117,7 @@ export async function synced(one: Replica) {
 
 export async function roomText(
   app: { url: string },
-  document: DocumentId,
+  document: string,
   actor: string,
 ): Promise<string> {
   const one = replica(app, document, actor)

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Error, Refusal, check, client, patch, send, urlencode};
+use super::{Error, Refusal, check, client, patch, send};
 use crate::ids::ConnectorId;
 
 const PATH: &str = "/connectors";
@@ -12,6 +12,7 @@ const PATH: &str = "/connectors";
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Trello,
+    Mcp,
     #[serde(other)]
     Other,
 }
@@ -21,6 +22,7 @@ impl Source {
     pub fn as_str(&self) -> &'static str {
         match self {
             Source::Trello => "trello",
+            Source::Mcp => "mcp",
             Source::Other => "",
         }
     }
@@ -31,47 +33,13 @@ impl Source {
 pub struct Field {
     /// The key this box's value sits under.
     pub name: String,
-    /// The box's own name, for a screen reader. The step over it says what it is.
+    /// The box's own name, for a screen reader.
     pub label: String,
     /// A secret reads as dots until a person asks to see it.
     pub secret: bool,
-}
-
-/// One step of the dialog: a numbered heading, a sentence, a link, and the box it fills.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct Step {
-    pub title: String,
-    /// The field this step fills, by name. A step without one only says and links.
-    pub field: Option<String>,
-    pub body: Option<String>,
-    pub link: Option<Link>,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct Link {
-    pub label: String,
-    /// A template, with `{field}` standing for a box's value.
-    pub href: String,
-}
-
-/// A link a service hands a value out at, with the boxes filled in. `None` when a box it names
-/// still stands empty, so the dialog never opens a page that cannot work.
-pub fn fill_link(template: &str, values: &BTreeMap<String, String>) -> Option<String> {
-    let mut url = template.to_string();
-
-    for (name, value) in values {
-        let slot = format!("{{{name}}}");
-
-        if url.contains(&slot) {
-            if value.trim().is_empty() {
-                return None;
-            }
-
-            url = url.replace(&slot, &urlencode(value.trim()));
-        }
-    }
-
-    Some(url)
+    /// The example the box shows while it stands empty, or empty when it shows none.
+    #[serde(default)]
+    pub placeholder: String,
 }
 
 /// A service, and the boxes its dialog holds. The page draws a group and a dialog per service the
@@ -80,8 +48,9 @@ pub fn fill_link(template: &str, values: &BTreeMap<String, String>) -> Option<St
 pub struct Service {
     pub id: Source,
     pub label: String,
+    /// The example the name box shows while it stands empty.
+    pub placeholder: String,
     pub fields: Vec<Field>,
-    pub steps: Vec<Step>,
 }
 
 /// One account on one service. The values are the boxes its dialog filled.
@@ -104,14 +73,23 @@ struct One {
     connector: Connector,
 }
 
-/// What a check answered. A refusal names the status, and the box the service turned down when it
-/// says which, so the dialog can stand its line under that box.
+/// What a check answered. A row that answers says whether its reads can be cited; one that does
+/// not says what the server needs, and a refusal names the status and the box it turned down.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Check {
+    /// The row answers.
     Ok,
+    /// The server wants a browser sign-in, which the dialog's Connect starts.
+    SignIn,
+    /// The server wants a token, riding in the header this names.
+    Token {
+        header: String,
+    },
     Refused {
         status: String,
         field: Option<String>,
+        /// The sign-in the row held has expired, so Connect has to run again.
+        reconnect: bool,
     },
     Unreachable,
 }
@@ -162,6 +140,14 @@ struct Attempt<'a> {
     values: &'a BTreeMap<String, String>,
 }
 
+#[derive(Deserialize)]
+struct Answered {
+    connected: bool,
+    auth: String,
+    #[serde(default)]
+    header: String,
+}
+
 /// Asks the service whether the boxes answer, before the row is saved.
 pub async fn test(base: &str, id: &ConnectorId, values: &BTreeMap<String, String>) -> Check {
     let request = client()
@@ -170,25 +156,69 @@ pub async fn test(base: &str, id: &ConnectorId, values: &BTreeMap<String, String
 
     match request.send().await {
         Err(_) => Check::Unreachable,
-        Ok(response) if response.status().is_success() => Check::Ok,
-        Ok(response) => {
-            let (status, field) = refusal(&response.text().await.unwrap_or_default());
+        Ok(response) if response.status().is_success() => {
+            let body = response.text().await.unwrap_or_default();
 
-            Check::Refused { status, field }
+            match serde_json::from_str::<Answered>(&body) {
+                Ok(answer) if answer.connected => Check::Ok,
+                Ok(answer) if answer.auth == "oauth" => Check::SignIn,
+                Ok(answer) => Check::Token {
+                    header: answer.header,
+                },
+                Err(_) => Check::Unreachable,
+            }
+        }
+        Ok(response) => {
+            let answer = refusal(&response.text().await.unwrap_or_default());
+
+            // A server that never answered reads as silence, unless the refusal names the box
+            // that was wrong.
+            match &answer {
+                Check::Refused { status, field, .. } if status == "0" && field.is_none() => {
+                    Check::Unreachable
+                }
+                _ => answer,
+            }
         }
     }
 }
 
+/// Starts a browser sign-in for the row, and answers the url the browser goes to.
+pub async fn authorize(
+    base: &str,
+    id: &ConnectorId,
+    values: &BTreeMap<String, String>,
+) -> Result<String, Error> {
+    let answer: SignIn = send(
+        client()
+            .post(format!("{base}{PATH}/{}/authorize", id.as_str()))
+            .json(&Attempt { values }),
+    )
+    .await?;
+
+    Ok(answer.url)
+}
+
+#[derive(Deserialize)]
+struct SignIn {
+    url: String,
+}
+
 // The refusal carries the status the service answered and the box it named, which the dialog
 // repeats under that box.
-fn refusal(body: &str) -> (String, Option<String>) {
+fn refusal(body: &str) -> Check {
     let Ok(answer) = serde_json::from_str::<Refusal>(body) else {
-        return (String::new(), None);
+        return Check::Unreachable;
     };
 
     let field = answer.error.params.field.filter(|name| !name.is_empty());
+    let status = answer.error.params.status.unwrap_or_default();
 
-    (answer.error.params.status.unwrap_or_default(), field)
+    Check::Refused {
+        status,
+        field,
+        reconnect: answer.error.params.reconnect.unwrap_or_default() == "true",
+    }
 }
 
 #[cfg(test)]
@@ -197,45 +227,50 @@ mod tests {
 
     #[test]
     fn a_connector_reads_off_the_wire() {
-        let raw = r#"{"id":"0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11","name":"Work","source":"trello","values":{"key":"k","token":"t"}}"#;
+        let raw = r#"{"id":"0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11","name":"Work","source":"trello","values":{"url":"https://mcp.trello.com/v1"}}"#;
         let connector: Connector = serde_json::from_str(raw).unwrap();
 
         assert_eq!(connector.name, "Work");
         assert_eq!(connector.source, Source::Trello);
-        assert_eq!(connector.values.get("key").map(String::as_str), Some("k"));
-        assert_eq!(connector.values.get("token").map(String::as_str), Some("t"));
+        assert_eq!(
+            connector.values.get("url").map(String::as_str),
+            Some("https://mcp.trello.com/v1")
+        );
     }
 
     // A service this build does not know decodes as `Other`, so one such row never hides the rest.
     #[test]
     fn a_service_this_build_does_not_know_decodes_as_other() {
-        let raw = r#"[{"id":"0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11","name":"Work","source":"jira","values":{}},{"id":"6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b","name":"Side","source":"trello","values":{}}]"#;
+        let raw = r#"[{"id":"0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11","name":"Work","source":"jira","values":{}},{"id":"6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b","name":"Side","source":"mcp","values":{}}]"#;
         let rows: Vec<Connector> = serde_json::from_str(raw).unwrap();
 
         assert_eq!(rows[0].source, Source::Other);
-        assert_eq!(rows[1].source, Source::Trello);
+        assert_eq!(rows[1].source, Source::Mcp);
     }
 
     #[test]
-    fn a_link_takes_the_boxes_it_names() {
-        let template = "https://trello.com/1/authorize?key={key}&scope=read";
-        let held = BTreeMap::from([("key".to_string(), "abc 123".to_string())]);
+    fn a_refusal_carries_the_status_the_box_it_names_and_an_expired_sign_in() {
+        let body = r#"{"error":{"code":"connector_refused","params":{"status":"401","field":"token"}},"message":"x"}"#;
 
         assert_eq!(
-            fill_link(template, &held).as_deref(),
-            Some("https://trello.com/1/authorize?key=abc%20123&scope=read")
+            refusal(body),
+            Check::Refused {
+                status: "401".to_string(),
+                field: Some("token".to_string()),
+                reconnect: false,
+            }
         );
 
-        let empty = BTreeMap::from([("key".to_string(), " ".to_string())]);
+        let expired = r#"{"error":{"code":"connector_refused","params":{"status":"401","reconnect":"true"}}}"#;
 
-        assert_eq!(fill_link(template, &empty), None);
-    }
-
-    #[test]
-    fn a_refusal_carries_the_status_and_the_box_it_names() {
-        let body = r#"{"error":{"code":"connector_refused","params":{"status":"401","field":"key"}},"message":"x"}"#;
-
-        assert_eq!(refusal(body), ("401".to_string(), Some("key".to_string())));
-        assert_eq!(refusal("not json"), (String::new(), None));
+        assert_eq!(
+            refusal(expired),
+            Check::Refused {
+                status: "401".to_string(),
+                field: None,
+                reconnect: true,
+            }
+        );
+        assert_eq!(refusal("not json"), Check::Unreachable);
     }
 }

@@ -1,28 +1,33 @@
 import type { EntityManager } from '@mikro-orm/sql'
+import type { ModelMessage } from 'ai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { APICallError, generateText, stepCountIs } from 'ai'
 import type { AgentRunId, DocumentId, UserId } from '../db/ids.ts'
 import type { Room, Rooms } from '../sync/server.ts'
 import type { Credentials } from './agents.ts'
 import type { ChatEntry } from './chat.ts'
-import type { Place } from './tools.ts'
+import type { Place } from './tools/index.ts'
+import type { Outcome as RunOutcome } from './usage.ts'
 import { newId } from '../db/ids.ts'
 import { firstAgent } from './agents.ts'
 import { appendChat, readChat } from './chat.ts'
 import { claim, LOCK_MS, release } from './locks.ts'
 import { sessionHeaders } from './session.ts'
-import { tools } from './tools.ts'
+import { tools } from './tools/index.ts'
+import { count, emptyTally, logUsage } from './usage.ts'
 
 // A run that keeps calling tools is stopped, so one ask cannot spend without end.
-const MAX_STEPS = 12
+const MAX_STEPS = 24
 // The last lines of the chat are the prompt, so a long room does not grow the bill.
 const HISTORY = 20
 
 const SYSTEM = [
-  'You write in a shared markdown document.',
-  'Use read_document to get a handle for every block. Use edit_document to insert, replace, delete, or edit text in blocks. Use lock_blocks and unlock_blocks to claim blocks while editing them.',
-  'Use read_trello_card when the person names a Trello card, and list_trello_cards to see what a board holds.',
-  'Answer in the chat in a few sentences. Do not repeat a block you just wrote.',
+  'You write and edit a shared markdown document that people read and work in beside you.',
+  'Keep the person watching oriented with set_status. Always call set_status before every other tool call and whenever you move to a new activity, so the status names the work you are about to do. Do not leave one status up for the whole run, and do not set a status for being done; your chat reply closes the run. Each status is a complete phrase that reads on its own, under 30 characters, in present tense, high level, like "Checking the backlog" or "Writing the summary". Do not put links, secrets, or details from sources in the status.',
+  'You can use the connected sources tools to pull in what they hold. Each tool describes what it does and what arguments it takes, so use what fits the task. Use the smallest source call that answers the task, and do not fetch the same thing twice. What a block was written from is recorded so a person can ask where it came from, so never add a source or citation line to the page.',
+  'The document is built from markdown blocks: headings, paragraphs, bulleted and numbered lists, task lists, tables, quotes, code blocks, images and dividers. Build the page with the blocks that fit the content: headings to split sections, a list for items that share a shape, a table to compare items across fields, a task list for checklists, a quote for quoted words, a code block for code or commands, a divider between long sections. Give each item its name and link.',
+  'Write for the person reading the page: lead with what matters, keep paragraphs short, and leave out anything the document already says. Do not end with a summary of what you just wrote.',
+  'Always end by answering in the chat in one or two sentences: what you changed, or why you wrote nothing. The chat gives the outcome, not a recap of the page, so do not repeat the document content, names, or details.',
 ].join(' ')
 
 // The chat is the only surface a person watches, so a run that ends in silence says so there.
@@ -38,8 +43,17 @@ function failed(error: unknown): string {
   return `The model answered ${error.statusCode}. Check the model and the key in settings.`
 }
 
-// A model that writes only into the document still owes the chat one line.
-const EMPTY = 'Done. Nothing to add.'
+// A run that stops without words gets one more ask, with the agent's own instructions in force,
+// to say what happened. The note names the facts and the model puts them in its own words.
+function outcomeNote(steps: number, wrote: boolean): string {
+  if (steps >= MAX_STEPS) {
+    return `You stopped at the limit of ${MAX_STEPS} steps. Tell the person in the chat, in one or two sentences, what you finished and what is still unfinished, without repeating the document content.`
+  }
+
+  return wrote
+    ? 'Tell the person in the chat, in one or two sentences, what you changed in the document, without repeating its content.'
+    : 'Tell the person in the chat, in one or two sentences, what happened. You did not change the document.'
+}
 
 export type Asked = {
   document: DocumentId
@@ -70,7 +84,7 @@ function model(run: Run) {
 }
 
 function reply(run: Run, text: string): ChatEntry {
-  return { authorId: run.author, agent: true, text: text.trim() || EMPTY }
+  return { authorId: run.author, agent: true, text }
 }
 
 async function say(room: Room, entry: ChatEntry): Promise<void> {
@@ -84,61 +98,157 @@ async function say(room: Room, entry: ChatEntry): Promise<void> {
 
 // The current step rides awareness, so every window and a late joiner read it from the room
 // and no progress line is written into the log. A report that fails loses only the live line.
-async function progress(run: Run, step: string, place?: Place, line?: number): Promise<void> {
+async function progress({
+  run,
+  step,
+  status,
+  place,
+  line,
+}: {
+  run: Run
+  step: string
+  status?: string | null
+  place?: Place
+  line?: number
+}): Promise<void> {
   try {
     await run.room.aware({
       name: run.profile.name,
       progress: step,
+      status: status ?? null,
       // A step that changes nothing carries no place or line, and clears the ones before it.
       place: place ?? null,
       line: line ?? null,
     })
     // One turn of the event loop, so the awareness flush carries this state before the next
     // step overwrites it. A short write otherwise flashes past unbroadcast.
-    await new Promise<void>((resolve) => setImmediate(resolve))
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve)
+    })
   } catch (error) {
     console.error(`gaff: agent run ${run.runId} could not report ${step}`, error)
   }
 }
 
 async function answer(run: Run): Promise<void> {
+  const started = Date.now()
+  const tally = emptyTally()
+  let outcome: RunOutcome = 'failed'
+
+  let currentStep = 'thinking'
+  let currentPlace: Place | undefined
+  let currentLine: number | undefined
+  let currentStatus: string | null = null
+  const report = () =>
+    progress({
+      run,
+      step: currentStep,
+      status: currentStatus,
+      place: currentPlace,
+      line: currentLine,
+    })
+
   try {
-    await progress(run, 'thinking')
+    await report()
     const history = await run.room.read(readChat)
+    const system =
+      run.profile.instructions === null ? SYSTEM : `${SYSTEM}\n\n${run.profile.instructions}`
+    const messages: Array<ModelMessage> = history.slice(-HISTORY).map((entry) => ({
+      role: entry.agent ? ('assistant' as const) : ('user' as const),
+      content: entry.text,
+    }))
+    const options =
+      run.profile.effort === null ? undefined : { gaff: { reasoningEffort: run.profile.effort } }
+    // The run's own context, read after the model stops, so the follow-up knows what it changed.
+    const context = {
+      room: run.room,
+      em: run.em,
+      document: run.document,
+      owner: run.author,
+      runId: run.runId,
+      name: run.profile.name,
+      last: null as string | null,
+      refs: [],
+      progress: (step: string, place?: Place, line?: number) => {
+        currentStep = step
+        currentPlace = place
+        currentLine = line
+
+        return report()
+      },
+      status: (text: string) => {
+        currentStatus = text
+
+        return report()
+      },
+    }
     const result = await generateText({
       // Each model call is a thinking step, and each tool call replaces it until the next one.
       onStepStart: async () => {
-        await progress(run, 'thinking')
+        currentStep = 'thinking'
+        currentPlace = undefined
+        currentLine = undefined
+
+        await report()
       },
       model: model(run),
-      system:
-        run.profile.instructions === null ? SYSTEM : `${SYSTEM}\n\n${run.profile.instructions}`,
-      messages: history.slice(-HISTORY).map((entry) => ({
-        role: entry.agent ? ('assistant' as const) : ('user' as const),
-        content: entry.text,
-      })),
-      tools: tools({
-        room: run.room,
-        em: run.em,
-        document: run.document,
-        owner: run.author,
-        runId: run.runId,
-        name: run.profile.name,
-        last: null,
-        from: null,
-        progress: (step, place, line) => progress(run, step, place, line),
-      }),
+      system,
+      messages,
+      tools: await tools(context),
       stopWhen: stepCountIs(MAX_STEPS),
+      onStepEnd: (step) => count(tally, step.usage),
       // A level the model lists is the level it reasons at. A model with no levels sends none.
-      providerOptions:
-        run.profile.effort === null ? undefined : { gaff: { reasoningEffort: run.profile.effort } },
+      providerOptions: options,
     })
 
-    await say(run.room, reply(run, result.text))
+    let text = result.text.trim()
+
+    // A model that stops without words, often at the step limit, still owes the chat an answer.
+    // It gets one more call with the same system prompt and instructions, so the outcome comes
+    // in its own words and not in ours.
+    if (text === '') {
+      currentStep = 'thinking'
+      currentPlace = undefined
+      currentLine = undefined
+      await report()
+      const said = result.steps.flatMap((step) => step.response.messages)
+      const note = outcomeNote(result.steps.length, context.last !== null)
+      const wrap = await generateText({
+        model: model(run),
+        system,
+        messages: [...messages, ...said, { role: 'user' as const, content: note }],
+        onStepEnd: (step) => count(tally, step.usage),
+        providerOptions: options,
+      })
+
+      text = wrap.text.trim()
+      outcome = text === '' ? 'silent' : 'wrapped'
+    } else {
+      outcome = 'answered'
+    }
+
+    if (text !== '') {
+      await say(run.room, reply(run, text))
+    } else {
+      console.error(`gaff: agent run ${run.runId} ended without a chat line`)
+    }
   } catch (error) {
     console.error(`gaff: agent run ${run.runId} failed`, error)
     await say(run.room, reply(run, failed(error)))
   } finally {
+    await logUsage({
+      at: new Date().toISOString(),
+      run: run.runId,
+      document: run.document,
+      agent: run.profile.name,
+      provider: run.profile.provider,
+      model: run.profile.model,
+      effort: run.profile.effort,
+      outcome,
+      ...tally,
+      ms: Date.now() - started,
+    })
+
     // A release that fails holds the document only until the claim's expiry.
     await run.room.aware(null).catch(() => {})
     await run.room.transact((doc) => release(doc, run.runId)).catch(() => {})

@@ -28,11 +28,11 @@ export type Settings = {
   key?: string | null
 }
 
-function order(em: EntityManager, owner: UserId): Promise<Agent[]> {
+function order(em: EntityManager, owner: UserId): Promise<Array<Agent>> {
   return em.fork().find(Agent, { ownerId: owner }, { orderBy: { createdAt: 'asc' } })
 }
 
-export async function listAgents(em: EntityManager, owner: UserId): Promise<AgentView[]> {
+export async function listAgents(em: EntityManager, owner: UserId): Promise<Array<AgentView>> {
   return (await order(em, owner)).map(agentView)
 }
 
@@ -120,12 +120,17 @@ export async function createAgent(
   return agentView(agent)
 }
 
-export async function updateAgent(
-  em: EntityManager,
-  owner: UserId,
-  id: AgentId,
-  settings: Settings,
-): Promise<AgentView | null> {
+export async function updateAgent({
+  em,
+  owner,
+  id,
+  settings,
+}: {
+  em: EntityManager
+  owner: UserId
+  id: AgentId
+  settings: Settings
+}): Promise<AgentView | null> {
   const scoped = em.fork()
   const agent = await scoped.findOne(Agent, { id, ownerId: owner })
 

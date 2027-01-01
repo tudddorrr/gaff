@@ -557,7 +557,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         tx.wake_after(wait);
     }
 
-    if let Some(wait) = s.thinking_wake(seconds) {
+    if let Some(wait) = s.dots_wake(seconds) {
         tx.wake_after(wait);
     }
 

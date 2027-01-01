@@ -2,7 +2,6 @@ import type { WebSocketLike } from '@hocuspocus/server'
 import type { EntityManager } from '@mikro-orm/sql'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type * as Y from 'yjs'
 import { Hocuspocus } from '@hocuspocus/server'
 import nodeAdapter from 'crossws/adapters/node'
 import { Doc, applyUpdate } from 'yjs'
@@ -26,14 +25,15 @@ export { BLOCKS } from './blocks.ts'
 
 // A room that a server-side writer holds open, so an agent writes into the same copy as every client.
 export type Room = {
-  read: <T>(view: (doc: Y.Doc) => T) => Promise<T>
-  transact: (write: (doc: Y.Doc) => void) => Promise<void>
+  read: <T>(view: (doc: Doc) => T) => Promise<T>
+  transact: (write: (doc: Doc) => void) => Promise<void>
   // Where the run stands in the document and what it is doing, so every window draws it. Null clears it.
   aware: (
     state: {
       name: string
       line?: number | null
       progress?: string
+      status?: string | null
       place?: { kind: string; text?: string } | null
     } | null,
   ) => Promise<void>
@@ -42,7 +42,7 @@ export type Room = {
 
 export type Rooms = {
   open: (document: DocumentId, context: Context) => Promise<Room>
-  blocks: (document: DocumentId) => Promise<StoredBlock[]>
+  blocks: (document: DocumentId) => Promise<Array<StoredBlock>>
 }
 
 type Connection = ReturnType<Hocuspocus<Context>['handleConnection']>
@@ -62,15 +62,34 @@ function documentId(name: string): DocumentId {
 }
 
 type SearchDoc = {
-  doc: Y.Doc
-  blocks: StoredBlock[] | null
+  doc: Doc
+  blocks: Array<StoredBlock> | null
+}
+
+type PartialSocket = {
+  send?: (data: string | ArrayBufferLike | Blob | ArrayBufferView) => void
+  close?: (code?: number, reason?: string) => void
+  readyState?: number
+}
+
+// hocuspocus needs a full socket, and crossws hands out a partial one that only carries these.
+function socketOf(websocket: PartialSocket): WebSocketLike {
+  return {
+    send: (data) => {
+      websocket.send?.(data)
+    },
+    close: (code, reason) => {
+      websocket.close?.(code, reason)
+    },
+    readyState: websocket.readyState ?? 0,
+  }
 }
 
 export function createSync(em: EntityManager) {
   const log = new UpdateLog(em)
   const connections = new Map<string, Connection>()
   const searched = new Map<DocumentId, SearchDoc>()
-  const queued = new Map<DocumentId, Uint8Array[]>()
+  const queued = new Map<DocumentId, Array<Uint8Array>>()
   const loading = new Map<DocumentId, Promise<SearchDoc>>()
 
   const remember = (document: DocumentId, update: Uint8Array) => {
@@ -89,13 +108,17 @@ export function createSync(em: EntityManager) {
   const docFor = (document: DocumentId): Promise<SearchDoc> => {
     const held = searched.get(document)
 
-    if (held !== undefined) return Promise.resolve(held)
+    if (held !== undefined) {
+      return Promise.resolve(held)
+    }
 
     const waiting = loading.get(document)
 
-    if (waiting !== undefined) return waiting
+    if (waiting !== undefined) {
+      return waiting
+    }
 
-    const updates: Uint8Array[] = []
+    const updates: Array<Uint8Array> = []
 
     queued.set(document, updates)
 
@@ -128,8 +151,10 @@ export function createSync(em: EntityManager) {
     return promise
   }
 
-  const blocksOf = (held: SearchDoc): StoredBlock[] => {
-    if (held.blocks !== null) return held.blocks
+  const blocksOf = (held: SearchDoc): Array<StoredBlock> => {
+    if (held.blocks !== null) {
+      return held.blocks
+    }
 
     const stored = readBlocks(held.doc)
 
@@ -182,7 +207,13 @@ export function createSync(em: EntityManager) {
     async onChange({ documentName, update, context }) {
       const document = documentId(documentName)
 
-      log.buffer(document, update, context.actorId, context.actorKind, context.runId)
+      log.buffer({
+        document,
+        update,
+        actorId: context.actorId,
+        actorKind: context.actorKind,
+        runId: context.runId,
+      })
       remember(document, update)
     },
     async beforeUnloadDocument({ documentName }) {
@@ -201,20 +232,22 @@ export function createSync(em: EntityManager) {
       const connection = await hocuspocus.openDirectConnection(document, context)
 
       return {
-        async read<T>(view: (doc: Y.Doc) => T) {
-          let seen: T
-
-          await connection.transact((doc) => {
-            seen = view(doc)
+        read<T>(view: (doc: Doc) => T) {
+          return new Promise<T>((resolve, reject) => {
+            connection
+              .transact((doc) => {
+                resolve(view(doc))
+              })
+              .catch(reject)
           })
-
-          return seen!
         },
         transact: (write) => connection.transact((doc) => write(doc)),
         async aware(state) {
           const awareness = connection.document?.awareness
 
-          if (awareness === undefined) return
+          if (awareness === undefined) {
+            return
+          }
 
           if (state === null) {
             awareness.setLocalState(null)
@@ -236,10 +269,7 @@ export function createSync(em: EntityManager) {
   const adapter = nodeAdapter({
     hooks: {
       open(peer) {
-        const connection = hocuspocus.handleConnection(
-          peer.websocket as unknown as WebSocketLike,
-          peer.request,
-        )
+        const connection = hocuspocus.handleConnection(socketOf(peer.websocket), peer.request)
 
         connections.set(peer.id, connection)
       },

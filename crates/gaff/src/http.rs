@@ -74,6 +74,7 @@ struct Reason {
 struct Params {
     status: Option<String>,
     field: Option<String>,
+    reconnect: Option<String>,
 }
 
 fn patch(base: &str, path: &str, id: &str) -> reqwest::RequestBuilder {

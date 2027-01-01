@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import type { Deps } from '../deps.ts'
 import { Document } from '../../db/entities/Document.ts'
+import { parse } from '../fields.ts'
 
 function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 }
 
 type BodyMatch = { documentId: string; blockId: string | null; kind: string; line: string }
@@ -11,7 +13,9 @@ type BodyMatch = { documentId: string; blockId: string | null; kind: string; lin
 function matchIn(text: string, pattern: RegExp): string | null {
   const found = pattern.exec(text)
 
-  if (found === null) return null
+  if (found === null) {
+    return null
+  }
 
   const at = found.index
   const lineStart = text.lastIndexOf('\n', at - 1) + 1
@@ -21,13 +25,20 @@ function matchIn(text: string, pattern: RegExp): string | null {
   return text.slice(lineStart, lineEnd)
 }
 
-async function matchDocument(
-  deps: Deps,
-  document: Document,
-  pattern: RegExp,
-  lowerQuery: string,
-): Promise<BodyMatch | null> {
-  if (document.title.toLowerCase().includes(lowerQuery)) return null
+async function matchDocument({
+  deps,
+  document,
+  pattern,
+  lowerQuery,
+}: {
+  deps: Deps
+  document: Document
+  pattern: RegExp
+  lowerQuery: string
+}): Promise<BodyMatch | null> {
+  if (document.title.toLowerCase().includes(lowerQuery)) {
+    return null
+  }
 
   const blocks = await deps.rooms.blocks(document.id)
 
@@ -35,7 +46,9 @@ async function matchDocument(
     const text = block.kind === 'image' ? (block.alt ?? '') : block.text
     const line = matchIn(text, pattern)
 
-    if (line === null) continue
+    if (line === null) {
+      continue
+    }
 
     return {
       documentId: document.id,
@@ -50,8 +63,7 @@ async function matchDocument(
 
 export function register(app: FastifyInstance, deps: Deps) {
   app.get('/documents/search', async (request) => {
-    const raw = (request.query as Record<string, unknown>).q
-    const query = typeof raw === 'string' ? raw.trim() : ''
+    const query = parse(request.query, z.object({ q: z.string().catch('') })).q.trim()
 
     if (query === '') {
       return { matches: [] }
@@ -61,7 +73,7 @@ export function register(app: FastifyInstance, deps: Deps) {
     const lowerQuery = query.toLowerCase()
     const documents = await deps.em.fork().find(Document, {}, { orderBy: { position: 'asc' } })
     const found = await Promise.all(
-      documents.map((document) => matchDocument(deps, document, pattern, lowerQuery)),
+      documents.map((document) => matchDocument({ deps, document, pattern, lowerQuery })),
     )
     const matches = found.filter((match): match is BodyMatch => match !== null)
 

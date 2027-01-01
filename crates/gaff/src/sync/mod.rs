@@ -44,6 +44,8 @@ pub struct Peer {
     pub block: Option<usize>,
     // The step an agent peer is on, as the code the run reported.
     pub progress: Option<String>,
+    // The short status line the agent wrote for the person watching.
+    pub status: Option<String>,
     // Where the step lands in the document, when it changes the document.
     pub place: Option<Place>,
 }
@@ -74,6 +76,8 @@ struct Aware {
     block: Option<usize>,
     #[serde(default)]
     progress: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
     #[serde(default)]
     place: Option<Place>,
 }

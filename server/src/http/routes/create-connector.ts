@@ -1,22 +1,27 @@
 import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import type { Deps } from '../deps.ts'
-import { knownSource } from '../../connectors/sources.ts'
+import { knownSource, presetUrl } from '../../connectors/sources.ts'
 import { Connector } from '../../db/entities/Connector.ts'
 import { newId } from '../../db/ids.ts'
+import { parse, text } from '../fields.ts'
 import { nextFree } from '../names.ts'
-import { BAD_REQUEST, CREATED, Refusal, body, required } from '../reply.ts'
+import { BAD_REQUEST, CREATED, RefusalError } from '../reply.ts'
 import { connectorView } from '../views.ts'
 
 export function register(app: FastifyInstance, deps: Deps) {
   app.post('/connectors', async (request, reply) => {
-    const fields = body(request.body)
+    const fields = parse(
+      request.body,
+      z.object({ name: z.string().catch('').optional(), source: text }),
+    )
     // A new row lands unnamed, so its name box opens empty for the person to fill.
-    const wanted = typeof fields.name === 'string' ? fields.name.trim() : ''
-    const raw = required(fields.source, 'source')
+    const wanted = (fields.name ?? '').trim()
+    const raw = fields.source
     const source = knownSource(raw)
 
     if (source === null) {
-      throw new Refusal(BAD_REQUEST, 'unknown_source', { source: raw })
+      throw new RefusalError(BAD_REQUEST, 'unknown_source', { source: raw })
     }
 
     const scoped = deps.em.fork()
@@ -26,8 +31,8 @@ export function register(app: FastifyInstance, deps: Deps) {
       ownerId: deps.owner,
       source,
       name: wanted === '' ? '' : nextFree(wanted, new Set(held.map((one) => one.name))),
-      // The row lands empty, so its dialog can show every box before a person fills them.
-      values: {},
+      // A preset service starts on its own address, and a custom one opens on an empty box.
+      values: presetUrl(source) === '' ? {} : { url: presetUrl(source) },
       createdAt: new Date(),
     })
 

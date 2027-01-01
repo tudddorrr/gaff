@@ -33,8 +33,6 @@ pub(super) fn progress_message(code: &str) -> Message {
         "replace_region" => Message::AgentRewritingBlock,
         "delete_region" => Message::AgentRemovingBlock,
         "read_document" => Message::AgentReadingDocument,
-        "read_trello_card" => Message::AgentReadingCard,
-        "list_trello_cards" => Message::AgentListingCards,
         "list_used_context" => Message::AgentCheckingSources,
         "edit_block" => Message::AgentEditingBlock,
         "lock_blocks" => Message::AgentLockingBlock,
@@ -54,6 +52,7 @@ pub(super) fn refusal(code: &str) -> Message {
         "no_such_document" => Message::NoDocument,
         "no_such_folder" => Message::NoFolder,
         "no_such_connector" => Message::NoConnector,
+        "sign_in_failed" => Message::SignInFailed,
         _ => Message::Failed,
     }
 }

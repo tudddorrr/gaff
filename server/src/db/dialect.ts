@@ -5,6 +5,28 @@ import { SqliteDialect } from 'kysely'
 // Two checkouts can open one database, so a failure here would reach a person as a lost click.
 const BUSY_MS = 5000
 
+// A value the database can take, or a refusal: the driver accepts only these and a check here
+// names the value that was wrong.
+function isView(value: unknown): value is NodeJS.ArrayBufferView {
+  return ArrayBuffer.isView(value)
+}
+
+function sqlValues(given: ReadonlyArray<unknown>): Array<SQLInputValue> {
+  return given.map((value) => {
+    if (
+      value === null ||
+      typeof value === 'number' ||
+      typeof value === 'bigint' ||
+      typeof value === 'string' ||
+      isView(value)
+    ) {
+      return value
+    }
+
+    throw new TypeError(`unsupported sql value: ${typeof value}`)
+  })
+}
+
 // The same bridge from `node:sqlite` to Kysely that `NodeSqliteDialect` builds, open to the busy
 // timeout that the kit's class leaves out. Held here because that class takes no options.
 export function sqliteDialect(dbName: string): SqliteDialect {
@@ -17,14 +39,12 @@ export function sqliteDialect(dbName: string): SqliteDialect {
       return {
         prepare(sql: string) {
           const stmt = db.prepare(sql)
-          const params = (given: ReadonlyArray<unknown>) => given as SQLInputValue[]
-
           return {
             reader: /^\s*(select|pragma|explain|with)/i.test(sql) || /\breturning\b/i.test(sql),
-            all: (given: ReadonlyArray<unknown>) => stmt.all(...params(given)),
-            run: (given: ReadonlyArray<unknown>) => stmt.run(...params(given)),
-            get: (given: ReadonlyArray<unknown>) => stmt.get(...params(given)),
-            iterate: (given: ReadonlyArray<unknown>) => stmt.iterate(...params(given)),
+            all: (given: ReadonlyArray<unknown>) => stmt.all(...sqlValues(given)),
+            run: (given: ReadonlyArray<unknown>) => stmt.run(...sqlValues(given)),
+            get: (given: ReadonlyArray<unknown>) => stmt.get(...sqlValues(given)),
+            iterate: (given: ReadonlyArray<unknown>) => stmt.iterate(...sqlValues(given)),
           }
         },
         close() {

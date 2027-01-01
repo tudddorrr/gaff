@@ -1,4 +1,4 @@
-use rune::{El, TextEdit, Tx, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Dialog, Kit};
 
 use crate::http::agent::Check as Asked;
@@ -8,8 +8,8 @@ use crate::text::{self as words, Message};
 use crate::theme::{self, space};
 
 use super::forms::{
-    DIALOG_PAD, Look, Tone, button, console_link, effort_picker, eye, field, field_box,
-    field_input, field_with, model_picker, multiline, outward_link,
+    DIALOG_PAD, Look, Tone, button, button_state, console_link, effort_picker, eye, field,
+    field_with, model_picker, multiline,
 };
 
 /// One layer of dialogs over the page: the agent form, and the connector's.
@@ -258,6 +258,7 @@ fn form_dialog(
 
     Dialog::new(key, title)
         .open(true)
+        .click_outside(false)
         .fit()
         .width(theme::FORM_DIALOG)
         .body_padded(true)
@@ -268,8 +269,8 @@ fn form_dialog(
         .build(&dialog_kit, layer);
 }
 
-/// The dialog a connector's pencil opens: the name, the service's boxes, what a check answered,
-/// and the three buttons. A new connector opens it too, so a row is never saved from memory.
+/// The dialog a connector's pencil opens: the name, the service's own boxes, the Connect press,
+/// and the line its answer stands in. Save stands shut until Connect finishes.
 fn connector_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
     let Some(edit) = s.edit.as_ref() else {
         return;
@@ -284,13 +285,27 @@ fn connector_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
     })
     .into_owned();
 
-    let foot = dialog_foot(
-        k,
-        "connector",
-        |s: &mut Screen, _| s.check_edit(),
-        |s: &mut Screen, _| s.cancel_edit(),
-        |s: &mut Screen, _| s.save_edit(),
-    );
+    let foot = row()
+        .key("dialog-foot")
+        .w_full()
+        .gap(space::SM)
+        .items_center()
+        .child(el().grow(1.0))
+        .child(button(
+            k,
+            "cancel-connector",
+            Message::Cancel,
+            Tone::Neutral,
+            |s: &mut Screen, _| s.cancel_edit(),
+        ))
+        .child(button_state(
+            k,
+            "save-connector",
+            Message::Save,
+            Tone::Primary,
+            !edit.connected,
+            |s: &mut Screen, _| s.save_edit(),
+        ));
 
     let mut body = col()
         .key("connector-dialog")
@@ -305,7 +320,7 @@ fn connector_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
                 true => Some(Message::Required),
                 false => None,
             },
-            None,
+            Some(Message::Field(edit.placeholder.clone())),
             |s: &mut Screen| {
                 if let Some(open) = s.edit.as_mut() {
                     open.unnamed = false;
@@ -315,120 +330,182 @@ fn connector_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
             },
         ));
 
-    // The steps are the service's own: each says what to do, links to the page that does it, and
-    // stands the box it fills under itself.
-    for (number, step) in edit.steps.iter().enumerate() {
-        let mut said = col()
-            .key(format!("step/{number}"))
-            .w_full()
-            .gap(space::SM)
-            .child(
-                text(
-                    words::text(Message::Step {
-                        number: number + 1,
-                        title: step.title.clone(),
-                    })
-                    .into_owned(),
-                )
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base),
-            );
-
-        if let Some(sentence) = &step.body {
-            said = said.child(
-                text(words::text(Message::Field(sentence.clone())).into_owned())
-                    .w_full()
-                    .wrap()
-                    .font(k.ty.ui)
-                    .color(k.c.text_muted),
-            );
-        }
-
-        if let Some(link) = &step.link {
-            said = said.child(step_link(k, &link.label, &link.href));
-        }
-
-        if let Some(name) = &step.field
-            && let Some(at) = edit
-                .boxes
-                .iter()
-                .position(|box_of| box_of.field.name == *name)
-        {
-            let box_of = &edit.boxes[at];
-            let revealed = box_of.edit.is_revealed();
-            let refusal = match &edit.result {
-                Some(Check::Refused {
-                    status,
-                    field: Some(named),
-                }) if named == name => Some(
-                    words::text(Message::Refused {
-                        who: edit.service.clone(),
-                        status: status.clone(),
-                    })
-                    .into_owned(),
-                ),
-                _ => None,
-            };
-
-            said = said.child(input_box(
-                k,
-                Message::Field(box_of.field.label.clone()),
-                &box_of.edit,
-                box_of.field.secret,
-                revealed,
-                match box_of.field.secret {
-                    true => Some(eye(
-                        k,
-                        revealed,
-                        Message::ShowKey,
-                        Message::HideKey,
-                        move |s: &mut Screen, tx: &mut Tx| {
-                            if let Some(open) = s.edit.as_mut()
-                                && let Some(box_of) = open.boxes.get_mut(at)
-                            {
-                                box_of.edit.set_revealed(!box_of.edit.is_revealed());
-                            }
-
-                            tx.instant();
-                        },
-                    )),
-                    false => None,
+    // The service's own boxes: a custom server asks for its address.
+    for (at, box_of) in edit.boxes.iter().enumerate() {
+        let revealed = box_of.edit.is_revealed();
+        let error = match &edit.result {
+            Some(Check::Refused {
+                status,
+                field: Some(named),
+                ..
+            }) if *named == box_of.field.name => Some(match status.as_str() {
+                "0" => Message::BadAddress,
+                _ => Message::Answered {
+                    who: edit.service.clone(),
+                    status: status.clone(),
                 },
-                at,
-            ));
+            }),
+            _ => None,
+        };
 
-            // The line about a box stands under that box, and goes when the box is edited under it.
-            if let Some(said_line) = refusal {
-                said = said.child(
-                    text(said_line)
-                        .key("step-refusal")
-                        .font(k.ty.small)
-                        .color(k.c.danger.fg),
-                );
-            }
-        }
+        let hint = match box_of.field.placeholder.is_empty() {
+            true => None,
+            false => Some(Message::Field(box_of.field.placeholder.clone())),
+        };
 
-        body = body.child(said);
+        body = body.child(field_with(
+            k,
+            &format!("field-{}", box_of.field.name),
+            Message::Field(box_of.field.label.clone()),
+            &box_of.edit,
+            Look {
+                error,
+                hint,
+                secure: box_of.field.secret && !revealed,
+                reveal: revealed,
+            },
+            match box_of.field.secret {
+                true => Some(eye(
+                    k,
+                    revealed,
+                    Message::ShowKey,
+                    Message::HideKey,
+                    move |s: &mut Screen, tx: &mut Tx| {
+                        if let Some(open) = s.edit.as_mut()
+                            && let Some(box_of) = open.boxes.get_mut(at)
+                        {
+                            box_of.edit.set_revealed(!box_of.edit.is_revealed());
+                        }
+
+                        tx.instant();
+                    },
+                )),
+                false => None,
+            },
+            move |s: &mut Screen| {
+                let open = s.edit.as_mut().expect("the dialog is open");
+
+                // The line reports the last Connect, so it goes when a box changes under it.
+                open.result = None;
+
+                &mut open
+                    .boxes
+                    .get_mut(at)
+                    .expect("the box the field was drawn from")
+                    .edit
+            },
+        ));
     }
 
-    // What the check answered when it named no box, and the line a check that never got there says.
-    let result = match &edit.result {
-        Some(Check::Ok) => Some(Outcome::Ok),
+    // A server that wants a token gets its box, which stands from the moment Connect learns the
+    // server wants one, so the dialog never asks the person to pick an auth kind.
+    if edit.wants_token {
+        let revealed = edit.token.is_revealed();
+        let error = match &edit.result {
+            Some(Check::Refused {
+                status,
+                field: Some(named),
+                ..
+            }) if named == "token" => Some(match status.is_empty() {
+                true => Message::Required,
+                false => Message::TokenRefused {
+                    who: edit.service.clone(),
+                    status: status.clone(),
+                },
+            }),
+            _ => None,
+        };
+
+        body = body.child(field_with(
+            k,
+            "field-token",
+            Message::Token,
+            &edit.token,
+            Look {
+                error,
+                hint: None,
+                secure: !revealed,
+                reveal: revealed,
+            },
+            Some(eye(
+                k,
+                revealed,
+                Message::ShowKey,
+                Message::HideKey,
+                |s, tx| {
+                    if let Some(open) = s.edit.as_mut() {
+                        let shown = !open.token.is_revealed();
+
+                        open.token.set_revealed(shown);
+                    }
+
+                    tx.instant();
+                },
+            )),
+            |s: &mut Screen| {
+                let open = s.edit.as_mut().expect("the dialog is open");
+
+                open.result = None;
+
+                &mut open.token
+            },
+        ));
+    }
+
+    body = body.child(button_state(
+        k,
+        "connect-connector",
+        Message::Connect,
+        Tone::Neutral,
+        edit.connecting,
+        |s: &mut Screen, _| s.connect_edit(),
+    ));
+
+    // What Connect answered, when the line belongs to no box of its own.
+    let said = match &edit.result {
+        Some(Check::Ok) => Some((Message::Connected, k.c.success.fg, "dialog-result")),
         Some(Check::Refused {
             status,
             field: None,
-        }) => Some(Outcome::Refused(status.as_str())),
-        Some(Check::Unreachable) => Some(Outcome::Unreachable),
+            reconnect: false,
+        }) => Some((
+            Message::Answered {
+                who: edit.service.clone(),
+                status: status.clone(),
+            },
+            k.c.danger.fg,
+            "dialog-result",
+        )),
+        Some(Check::Refused {
+            reconnect: true, ..
+        }) => Some((Message::Reconnect, k.c.danger.fg, "dialog-reconnect")),
+        Some(Check::Unreachable) => Some((
+            Message::Silent {
+                who: edit.service.clone(),
+            },
+            k.c.danger.fg,
+            "dialog-result",
+        )),
         _ => None,
     };
-    body = show_outcome(
-        body,
-        k,
-        "dialog-result",
-        &edit.service,
-        result,
-        edit.checking,
-    );
+
+    if let Some((message, color, key)) = said {
+        body = body.child(
+            text(words::text(message).into_owned())
+                .key(key)
+                .font(k.ty.small)
+                .color(color),
+        );
+    }
+
+    if edit.connecting {
+        body = body.child(
+            text(words::text(Message::WaitingToConnect).into_owned())
+                .key("dialog-connecting")
+                .font(k.ty.small)
+                .color(k.c.text_muted),
+        );
+    }
 
     form_dialog(
         k,
@@ -439,61 +516,4 @@ fn connector_dialog(s: &Screen, k: &Kit, layer: &mut Vec<El>) {
         body,
         foot,
     );
-}
-
-/// A step's link: the words, then the mark that says a press leaves the app. A link that names a
-/// box still empty says which one to fill and opens nothing.
-fn step_link(k: &Kit, label: &str, href: &str) -> El {
-    let href = href.to_string();
-    let label = words::text(Message::Field(label.to_string())).into_owned();
-
-    outward_link(k, "step-link", label, move |s: &mut Screen, tx: &mut Tx| {
-        match s.link(&href) {
-            Some(url) => {
-                let _ = tx.open_url(&url);
-            }
-            None => s.need_api_key(),
-        }
-
-        tx.instant();
-    })
-}
-
-/// The box a step fills: no label row, because the step over it says what it is.
-fn input_box(
-    k: &Kit,
-    label: Message,
-    edit: &TextEdit,
-    secret: bool,
-    revealed: bool,
-    trailing: Option<El>,
-    at: usize,
-) -> El {
-    let input = field_input(
-        k,
-        label,
-        edit,
-        None,
-        secret && !revealed,
-        revealed,
-        move |s| {
-            let open = s.edit.as_mut().expect("the dialog is open");
-
-            // The line reports the last check, so it goes when a box changes under it.
-            open.result = None;
-
-            &mut open
-                .boxes
-                .get_mut(at)
-                .expect("the box the field was drawn from")
-                .edit
-        },
-    );
-
-    let box_el = field_box(k, "field-box", false).child(input);
-
-    match trailing {
-        Some(trailing) => box_el.child(trailing),
-        None => box_el,
-    }
 }

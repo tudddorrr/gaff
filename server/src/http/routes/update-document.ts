@@ -1,30 +1,42 @@
 import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import type { Deps } from '../deps.ts'
 import { Document } from '../../db/entities/Document.ts'
+import { idField, parse, position, text } from '../fields.ts'
 import { movedFolder } from '../find.ts'
-import { placed } from '../place.ts'
-import { NOT_FOUND, Refusal, body, pathId, required } from '../reply.ts'
+import { NOT_FOUND, RefusalError, pathId } from '../reply.ts'
 import { documentView } from '../views.ts'
 
 export function register(app: FastifyInstance, deps: Deps) {
-  app.patch('/documents/:id', async (request) => {
-    const documentId = pathId<'Document'>((request.params as { id: string }).id, 'no_such_document')
+  app.patch<{ Params: { id: string } }>('/documents/:id', async (request) => {
+    const documentId = pathId<'Document'>(request.params.id, 'no_such_document')
     const scoped = deps.em.fork()
     const document = await scoped.findOne(Document, { id: documentId })
 
     if (document === null) {
-      throw new Refusal(NOT_FOUND, 'no_such_document')
+      throw new RefusalError(NOT_FOUND, 'no_such_document')
     }
 
-    const fields = body(request.body)
+    const fields = parse(
+      request.body,
+      z.object({
+        title: text.optional(),
+        folderId: idField<'Folder'>().nullable().optional(),
+        position: position.optional(),
+      }),
+    )
 
-    if ('title' in fields) {
-      document.title = required(fields.title, 'title')
+    if (fields.title !== undefined) {
+      document.title = fields.title
     }
 
-    if ('folderId' in fields || 'position' in fields) {
-      document.folder = await movedFolder(scoped, fields, 'folderId', document.folder ?? null)
-      document.position = placed(fields, Number(document.position))
+    if (fields.folderId !== undefined || fields.position !== undefined) {
+      document.folder = await movedFolder({
+        scoped,
+        value: fields.folderId,
+        current: document.folder ?? null,
+      })
+      document.position = fields.position ?? Number(document.position)
     }
 
     document.updatedAt = new Date()

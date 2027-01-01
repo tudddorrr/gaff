@@ -2,17 +2,17 @@ import type { FastifyInstance } from 'fastify'
 import type { Deps } from '../deps.ts'
 import { Document } from '../../db/entities/Document.ts'
 import { Folder } from '../../db/entities/Folder.ts'
-import { NOT_FOUND, NO_CONTENT, Refusal, pathId } from '../reply.ts'
+import { NOT_FOUND, NO_CONTENT, RefusalError, pathId } from '../reply.ts'
 import { subtree } from '../tree.ts'
 
 export function register(app: FastifyInstance, deps: Deps) {
-  app.delete('/folders/:id', async (request, reply) => {
-    const folderId = pathId<'Folder'>((request.params as { id: string }).id, 'no_such_folder')
+  app.delete<{ Params: { id: string } }>('/folders/:id', async (request, reply) => {
+    const folderId = pathId<'Folder'>(request.params.id, 'no_such_folder')
     const scoped = deps.em.fork()
     const all = await scoped.find(Folder, {})
 
     if (!all.some((folder) => folder.id === folderId)) {
-      throw new Refusal(NOT_FOUND, 'no_such_folder')
+      throw new RefusalError(NOT_FOUND, 'no_such_folder')
     }
 
     const gone = subtree(all, folderId)

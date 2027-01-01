@@ -26,7 +26,7 @@ const CATALOG = {
   elsewhere: { models: { other: { name: 'Other', tool_call: true } } },
 }
 
-test('a form offers the chat models that call tools, by name', () => {
+void test('a form offers the chat models that call tools, by name', () => {
   assert.deepEqual(
     modelsOf('opencode-go', CATALOG).map((model) => [model.id, model.name]),
     [
@@ -36,14 +36,14 @@ test('a form offers the chat models that call tools, by name', () => {
   )
 })
 
-test('a model carries the efforts it reasons at, and none when it has none', () => {
+void test('a model carries the efforts it reasons at, and none when it has none', () => {
   const [beam, glm] = modelsOf('opencode-go', CATALOG)
 
   assert.deepEqual(glm?.efforts, ['low', 'high'])
   assert.deepEqual(beam?.efforts, [])
 })
 
-test('a catalog that never arrived, or holds no such provider, offers nothing', () => {
+void test('a catalog that never arrived, or holds no such provider, offers nothing', () => {
   assert.deepEqual(modelsOf('opencode-go', null), [])
   assert.deepEqual(modelsOf('nowhere', CATALOG), [])
   assert.deepEqual(modelsOf('opencode-go', {}), [])

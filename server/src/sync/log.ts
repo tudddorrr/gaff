@@ -10,7 +10,7 @@ export const FLUSH_MS = 1000
 const GONE_DOCUMENT = /FOREIGN KEY constraint failed/
 
 type Buffered = {
-  updates: Uint8Array[]
+  updates: Array<Uint8Array>
   actorId: UserId
   actorKind: ActorKind
   runId: AgentRunId | null
@@ -55,13 +55,19 @@ export class UpdateLog {
   }
 
   // One row per second per room.
-  buffer(
-    document: DocumentId,
-    update: Uint8Array,
-    actorId: UserId,
-    actorKind: ActorKind,
-    runId: AgentRunId | null,
-  ): void {
+  buffer({
+    document,
+    update,
+    actorId,
+    actorKind,
+    runId,
+  }: {
+    document: DocumentId
+    update: Uint8Array
+    actorId: UserId
+    actorKind: ActorKind
+    runId: AgentRunId | null
+  }): void {
     const entry = this.buffered.get(document)
 
     if (entry === undefined) {
@@ -113,7 +119,13 @@ export class UpdateLog {
 
     try {
       await this.serial(document, () =>
-        this.append(document, mergeUpdates(updates), actorId, actorKind, runId),
+        this.append({
+          document,
+          payload: mergeUpdates(updates),
+          actorId,
+          actorKind,
+          runId,
+        }),
       )
     } catch (error) {
       entry.updates.unshift(...updates)
@@ -176,13 +188,19 @@ export class UpdateLog {
     return next
   }
 
-  private async append(
-    document: DocumentId,
-    payload: Uint8Array,
-    actorId: UserId,
-    actorKind: ActorKind,
-    runId: AgentRunId | null,
-  ): Promise<void> {
+  private async append({
+    document,
+    payload,
+    actorId,
+    actorKind,
+    runId,
+  }: {
+    document: DocumentId
+    payload: Uint8Array
+    actorId: UserId
+    actorKind: ActorKind
+    runId: AgentRunId | null
+  }): Promise<void> {
     const em = this.em.fork()
     const seq = this.nextSeq.get(document) ?? 1
 

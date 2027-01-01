@@ -10,7 +10,7 @@ const SUMMARY_CHARS = 200
 
 export type Source = {
   summary: string | null
-  refs: { source: string; externalId: string }[]
+  refs: Array<{ source: string; externalId: string }>
 }
 
 // One row per block an agent writes, so a later ask can say what stood behind it.
@@ -22,7 +22,7 @@ export async function recordSource(
     region: string
     body: string
     // The outside rows the block was written from, which a citation names.
-    refs?: { source: string; externalId: string }[]
+    refs?: Array<{ source: string; externalId: string }>
   },
 ): Promise<void> {
   const scoped = em.fork()
@@ -57,7 +57,7 @@ export async function sourcesOf(
   em: EntityManager,
   document: DocumentId,
   region: string,
-): Promise<Source[]> {
+): Promise<Array<Source>> {
   const rows = await em
     .fork()
     .find(

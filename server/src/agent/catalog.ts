@@ -1,5 +1,6 @@
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { z } from 'zod'
 import { DATA_DIR } from '../env.ts'
 
 // A test reads its own catalog, so the one source a device reads may be pointed elsewhere.
@@ -14,44 +15,62 @@ const WAIT_MS = 8000
 export type ModelView = {
   id: string
   name: string
-  efforts: string[]
+  efforts: Array<string>
 }
 
-type Raw = {
-  models?: Record<string, RawModel>
-}
+const ModelSchema = z.object({
+  name: z.string().optional(),
+  tool_call: z.boolean().optional(),
+  modalities: z.object({ output: z.array(z.string()).optional() }).optional(),
+  reasoning_options: z
+    .array(z.object({ type: z.string().optional(), values: z.array(z.string()).optional() }))
+    .optional(),
+})
 
-type RawModel = {
-  name?: string
-  tool_call?: boolean
-  modalities?: { output?: string[] }
-  reasoning_options?: { type?: string; values?: string[] }[]
-}
+const EntrySchema = z.object({ models: z.record(z.string(), z.unknown()).optional() })
 
-function effortsOf(model: RawModel): string[] {
+const CatalogSchema = z.record(z.string(), z.unknown())
+
+function effortsOf(model: z.infer<typeof ModelSchema>): Array<string> {
   const effort = model.reasoning_options?.find((option) => option.type === 'effort')
 
   return effort?.values ?? []
 }
 
 // The chat models that call tools, by name. A run has no use for the rest, so they never reach a page.
-export function modelsOf(provider: string, catalog: unknown): ModelView[] {
-  const entry = (catalog as Record<string, Raw> | null)?.[provider]
-  const models = entry?.models ?? {}
-  const found: ModelView[] = []
+export function modelsOf(provider: string, catalog: unknown): Array<ModelView> {
+  const entries = CatalogSchema.safeParse(catalog)
 
-  for (const [id, model] of Object.entries(models)) {
-    const name = model.name?.trim() ?? ''
+  if (!entries.success) {
+    return []
+  }
 
-    if (model.tool_call !== true || name === '') {
+  const entry = EntrySchema.safeParse(entries.data[provider])
+
+  if (!entry.success || entry.data.models === undefined) {
+    return []
+  }
+
+  const found: Array<ModelView> = []
+
+  for (const [id, raw] of Object.entries(entry.data.models)) {
+    const model = ModelSchema.safeParse(raw)
+
+    if (!model.success) {
       continue
     }
 
-    if (!(model.modalities?.output ?? []).includes('text')) {
+    const name = model.data.name?.trim() ?? ''
+
+    if (
+      model.data.tool_call !== true ||
+      name === '' ||
+      !(model.data.modalities?.output ?? []).includes('text')
+    ) {
       continue
     }
 
-    found.push({ id, name, efforts: effortsOf(model) })
+    found.push({ id, name, efforts: effortsOf(model.data) })
   }
 
   return found.sort((a, b) => a.name.localeCompare(b.name))
@@ -91,7 +110,7 @@ async function fetched(): Promise<{ catalog: unknown } | null> {
 let held: { at: number; catalog: unknown } | null = null
 
 // Read when a form asks for it, never at boot. A read that fails answers with the last one kept.
-export async function models(provider: string): Promise<ModelView[]> {
+export async function models(provider: string): Promise<Array<ModelView>> {
   if (held !== null && Date.now() - held.at < DAY) {
     return modelsOf(provider, held.catalog)
   }

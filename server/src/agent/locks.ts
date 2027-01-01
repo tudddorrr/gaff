@@ -1,6 +1,8 @@
-import type * as Y from 'yjs'
+import type { Doc } from 'yjs'
+import { z } from 'zod'
 import type { AgentRunId, UserId } from '../db/ids.ts'
 import { asId } from '../db/ids.ts'
+import { parseJson } from '../json.ts'
 
 export const LOCKS = 'locks'
 
@@ -21,23 +23,40 @@ export type Held = {
 export type BlockClaim = {
   runId: AgentRunId
   ownerId: UserId
-  blocks: string[]
+  blocks: Array<string>
   until: number
 }
+
+const HeldSchema = z.object({
+  runId: z.string(),
+  ownerId: z.string(),
+  until: z.number(),
+})
+
+const ClaimSchema = z.object({
+  runId: z.string(),
+  ownerId: z.string(),
+  blocks: z.array(z.string()),
+  until: z.number(),
+})
 
 function parse(raw: string | undefined): Held | null {
   if (raw === undefined) {
     return null
   }
 
-  try {
-    const held = JSON.parse(raw) as Record<string, unknown>
+  const held = HeldSchema.safeParse(parseJson(raw))
 
+  if (!held.success) {
+    return null
+  }
+
+  try {
     // The claim comes back out of the room, so an id counts only when it is one.
     return {
-      runId: asId<'AgentRun'>(String(held.runId)),
-      ownerId: asId<'User'>(String(held.ownerId)),
-      until: Number(held.until),
+      runId: asId<'AgentRun'>(held.data.runId),
+      ownerId: asId<'User'>(held.data.ownerId),
+      until: held.data.until,
     }
   } catch {
     return null
@@ -45,7 +64,7 @@ function parse(raw: string | undefined): Held | null {
 }
 
 // Takes the claim when nothing holds it, or when the holder let its expiry pass.
-export function claim(doc: Y.Doc, held: Held): boolean {
+export function claim(doc: Doc, held: Held): boolean {
   const locks = doc.getMap<string>(LOCKS)
   const current = parse(locks.get(RUN))
 
@@ -58,51 +77,46 @@ export function claim(doc: Y.Doc, held: Held): boolean {
   return true
 }
 
-function parseClaims(raw: string | undefined): BlockClaim[] {
+function parseClaims(raw: string | undefined): Array<BlockClaim> {
   if (raw === undefined) {
     return []
   }
 
-  try {
-    const value = JSON.parse(raw) as unknown
+  const value = z.array(ClaimSchema).safeParse(parseJson(raw))
 
-    if (!Array.isArray(value)) {
+  if (!value.success) {
+    return []
+  }
+
+  return value.data.flatMap((item) => {
+    if (item.blocks.length === 0) {
       return []
     }
 
-    return value.flatMap((item) => {
-      if (typeof item !== 'object' || item === null) return []
-
-      const held = item as Record<string, unknown>
-      const blocks = Array.isArray(held.blocks)
-        ? held.blocks.filter((id) => typeof id === 'string')
-        : []
-
-      if (blocks.length === 0) return []
-
+    try {
       return [
         {
-          runId: asId<'AgentRun'>(String(held.runId)),
-          ownerId: asId<'User'>(String(held.ownerId)),
-          blocks: blocks as string[],
-          until: Number(held.until),
+          runId: asId<'AgentRun'>(item.runId),
+          ownerId: asId<'User'>(item.ownerId),
+          blocks: item.blocks,
+          until: item.until,
         },
       ]
-    })
-  } catch {
-    return []
-  }
+    } catch {
+      return []
+    }
+  })
 }
 
 // Every live block claim, with expired claims dropped.
-export function claimsOf(doc: Y.Doc): BlockClaim[] {
+export function claimsOf(doc: Doc): Array<BlockClaim> {
   const raw = doc.getMap<string>(LOCKS).get(CLAIMS)
   const now = Date.now()
 
   return parseClaims(raw).filter((held) => held.until > now)
 }
 
-function writeClaims(doc: Y.Doc, claims: BlockClaim[]): void {
+function writeClaims(doc: Doc, claims: Array<BlockClaim>): void {
   const locks = doc.getMap<string>(LOCKS)
 
   if (claims.length === 0) {
@@ -114,7 +128,7 @@ function writeClaims(doc: Y.Doc, claims: BlockClaim[]): void {
 
 // Claims blocks for a run unless another run already holds one of them.
 export function lockBlocks(
-  doc: Y.Doc,
+  doc: Doc,
   held: Omit<BlockClaim, 'until'> & { until: number },
 ): { ok: true } | { conflict: BlockClaim } {
   const claims = claimsOf(doc)
@@ -142,7 +156,7 @@ export function lockBlocks(
 }
 
 // Extends this run's claims so a live run keeps them while it works.
-export function touchClaims(doc: Y.Doc, runId: AgentRunId, until: number): void {
+export function touchClaims(doc: Doc, runId: AgentRunId, until: number): void {
   const claims = claimsOf(doc)
   let changed = false
 
@@ -153,16 +167,20 @@ export function touchClaims(doc: Y.Doc, runId: AgentRunId, until: number): void 
     }
   }
 
-  if (changed) writeClaims(doc, claims)
+  if (changed) {
+    writeClaims(doc, claims)
+  }
 }
 
 // Releases a run's claims for the given blocks, or every claim of the run when blocks is null.
-export function unlockBlocks(doc: Y.Doc, runId: AgentRunId, blocks: string[] | null): number {
+export function unlockBlocks(doc: Doc, runId: AgentRunId, blocks: Array<string> | null): number {
   const claims = claimsOf(doc)
   let released = 0
 
   for (const held of claims) {
-    if (held.runId !== runId) continue
+    if (held.runId !== runId) {
+      continue
+    }
 
     const before = held.blocks.length
 
@@ -185,20 +203,29 @@ export function unlockBlocks(doc: Y.Doc, runId: AgentRunId, blocks: string[] | n
 }
 
 // A block rewritten or removed in a locked range moves the run's own claim with it.
-export function moveClaims(
-  doc: Y.Doc,
-  runId: AgentRunId,
-  removed: string[],
-  added: { anchor: string | null; blocks: string[] },
-): void {
+export function moveClaims({
+  doc,
+  runId,
+  removed,
+  added,
+}: {
+  doc: Doc
+  runId: AgentRunId
+  removed: Array<string>
+  added: { anchor: string | null; blocks: Array<string> }
+}): void {
   const claims = claimsOf(doc)
 
-  if (claims.length === 0) return
+  if (claims.length === 0) {
+    return
+  }
 
   let changed = false
 
   for (const held of claims) {
-    if (held.runId !== runId) continue
+    if (held.runId !== runId) {
+      continue
+    }
 
     const drop = new Set(removed)
     const kept = held.blocks.filter((id) => !drop.has(id))
@@ -206,7 +233,9 @@ export function moveClaims(
       kept.length !== held.blocks.length ||
       (added.anchor !== null && held.blocks.includes(added.anchor))
 
-    if (!touched) continue
+    if (!touched) {
+      continue
+    }
 
     let next = kept
 
@@ -231,7 +260,7 @@ export function moveClaims(
 }
 
 // A run only clears its own claim and claims, so a late finish cannot free the run after it.
-export function release(doc: Y.Doc, runId: AgentRunId): void {
+export function release(doc: Doc, runId: AgentRunId): void {
   const locks = doc.getMap<string>(LOCKS)
 
   if (parse(locks.get(RUN))?.runId === runId) {
