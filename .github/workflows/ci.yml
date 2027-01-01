@@ -14,51 +14,70 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: server/package.json
-          cache: true
-          cache_dependency_path: server/pnpm-lock.yaml
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-      - run: pnpm -C server install --frozen-lockfile
+      - uses: ./.github/actions/server-deps
       - run: pnpm -C server lint
       - run: pnpm -C server fmt
       - run: pnpm -C server typecheck
       - run: pnpm -C server test
       - run: pnpm -C server build
 
-  client:
-    # The sync suite spawns the real server, so this job installs node and the server deps too.
+  client-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # lld links a test binary in a fraction of the time GNU ld takes.
-      RUSTFLAGS: -C link-arg=-fuse-ld=lld
-      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
-      # The Linux build deps the client and lld need.
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev lld \
-            libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev \
-            libasound2-dev libudev-dev liblzma-dev
-      - uses: pnpm/action-setup@v6
+      - uses: ./.github/actions/client-setup
+      - name: check file sizes
+        run: sh scripts/file-size.sh
+      - name: check formatting
+        run: cargo fmt --all --check
+      - name: run clippy
+        run: mbx clippy --locked -p gaff --all-targets -- -D warnings
+
+  client-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/client-setup
+      - name: install nextest
+        uses: taiki-e/install-action@v2
         with:
-          package_json_file: server/package.json
-          cache: true
-          cache_dependency_path: server/pnpm-lock.yaml
-      - uses: actions/setup-node@v7
+          tool: nextest
+      - name: build the test archive
+        run: mbx nextest archive --locked -p gaff --archive-file gaff-tests.tar.zst
+      - name: upload the test archive
+        uses: actions/upload-artifact@v7
         with:
-          node-version: 26
-      - uses: dtolnay/rust-toolchain@1.100.1
+          name: gaff-tests
+          path: gaff-tests.tar.zst
+          retention-days: 1
+
+  client:
+    # The sync suite spawns the real server, so this job installs node and the server deps too.
+    needs: client-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - name: set up the client runtime
+        uses: ./.github/actions/client-setup
         with:
-          components: rustfmt, clippy
-      - uses: jdx/mr-boxington-action@v1
-      - run: pnpm -C server install --frozen-lockfile
-      - run: sh scripts/file-size.sh
-      - run: cargo fmt --all --check
-      - run: mbx clippy --locked -p gaff --all-targets -- -D warnings
-      - run: mbx test --locked -p gaff
+          rust: "false"
+      - uses: ./.github/actions/server-deps
+      - name: install nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: download the test archive
+        uses: actions/download-artifact@v8
+        with:
+          name: gaff-tests
+      # Run cargo-nextest directly so the rustup cargo shim does not install the pinned toolchain
+      # for a job that compiles nothing.
+      - name: run the test shard
+        run: cargo-nextest nextest run --archive-file gaff-tests.tar.zst --workspace-remap . --no-fail-fast --partition count:${{ matrix.shard }}/${{ strategy.job-total }}

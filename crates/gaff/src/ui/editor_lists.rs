@@ -318,6 +318,7 @@ mod tests {
                     region: None,
                     owner: None,
                     alt: None,
+                    width: None,
                 })
                 .collect::<Vec<_>>()
         };

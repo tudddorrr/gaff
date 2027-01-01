@@ -177,7 +177,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> 
         let moved = s.move_focus(id, -1);
 
         if moved {
-            tx.instant();
+            s.finish_focus_move(tx);
         }
 
         return moved;
@@ -187,7 +187,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut rune::Tx, id: &str) -> 
         let moved = s.move_focus(id, 1);
 
         if moved {
-            tx.instant();
+            s.finish_focus_move(tx);
         }
 
         return moved;

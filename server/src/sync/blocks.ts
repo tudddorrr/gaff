@@ -76,6 +76,8 @@ export type StoredBlock = {
   region?: string
   owner?: string
   alt?: string
+  // A photo's width as a share of the text column; absent means fit the column.
+  width?: number
 }
 
 export type RegionMark = { region: string; owner: string }
@@ -176,7 +178,6 @@ function listIndent(line: string): number {
 // returns to the level it matches, so a document using 4 spaces per level reads the same way.
 function listDepth(stack: Array<number>, line: string): number {
   const indent = listIndent(line)
-
   const first = stack[0]
 
   if (first === undefined) {
@@ -526,23 +527,21 @@ export function toMarkdown(blocks: Array<StoredBlock>): string {
   })
 
   let out = ''
+  let previous: { block: StoredBlock; index: number; markdown: string } | undefined
 
-  pieces.forEach((piece, at) => {
-    if (at > 0) {
-      const previous = pieces[at - 1]
+  for (const piece of pieces) {
+    if (previous !== undefined) {
+      const empties = piece.index - previous.index - 1
+      const list =
+        empties === 0 && LIST_KINDS.has(piece.block.kind) && LIST_KINDS.has(previous.block.kind)
 
-      if (previous !== undefined) {
-        const empties = piece.index - previous.index - 1
-        const list =
-          empties === 0 && LIST_KINDS.has(piece.block.kind) && LIST_KINDS.has(previous.block.kind)
-
-        out += list ? '\n' : '\n\n'
-        out += '\n'.repeat(empties)
-      }
+      out += list ? '\n' : '\n\n'
+      out += '\n'.repeat(empties)
     }
 
     out += piece.markdown
-  })
+    previous = piece
+  }
 
   return out
 }
@@ -611,6 +610,7 @@ export function readBlocks(doc: Doc): Array<StoredBlock> {
     const region = item.get('region')
     const owner = item.get('owner')
     const alt = item.get('alt')
+    const width = item.get('width')
     const depth = item.get('depth')
     const codeLanguage = item.get('codeLanguage')
     const title = item.get('title')
@@ -627,6 +627,7 @@ export function readBlocks(doc: Doc): Array<StoredBlock> {
       ...(typeof region === 'string' ? { region } : null),
       ...(typeof owner === 'string' ? { owner } : null),
       ...(typeof alt === 'string' ? { alt } : null),
+      ...(typeof width === 'number' ? { width: Math.max(0.25, Math.min(1, width)) } : null),
     })
   }
 
@@ -659,6 +660,9 @@ export function blockMap(block: StoredBlock): YMap<unknown> {
   }
   if (block.alt !== undefined) {
     map.set('alt', block.alt)
+  }
+  if (block.width !== undefined) {
+    map.set('width', Math.max(0.25, Math.min(1, block.width)))
   }
 
   return map

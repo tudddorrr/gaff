@@ -309,7 +309,7 @@ fn tool_button(
     Button::new(words::text(label).into_owned())
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
-        .leading_with(move |color| rune::icon(icon, 20.0).color(color))
+        .leading_with(move |color| rune::icon(icon, font::MD).color(color))
         .on_press(move |s: &mut Screen, tx: &mut Tx| {
             press(s, tx);
             tx.instant();

@@ -36,6 +36,22 @@ void test('markdown parses into blocks and back', () => {
   assert.equal(toMarkdown(blocks), markdown)
 })
 
+void test('a photo width travels through blocks and stays within the column', () => {
+  const doc = new Doc()
+
+  writeBlocks(doc, [
+    { id: 'b1', kind: 'image', text: '/files/one.png', alt: 'one', width: 0.6 },
+    { id: 'b2', kind: 'image', text: '/files/two.png', alt: 'two', width: 0.1 },
+  ])
+
+  const read = readBlocks(doc)
+
+  assert.equal(read[0]?.width, 0.6)
+  assert.equal(read[1]?.width, 0.25)
+  assert.equal(toMarkdown(read), '![one](/files/one.png)\n\n![two](/files/two.png)')
+  doc.destroy()
+})
+
 void test('a code fence code language parses and travels through blocks and markdown', () => {
   const markdown = '```js\nconst x = 1\n```\n\n```\nplain\n```'
   const blocks = parseMarkdown(markdown, ids())

@@ -4,20 +4,23 @@ import Fastify from 'fastify'
 import { createServer } from 'node:http'
 import type { Deps } from './deps.ts'
 import { HOST } from '../env.ts'
-import { INTERNAL, RefusalError } from './reply.ts'
+import { INTERNAL, PAYLOAD_TOO_LARGE, RefusalError } from './reply.ts'
 import { register as authorizeConnector } from './routes/authorize-connector.ts'
 import { register as checkAgent } from './routes/check-agent.ts'
 import { register as checkConnector } from './routes/check-connector.ts'
 import { register as createAgent } from './routes/create-agent.ts'
 import { register as createConnector } from './routes/create-connector.ts'
 import { register as createDocument } from './routes/create-document.ts'
+import { register as createFile } from './routes/create-file.ts'
 import { register as createFolder } from './routes/create-folder.ts'
 import { register as deleteAgent } from './routes/delete-agent.ts'
 import { register as deleteConnector } from './routes/delete-connector.ts'
 import { register as deleteDocument } from './routes/delete-document.ts'
+import { register as deleteFile } from './routes/delete-file.ts'
 import { register as deleteFolder } from './routes/delete-folder.ts'
 import { register as getAgentKey } from './routes/get-agent-key.ts'
 import { register as getAgentModels } from './routes/get-agent-models.ts'
+import { register as getFile } from './routes/get-file.ts'
 import { register as listAgents } from './routes/list-agents.ts'
 import { register as listConnectors } from './routes/list-connectors.ts'
 import { register as listDocuments } from './routes/list-documents.ts'
@@ -43,6 +46,9 @@ const ROUTES = [
   createDocument,
   updateDocument,
   deleteDocument,
+  createFile,
+  getFile,
+  deleteFile,
   sendMessage,
   listAgents,
   createAgent,
@@ -80,6 +86,17 @@ export function startHttp(port: number, upgrade: Upgrade, deps: Deps) {
       return reply.code(error.status).send({
         error: { code: error.code, params: error.params },
       })
+    }
+
+    const status = (error as Error & { statusCode?: number }).statusCode
+    const files = request.url === '/files' || request.url.startsWith('/files/')
+
+    if (files && status === 413) {
+      return reply.code(PAYLOAD_TOO_LARGE).send({ error: { code: 'file_too_large', params: {} } })
+    }
+
+    if (files && status === 415) {
+      return reply.code(400).send({ error: { code: 'file_not_image', params: {} } })
     }
 
     request.log.error(error)

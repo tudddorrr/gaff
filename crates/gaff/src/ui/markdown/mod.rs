@@ -6,6 +6,7 @@ mod draw;
 mod inline;
 mod marks;
 mod parse;
+mod paste;
 mod read;
 pub mod table;
 #[cfg(test)]
@@ -15,6 +16,7 @@ mod write;
 pub use draw::*;
 pub use marks::*;
 pub use parse::*;
+pub use paste::{PastedBlock, pasted_blocks};
 pub use read::*;
 pub use table::{Table, parse_layout};
 pub use write::{BlockText, blank, block_markdown, join_markdown, slice_markdown};
@@ -40,7 +42,7 @@ pub enum Block {
 
 /// The kinds the menus offer, in order. Headings stop at four, as Notion's do: a deeper heading
 /// reads smaller than the words around it and is no block a person picks.
-pub const BLOCKS: [Block; 12] = [
+pub const BLOCKS: [Block; 13] = [
     Block::Text,
     Block::Heading(1),
     Block::Heading(2),
@@ -52,6 +54,7 @@ pub const BLOCKS: [Block; 12] = [
     Block::Quote,
     Block::Code,
     Block::Table,
+    Block::Image,
     Block::Divider,
 ];
 

@@ -99,13 +99,15 @@ void test('search finds a query inside a document body and returns the matched w
 
     assert.equal(answer.status, 200)
     assert.equal(found.length, 1)
-    assert.equal(found[0]!.documentId, document)
-    assert.equal(found[0]!.kind, 'text')
+    const [match] = found
+    assert.ok(match)
+    assert.equal(match.documentId, document)
+    assert.equal(match.kind, 'text')
     assert.equal(
-      found[0]!.line,
+      match.line,
       'Whether a shared document keeps a copy on the server, and what the window says when a key is missing. Read the sync notes.',
     )
-    assert.ok(found[0]!.blockId !== null && found[0]!.blockId.length > 0)
+    assert.ok(match.blockId !== null && match.blockId.length > 0)
 
     // A cached search copy takes later edits as they land.
     writeBlocks(one.doc, parseMarkdown('A later line with kestrel.'))
@@ -147,27 +149,31 @@ void test('search reads table cells and image alt text and returns the raw match
 
     const [cell] = await matches('zebrafish')
 
-    assert.equal(cell!.documentId, table.id)
-    assert.equal(cell!.kind, 'table')
-    assert.equal(cell!.line, '| first | zebrafish |')
-    assert.ok(cell!.blockId !== null && cell!.blockId.length > 0)
+    assert.ok(cell)
+    assert.equal(cell.documentId, table.id)
+    assert.equal(cell.kind, 'table')
+    assert.equal(cell.line, '| first | zebrafish |')
+    assert.ok(cell.blockId !== null && cell.blockId.length > 0)
 
     const [alt] = await matches('zocalo')
 
-    assert.equal(alt!.documentId, image.id)
-    assert.equal(alt!.kind, 'image')
-    assert.equal(alt!.line, 'picture of zocalo')
+    assert.ok(alt)
+    assert.equal(alt.documentId, image.id)
+    assert.equal(alt.kind, 'image')
+    assert.equal(alt.line, 'picture of zocalo')
 
     const [longLine] = await matches('zanzibar')
 
-    assert.equal(longLine!.documentId, long.id)
-    assert.equal(longLine!.line, `${'x'.repeat(80)} zanzibar ${'y'.repeat(80)}`)
+    assert.ok(longLine)
+    assert.equal(longLine.documentId, long.id)
+    assert.equal(longLine.line, `${'x'.repeat(80)} zanzibar ${'y'.repeat(80)}`)
 
     // The title wins for a document whose name holds the query, so no body hit comes back.
     assert.deepEqual(await matches('quokka'), [])
     const [body] = await matches('body')
 
-    assert.equal(body!.documentId, titled.id)
+    assert.ok(body)
+    assert.equal(body.documentId, titled.id)
   } finally {
     for (const document of [table, image, long, titled]) {
       document.close()

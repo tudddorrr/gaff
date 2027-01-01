@@ -11,13 +11,23 @@ use crate::ui::markdown;
 use super::editor_copy;
 use super::editor_read::{copy_breaks, read, select_embed};
 
-// Takes a URL pasted over a selection that spans blocks, where no field holds the keyboard.
+// Takes an image, a URL or a paste over a selection that spans blocks where no field holds the keyboard.
 pub(super) fn root_paste(el: El) -> El {
-    el.on_paste(|s: &mut Screen, text: &str, tx: &mut Tx| {
-        if s.paste_link_selection(text) {
-            tx.instant();
-        }
-    })
+    el.on_paste_content(
+        |s: &mut Screen, content: &rune::ClipboardContent, tx: &mut Tx| {
+            if let Some(image) = content.image() {
+                let target = s.photo_paste_target();
+
+                s.paste_photo(image.png().to_vec(), target.as_deref(), tx);
+
+                return;
+            }
+
+            if s.paste_link_selection(content.text()) || s.paste_blocks(content.text(), tx) {
+                tx.instant();
+            }
+        },
+    )
 }
 
 pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
@@ -34,6 +44,7 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
     let copy_source = editor_copy::copy_source(editor_copy::snapshot(&s.blocks));
 
     let mut views: Vec<El> = Vec::with_capacity(s.blocks.len());
+    let mut starts: Vec<usize> = Vec::with_capacity(s.blocks.len());
     let mut index = 0;
 
     while index < s.blocks.len() {
@@ -52,6 +63,7 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
                 ));
             }
 
+            starts.push(run_start);
             views.push(
                 col()
                     .key(format!("lists-{}", s.blocks[run_start].id))
@@ -68,9 +80,12 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
             continue;
         }
 
+        starts.push(index);
         views.push(block_view(s, k, index, numbers[index]));
         index += 1;
     }
+
+    let shown = super::photos::slots(s, k, views, starts);
 
     // A readable column, 32 either side, so the text never runs the window's whole width.
     let trailing_table = s
@@ -83,6 +98,13 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default());
+    let doc_scroll = doc_scroll
+        .on_drop_files(|s: &mut Screen, files, tx| s.drop_photo_files(files, None, tx))
+        .on_drop_hover(|s: &mut Screen, over, _| match over {
+            true => s.set_photo_drop_end(),
+            false => s.photo_drop_clear(),
+        })
+        .on_drop_move(|s: &mut Screen, _, _| s.set_photo_drop_end());
     let doc_scroll = match trailing_table {
         true => {
             doc_scroll.on_background_press(|s: &mut Screen, tx: &mut Tx| s.press_under_table(tx))
@@ -118,7 +140,7 @@ pub fn pane(s: &Screen, k: &Kit, cx: &mut Cx<Screen>, bar_min: f32) -> El {
                             .selection_group(true)
                             .selection_copy(copy_source)
                             .on_selection_change(selection_changed)
-                            .children(views),
+                            .children(shown),
                     ),
             ),
         );
@@ -345,6 +367,14 @@ fn selection_changed(s: &mut Screen, change: &rune::SelectionChange, tx: &mut Tx
         });
     }
 
+    s.selected_photo = match chosen.as_slice() {
+        [piece] => s
+            .blocks
+            .iter()
+            .any(|block| block.id == piece.block && block.kind == markdown::Block::Image)
+            .then(|| piece.block.clone()),
+        _ => None,
+    };
     s.chosen = chosen;
     s.selection_marks = selection.texts().iter().map(|text| text.mark()).collect();
     s.selection_text = selection.text().to_string();
@@ -482,8 +512,14 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
             .on_input_paste({
                 let id = id.clone();
 
-                move |s: &mut Screen, content: &rune::ClipboardContent, _: &mut rune::Tx| {
-                    s.paste_link_block(&id, content.text()) || s.paste_table(&id, content.text())
+                move |s: &mut Screen, content: &rune::ClipboardContent, tx: &mut rune::Tx| {
+                    if let Some(image) = content.image() {
+                        s.paste_photo(image.png().to_vec(), Some(&id), tx);
+
+                        return true;
+                    }
+
+                    s.paste_link_block(&id, content.text()) || s.paste_blocks(content.text(), tx)
                 }
             })
             .on_input_copy({
@@ -523,7 +559,7 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
                 k,
                 block,
                 &id,
-                focused,
+                focused || block.kind == markdown::Block::Image,
                 locked,
                 copy_breaks(s, index),
             ))
@@ -575,17 +611,12 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
         ),
         markdown::Block::Table => col().w_full().child(body),
         markdown::Block::Divider => col().w_full().child(super::divider::block(k, &id)),
-        markdown::Block::Image | markdown::Block::Video => {
-            let (icon, label) = match block.kind {
-                markdown::Block::Image => (
-                    &crate::icons::IMAGE,
-                    words::text(Message::ImageBlock).into_owned(),
-                ),
-                _ => (
-                    &crate::icons::VIDEO,
-                    words::text(Message::VideoBlock).into_owned(),
-                ),
-            };
+        markdown::Block::Image => col()
+            .w_full()
+            .child(super::photos::block(s, k, block, &id, locked, body)),
+        markdown::Block::Video => {
+            let icon = &crate::icons::VIDEO;
+            let label = words::text(Message::VideoBlock).into_owned();
             let caption = block.alt.as_deref().filter(|alt| !alt.is_empty());
             let mut embed = col()
                 .key(format!("embed-{id}"))
@@ -680,7 +711,14 @@ pub(super) fn block_view(s: &Screen, k: &Kit, index: usize, numbered: usize) -> 
             );
     }
 
+    let drop_id = id.clone();
+    let hover_id = id.clone();
+    let move_id = id.clone();
+
     wrap.child(content)
+        .on_drop_files(move |s: &mut Screen, files, tx| s.drop_photo_on_block(&drop_id, files, tx))
+        .on_drop_hover(move |s: &mut Screen, over, _| s.photo_drop_hover(&hover_id, over))
+        .on_drop_move(move |s: &mut Screen, point, _| s.photo_drop_move(&move_id, point.y, point.h))
 }
 
 // The document's own name, always at the largest heading's size. Its row carries the name, so the

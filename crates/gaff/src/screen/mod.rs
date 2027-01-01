@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -25,10 +25,14 @@ mod connectors;
 mod editing;
 mod editor;
 mod find;
+mod linking;
 mod lists;
 mod live_agent;
 mod notice;
 mod overlays;
+mod paste;
+mod photo_actions;
+mod photos;
 mod room;
 mod search;
 mod slash;
@@ -41,8 +45,13 @@ mod tests;
 
 pub use editing::{Edit, Filled, Form, Mark};
 pub use find::FindMatch;
-pub use live_agent::{AgentBarView, AgentMark, Chosen, LiveBlock};
+pub use live_agent::{AgentBarView, AgentMark, AgentStep, Chosen, LiveBlock};
 pub use overlays::{Act, Confirm, Field, Notice, Page, Where};
+pub use photos::{
+    PHOTO_CAPTION_KEY, PHOTO_EMPTY_PREFIX, PHOTO_LINK_KEY, PendingUpload, PhotoCaption, PhotoLink,
+    PhotoResize, PhotoSlot, PhotoView,
+};
+pub use search::DocumentHit;
 pub(crate) use search::match_range;
 pub use sync_status::Status;
 use sync_status::progress_message;
@@ -51,14 +60,6 @@ pub use tables::TableEdit;
 // How deep a list item can sit. Deeper levels stop at the cap, so one document cannot grow an
 // endless indent.
 pub const MAX_LIST_DEPTH: u8 = 8;
-
-/// One document a title search finds, with the folders that hold it.
-#[derive(Clone)]
-pub struct DocumentHit {
-    pub id: DocumentId,
-    pub title: String,
-    pub path: Vec<String>,
-}
 
 use find::FindBack;
 
@@ -71,9 +72,17 @@ pub struct HoveredLink {
     pub rect: [f32; 4],
 }
 
+/// The words a link carries in the prompt, and the words it keeps when the field is left empty.
+pub struct LinkWords {
+    pub text: TextEdit,
+    // Empty when the pieces keep their own words, as a selection of several links does.
+    pub hint: Option<String>,
+}
+
 /// The link a selection waits for: the words it will wrap, and the address typed for it.
 pub struct Linking {
     pub url: TextEdit,
+    pub words: Option<LinkWords>,
     pub pieces: Vec<Chosen>,
     // The link's left edge, top and bottom in window points.
     pub anchor: Option<(f32, f32, f32)>,
@@ -127,36 +136,6 @@ pub enum Retry {
     TitleRename(DocumentId, String),
 }
 
-/// One step the agent bar shows: the code and line for the block mark, and the agent's own status
-/// line when it set one.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AgentStep {
-    code: String,
-    line: Option<usize>,
-    status: Option<String>,
-}
-
-impl AgentStep {
-    fn of(peer: &Peer) -> Self {
-        let code = peer.progress.clone().unwrap_or_default();
-
-        Self {
-            line: if code.is_empty() { None } else { peer.block },
-            code,
-            status: peer.status.clone().filter(|text| !text.trim().is_empty()),
-        }
-    }
-
-    fn message(&self) -> Message {
-        match self.status.as_deref() {
-            Some(text) => Message::AgentStatus {
-                text: text.to_string(),
-            },
-            None => progress_message(&self.code),
-        }
-    }
-}
-
 pub struct Screen {
     pub start: Start,
     pub status: Status,
@@ -179,6 +158,24 @@ pub struct Screen {
     pub table_edit: Option<TableEdit>,
     // The blocks' stretches a selection across blocks covers.
     pub chosen: Vec<Chosen>,
+    // The photo blocks' fetched pictures, keyed by address, and the boxes and uploads around them.
+    pub photos: HashMap<String, PhotoSlot>,
+    photo_cache: rune::ImageCache,
+    pub photo_link: Option<PhotoLink>,
+    pub photo_caption: Option<PhotoCaption>,
+    pub photo_empty: HashMap<String, TextEdit>,
+    pub photo_focus: Option<String>,
+    pub photo_scratch: TextEdit,
+    pub selected_photo: Option<String>,
+    pub photo_motion: bool,
+    pub photo_prev: HashMap<String, String>,
+    pub photo_scroll: Option<String>,
+    pub(super) photo_scroll_offset: f32,
+    pub(super) photo_scroll_armed: bool,
+    photo_urls: HashMap<String, String>,
+    pub photo_drop: Option<usize>,
+    pub photo_resize: Option<PhotoResize>,
+    pub pending_uploads: Vec<PendingUpload>,
     // The link prompt, while a selection waits for its address.
     pub linking: Option<Linking>,
     // The link the pointer rests on and the address popover it opens.
@@ -390,11 +387,29 @@ impl Screen {
                 region: None,
                 owner: None,
                 alt: None,
+                width: None,
             }],
             focused_block: Some("b0".to_string()),
             pending_focus: None,
             table_edit: None,
             chosen: Vec::new(),
+            photos: HashMap::new(),
+            photo_cache: rune::ImageCache::new(waker.clone()),
+            photo_link: None,
+            photo_caption: None,
+            photo_empty: HashMap::new(),
+            photo_focus: None,
+            photo_scratch: TextEdit::default(),
+            selected_photo: None,
+            photo_motion: false,
+            photo_prev: HashMap::new(),
+            photo_scroll: None,
+            photo_scroll_offset: 0.0,
+            photo_scroll_armed: false,
+            photo_urls: HashMap::new(),
+            photo_drop: None,
+            photo_resize: None,
+            pending_uploads: Vec::new(),
             linking: None,
             link_hover: None,
             link_press: None,

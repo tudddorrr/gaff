@@ -129,6 +129,7 @@ fn a_blank_block_never_replaces_blocks_the_room_already_holds() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     replica.set_blocks(&[room]);
@@ -184,6 +185,7 @@ fn a_stored_block_applies_without_moving_the_caret() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     block.edit.set_caret(3);
@@ -198,6 +200,7 @@ fn a_stored_block_applies_without_moving_the_caret() {
         region: Some("r1".to_string()),
         owner: None,
         alt: None,
+        width: None,
     };
 
     block.apply_stored(&stored);
@@ -216,6 +219,7 @@ fn a_stored_block_applies_without_moving_the_caret() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     block.apply_stored(&empty);
@@ -261,6 +265,7 @@ fn opening_the_open_document_keeps_its_blocks() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }];
     s.open_document(id.clone());
 
@@ -302,6 +307,7 @@ fn a_task_toggles_between_open_and_done() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     }];
 
     s.toggle_task("b1");
@@ -332,6 +338,7 @@ fn a_nested_list_selects_its_children_but_not_a_shallower_item() {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         },
         LiveBlock {
             id: "b".to_string(),
@@ -344,6 +351,7 @@ fn a_nested_list_selects_its_children_but_not_a_shallower_item() {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         },
         LiveBlock {
             id: "c".to_string(),
@@ -356,6 +364,7 @@ fn a_nested_list_selects_its_children_but_not_a_shallower_item() {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         },
         LiveBlock {
             id: "d".to_string(),
@@ -368,6 +377,7 @@ fn a_nested_list_selects_its_children_but_not_a_shallower_item() {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         },
         LiveBlock {
             id: "e".to_string(),
@@ -380,6 +390,7 @@ fn a_nested_list_selects_its_children_but_not_a_shallower_item() {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         },
     ];
 
@@ -411,6 +422,7 @@ fn a_list_whose_parents_are_gone_keeps_its_own_key() {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         },
         LiveBlock {
             id: "d".to_string(),
@@ -423,6 +435,7 @@ fn a_list_whose_parents_are_gone_keeps_its_own_key() {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         },
     ];
 
@@ -452,6 +465,7 @@ fn selected_list_items_shift_once_with_their_children() {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         })
         .collect();
     s.chosen = ["a", "b"]
@@ -499,6 +513,7 @@ fn a_heading_placeholder_space_leaves_the_history_digest_alone() {
         region: None,
         owner: None,
         alt: None,
+        width: None,
     };
 
     assert_eq!(
@@ -508,6 +523,55 @@ fn a_heading_placeholder_space_leaves_the_history_digest_alone() {
 }
 
 mod links;
+mod photos;
 mod reveal;
 mod tables;
 mod title;
+
+#[test]
+fn enter_at_a_headings_or_quotes_start_keeps_its_kind_and_adds_a_text_line_above() {
+    for kind in [Block::Heading(1), Block::Heading(3), Block::Quote] {
+        let (mut rt, dir) = fixture("split-kind-at-start");
+        let s = &mut rt.state;
+
+        s.blocks = vec![LiveBlock {
+            id: "b1".to_string(),
+            kind,
+            raw_kind: None,
+            depth: 0,
+            code_language: None,
+            title: None,
+            edit: TextEdit::new("Words"),
+            region: None,
+            owner: None,
+            alt: None,
+            width: None,
+        }];
+        s.focused_block = Some("b1".to_string());
+        s.blocks[0].edit.set_caret(0);
+        s.split_block("b1");
+
+        assert_eq!(s.blocks.len(), 2, "{kind:?} split at its head lost a block");
+        assert_eq!(
+            s.blocks[0].kind,
+            Block::Text,
+            "{kind:?} put a non-text line above"
+        );
+        assert_eq!(s.blocks[0].edit.text, "", "{kind:?} moved words above");
+        assert_eq!(
+            s.blocks[1].id, "b1",
+            "{kind:?} replaced the block instead of keeping it"
+        );
+        assert_eq!(s.blocks[1].kind, kind, "{kind:?} changed its kind");
+        assert_eq!(s.blocks[1].edit.text, "Words", "{kind:?} lost its words");
+        assert_eq!(s.blocks[1].edit.focus, 0, "{kind:?} moved the caret");
+        assert_eq!(
+            s.focused_block.as_deref(),
+            Some("b1"),
+            "{kind:?} lost focus"
+        );
+
+        drop(rt);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

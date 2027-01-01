@@ -23,6 +23,36 @@ pub struct AgentBarView {
     started: f64,
 }
 
+/// One step the agent bar shows: the code and line for the block mark, and the agent's own status
+/// line when it set one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentStep {
+    pub(super) code: String,
+    pub(super) line: Option<usize>,
+    pub(super) status: Option<String>,
+}
+
+impl AgentStep {
+    pub(super) fn of(peer: &Peer) -> Self {
+        let code = peer.progress.clone().unwrap_or_default();
+
+        Self {
+            line: if code.is_empty() { None } else { peer.block },
+            code,
+            status: peer.status.clone().filter(|text| !text.trim().is_empty()),
+        }
+    }
+
+    pub(super) fn message(&self) -> Message {
+        match self.status.as_deref() {
+            Some(text) => Message::AgentStatus {
+                text: text.to_string(),
+            },
+            None => progress_message(&self.code),
+        }
+    }
+}
+
 pub(super) fn dots_at(seconds: f64, since: f64) -> usize {
     (((seconds - since).max(0.0) / DOT_STEP).floor() as usize) % 4
 }
@@ -189,6 +219,7 @@ pub struct LiveBlock {
     pub region: Option<String>,
     pub owner: Option<String>,
     pub alt: Option<String>,
+    pub width: Option<f32>,
 }
 
 impl LiveBlock {
@@ -227,6 +258,7 @@ impl LiveBlock {
         self.region = stored.region.clone();
         self.owner = stored.owner.clone();
         self.alt = stored.alt.clone();
+        self.width = stored.width.filter(|_| parsed == Some(Block::Image));
 
         let next = match self.kind {
             Block::Divider => String::new(),
@@ -254,6 +286,7 @@ impl LiveBlock {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         };
 
         block.apply_stored(stored);
@@ -286,6 +319,10 @@ impl LiveBlock {
             region: self.region.clone(),
             owner: self.owner.clone(),
             alt: self.alt.clone(),
+            width: match self.kind {
+                Block::Image => self.width,
+                _ => None,
+            },
         }
     }
 }

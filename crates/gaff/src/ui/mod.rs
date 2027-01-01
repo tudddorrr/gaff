@@ -19,6 +19,7 @@ mod editor_table;
 pub(crate) mod find;
 pub(crate) mod markdown;
 pub(crate) mod offline;
+pub(crate) mod photos;
 mod quote;
 mod search;
 mod settings;
@@ -246,6 +247,9 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
 
+    if photos::photo_down(s, event, tx) {
+        return true;
+    }
     // Cmd+F toggles the find bar over the open document when nothing else holds the keyboard.
     if event.is_command('f') && s.can_toggle_find(in_title(tx)) {
         s.toggle_find();
@@ -281,7 +285,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
 
     // A block change across the whole document answers the undo chords when no field holds the
     // keyboard. A focused block answers them through its own preview handler.
-    if s.open.is_some() && !s.searching && s.linking.is_none() {
+    if s.document_keys_free() {
         if keys::undo(event) {
             if s.undo_document(tx) {
                 tx.instant();
@@ -316,7 +320,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
 
     // A selection across blocks has no focused field behind it, so the window removes or replaces
     // it here.
-    if s.open.is_some() && !s.searching && s.linking.is_none() && !s.chosen.is_empty() {
+    if s.document_keys_free() && !s.chosen.is_empty() {
         let plain = !event.mods.cmd && !event.mods.ctrl && !event.mods.alt;
 
         if plain
@@ -386,9 +390,7 @@ pub fn on_key(s: &mut Screen, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     // The formatting chords put their mark on the selection, as the menu's buttons do.
-    if s.open.is_some()
-        && !s.searching
-        && s.linking.is_none()
+    if s.document_keys_free()
         && let Some(mark) = Mark::ALL
             .into_iter()
             .find(|mark| mark.chord().is_some_and(|chord| chord.matches(event)))
@@ -624,7 +626,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
             .as_ref()
             .map(|block| blocks::title::key(block)),
         false if s.code_language.is_some() => Some(blocks::code_language::FIELD_KEY.to_string()),
-        false if s.linking.is_some() => Some("link-url".to_string()),
+        false if s.linking.is_some() => Some(blocks::link::URL_KEY.to_string()),
         false if pending.is_some() && !s.focus_title && s.renaming.is_none() => pending.clone(),
         false => None,
     };
@@ -633,12 +635,11 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
         // The palette owns the keyboard while it shows, even if the mark that opened it holds
         // focus. The document's fields only take it when nothing else has, so they never steal.
         // A block field's inner editor carries its own key, so the path is what names it.
-        let held = tx
-            .focused_path()
-            .is_some_and(|path| path.contains(key.as_str()));
+        // The link prompt's two fields share the keyboard, so a Tab to the words is not taken back.
+        let held = blocks::link::holds_key(tx.focused_path(), key.as_str());
         let free = key == search::FIELD_KEY
             || key == blocks::code_language::FIELD_KEY
-            || key == "link-url"
+            || key == blocks::link::URL_KEY
             || s.code_title_block.is_some()
             || tx.focused().is_none()
             || s.pending_focus.is_some();
@@ -655,6 +656,8 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
             tx.focus(key, false);
         }
     }
+
+    s.focus_photo_fields(tx);
 
     // A title saves when the keyboard leaves it, as a row's name does.
     if !in_title(tx) {
@@ -701,6 +704,7 @@ pub fn poll(s: &mut Screen, seconds: f64, tx: &mut Tx) -> bool {
     let had_focus = s.focused_block.is_some();
 
     changed |= s.settle_blocks();
+    changed |= photos::poll(s, tx);
 
     if !had_focus && s.focused_block.is_some() {
         s.pending_focus = None;

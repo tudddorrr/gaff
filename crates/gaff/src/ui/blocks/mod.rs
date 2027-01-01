@@ -9,7 +9,7 @@ use crate::ui::markdown::{self, Block};
 
 pub(crate) mod code_language;
 mod keys;
-mod link;
+pub(crate) mod link;
 mod selection;
 mod slash;
 pub(crate) mod title;
@@ -46,7 +46,7 @@ pub fn label(block: Block) -> Message {
     }
 }
 
-/// The blocks a query finds, in the order the menu lists them.
+/// The blocks a query finds, in the order the slash menu lists them.
 pub fn hits(query: &str) -> Vec<Block> {
     let query = query.trim().to_lowercase();
 

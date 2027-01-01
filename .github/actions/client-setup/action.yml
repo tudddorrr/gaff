@@ -1,0 +1,59 @@
+name: client setup
+
+inputs:
+  rust:
+    description: Install the Rust toolchain and set up the build cache. Set to "false" for jobs that only run prebuilt test binaries.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - id: toolchain
+      name: read the pinned toolchain
+      if: inputs.rust == 'true'
+      run: |
+        version=$(awk -F'"' '/^channel/{print $2}' rust-toolchain.toml)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+      shell: bash
+    - uses: actions/cache@v6
+      name: restore the toolchain
+      if: inputs.rust == 'true'
+      with:
+        path: ~/.rustup/toolchains/${{ steps.toolchain.outputs.version }}-*
+        key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+    - name: install system packages and the toolchain
+      run: |
+        set -e
+
+        packages=(
+          build-essential pkg-config libssl-dev lld
+          libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev
+          libasound2-dev libudev-dev liblzma-dev
+        )
+        install_packages() {
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+        }
+
+        (install_packages || { sudo apt-get update && install_packages; }) &
+        apt_pid=$!
+
+        if [ "$INPUT_RUST" = true ]; then
+          {
+            echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld"
+            echo "CARGO_INCREMENTAL=0"
+            echo "CARGO_PROFILE_DEV_DEBUG=0"
+            echo "CARGO_TERM_COLOR=always"
+          } >> "$GITHUB_ENV"
+
+          rustup toolchain install --profile minimal --no-self-update --no-update --force-non-host
+        fi
+
+        wait "$apt_pid"
+      shell: bash
+      env:
+        INPUT_RUST: ${{ inputs.rust }}
+    - uses: jdx/mr-boxington-action@v1
+      name: restore the build cache
+      if: inputs.rust == 'true'
+      with:
+        cache-key-suffix: ${{ github.job }}

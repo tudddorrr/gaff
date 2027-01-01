@@ -13,6 +13,7 @@ impl Screen {
             region: None,
             owner: None,
             alt: None,
+            width: None,
         }
     }
 
@@ -483,19 +484,27 @@ impl Screen {
         let Some(index) = self.blocks.iter().position(|block| block.id == id) else {
             return;
         };
-        let (a, b, right_kind, depth) = {
-            let block = &self.blocks[index];
-            let a = block.edit.anchor.min(block.edit.focus);
-            let b = block.edit.anchor.max(block.edit.focus);
-            let kind = match block.kind {
-                Block::Bullet => Block::Bullet,
-                Block::Numbered => Block::Numbered,
-                Block::Task(_) => Block::Task(false),
-                _ => Block::Text,
-            };
-
-            (a, b, kind, block.depth)
+        let block = &self.blocks[index];
+        let a = block.edit.anchor.min(block.edit.focus);
+        let b = block.edit.anchor.max(block.edit.focus);
+        let kind = block.kind;
+        let right_kind = match kind {
+            Block::Bullet => Block::Bullet,
+            Block::Numbered => Block::Numbered,
+            Block::Task(_) => Block::Task(false),
+            _ => Block::Text,
         };
+        let depth = block.depth;
+
+        // A heading or quote stays whole when Enter lands at its head, with a text line put above.
+        if a == 0 && b == 0 && matches!(kind, Block::Heading(_) | Block::Quote) {
+            let fresh = self.fresh_block();
+
+            self.blocks.insert(index, fresh);
+            self.focus_block(id, 0);
+
+            return;
+        }
         let text = self.blocks[index].edit.text.clone();
         let left = text[..a].to_string();
         let right = text[b..].to_string();
@@ -520,6 +529,7 @@ impl Screen {
                 region: None,
                 owner: None,
                 alt: None,
+                width: None,
             },
         );
         self.focused_block = Some(new_id.clone());
@@ -628,15 +638,26 @@ impl Screen {
         let target = match by < 0 {
             true => self.blocks[..index]
                 .iter()
-                .rposition(|block| block.kind.has_field()),
+                .rposition(|block| block.kind.has_field() || block.kind == Block::Image),
             false => self.blocks[index + 1..]
                 .iter()
-                .position(|block| block.kind.has_field())
+                .position(|block| block.kind.has_field() || block.kind == Block::Image)
                 .map(|offset| index + 1 + offset),
         };
         let Some(target) = target else {
             return false;
         };
+
+        if self.blocks[target].kind == Block::Image {
+            let target_id = self.blocks[target].id.clone();
+            self.clear_selection();
+            self.selected_photo = Some(target_id);
+            self.focused_block = None;
+            self.pending_focus = None;
+            self.table_edit = None;
+
+            return true;
+        }
 
         let column = {
             let text = &self.blocks[index].edit.text;

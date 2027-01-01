@@ -48,7 +48,8 @@ fn ready(s: &Screen, k: &Kit, width: f32) -> El {
         .w_full()
         .gap(space::LG)
         .grow(1.0)
-        .min_h(0.0);
+        .min_h(0.0)
+        .selection_group(true);
 
     if s.chat.is_empty() {
         body = body.child(
@@ -77,13 +78,22 @@ fn ready(s: &Screen, k: &Kit, width: f32) -> El {
                 .key(format!("message/{index}"))
                 .w_full()
                 .gap(space::XS)
-                .child(text(who).font(k.ty.small).color(ink))
+                .child(
+                    text(who)
+                        .font(k.ty.small)
+                        .color(ink)
+                        .selectable(true)
+                        .selection_color(k.selection()),
+                )
                 .child(
                     text(entry.text.clone())
                         .font(k.ty.ui)
                         .color(k.c.text_base)
                         .wrap()
-                        .w_full(),
+                        .w_full()
+                        .selectable(true)
+                        .copy_breaks(1, 2)
+                        .selection_color(k.selection()),
                 ),
         );
     }

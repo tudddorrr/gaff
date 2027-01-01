@@ -406,6 +406,10 @@ fn stored<T: ReadTxn>(txn: &T, item: Out) -> Option<StoredBlock> {
         Some(Out::Any(yrs::Any::String(found))) => Some(found.to_string()),
         _ => None,
     };
+    let number = |key: &str| match map.get(txn, key) {
+        Some(Out::Any(yrs::Any::Number(found))) => found.as_f64(),
+        _ => None,
+    };
     let depth = match map.get(txn, "depth") {
         Some(Out::Any(yrs::Any::Number(number))) => number
             .as_i64()
@@ -425,6 +429,7 @@ fn stored<T: ReadTxn>(txn: &T, item: Out) -> Option<StoredBlock> {
         region: word("region"),
         owner: word("owner"),
         alt: word("alt"),
+        width: number("width").map(|value| value.clamp(0.25, 1.0) as f32),
     })
 }
 
@@ -442,6 +447,14 @@ fn fill(txn: &mut TransactionMut, map: &MapRef, want: &StoredBlock) {
     set_optional(txn, map, "region", want.region.as_deref());
     set_optional(txn, map, "owner", want.owner.as_deref());
     set_optional(txn, map, "alt", want.alt.as_deref());
+    match want.width {
+        Some(width) => set_number(txn, map, "width", f64::from(width).clamp(0.25, 1.0)),
+        None => {
+            if map.get(txn, "width").is_some() {
+                map.remove(txn, "width");
+            }
+        }
+    }
 }
 
 fn set_depth(txn: &mut TransactionMut, map: &MapRef, depth: u8) {
@@ -462,6 +475,18 @@ fn set_depth(txn: &mut TransactionMut, map: &MapRef, depth: u8) {
     if current != i64::from(want) {
         map.insert(txn, "depth", i64::from(want));
     }
+}
+
+fn set_number(txn: &mut TransactionMut, map: &MapRef, key: &str, value: f64) {
+    if let Some(Out::Any(yrs::Any::Number(current))) = map.get(txn, key)
+        && current
+            .as_f64()
+            .is_some_and(|seen| (seen - value).abs() < 1e-6)
+    {
+        return;
+    }
+
+    map.insert(txn, key, value);
 }
 
 fn set_word(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &str) {
