@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { z } from 'zod'
 
 process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-files-'))
 process.env.GAFF_PORT = '0'
@@ -16,18 +17,21 @@ after(async () => {
   await app.stop()
 })
 
+const Upload = z.object({ file: z.object({ url: z.string() }) })
+const Failure = z.object({ error: z.object({ code: z.string() }) })
+
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
   'base64',
 )
 
-test('an uploaded image serves back at its address and can be removed', async () => {
+void test('an uploaded image serves back at its address and can be removed', async () => {
   const upload = await fetch(`${app.url}/files`, {
     method: 'POST',
     headers: { 'content-type': 'image/png' },
     body: PNG,
   })
-  const answer = (await upload.json()) as { file: { url: string } }
+  const answer = Upload.parse(await upload.json())
 
   assert.equal(upload.status, 201)
   assert.match(answer.file.url, /^\/files\/[0-9a-f-]{36}\.png$/)
@@ -45,10 +49,10 @@ test('an uploaded image serves back at its address and can be removed', async ()
   const gone = await fetch(`${app.url}${answer.file.url}`)
 
   assert.equal(gone.status, 404)
-  assert.equal(((await gone.json()) as { error: { code: string } }).error.code, 'no_such_file')
+  assert.equal(Failure.parse(await gone.json()).error.code, 'no_such_file')
 })
 
-test('a file that is not an image is refused', async () => {
+void test('a file that is not an image is refused', async () => {
   const upload = await fetch(`${app.url}/files`, {
     method: 'POST',
     headers: { 'content-type': 'text/plain' },
@@ -56,10 +60,10 @@ test('a file that is not an image is refused', async () => {
   })
 
   assert.equal(upload.status, 400)
-  assert.equal(((await upload.json()) as { error: { code: string } }).error.code, 'file_not_image')
+  assert.equal(Failure.parse(await upload.json()).error.code, 'file_not_image')
 })
 
-test('a photo over the cap is refused', async () => {
+void test('a photo over the cap is refused', async () => {
   const upload = await fetch(`${app.url}/files`, {
     method: 'POST',
     headers: { 'content-type': 'image/jpeg' },
@@ -67,10 +71,10 @@ test('a photo over the cap is refused', async () => {
   })
 
   assert.equal(upload.status, 413)
-  assert.equal(((await upload.json()) as { error: { code: string } }).error.code, 'file_too_large')
+  assert.equal(Failure.parse(await upload.json()).error.code, 'file_too_large')
 })
 
-test('bytes that only claim to be a PNG are refused', async () => {
+void test('bytes that only claim to be a PNG are refused', async () => {
   const upload = await fetch(`${app.url}/files`, {
     method: 'POST',
     headers: { 'content-type': 'image/png' },
@@ -78,14 +82,14 @@ test('bytes that only claim to be a PNG are refused', async () => {
   })
 
   assert.equal(upload.status, 400)
-  assert.equal(((await upload.json()) as { error: { code: string } }).error.code, 'file_not_image')
+  assert.equal(Failure.parse(await upload.json()).error.code, 'file_not_image')
 })
 
-test('removing a missing file answers no such file', async () => {
+void test('removing a missing file answers no such file', async () => {
   const removed = await fetch(`${app.url}/files/00000000-0000-0000-0000-000000000000.png`, {
     method: 'DELETE',
   })
 
   assert.equal(removed.status, 404)
-  assert.equal(((await removed.json()) as { error: { code: string } }).error.code, 'no_such_file')
+  assert.equal(Failure.parse(await removed.json()).error.code, 'no_such_file')
 })

@@ -13,7 +13,7 @@ export type Provider = {
 // Nothing a person sees or edits reads it.
 const API = process.env.GAFF_MODEL_API ?? ''
 
-export const PROVIDERS: Provider[] = [
+export const PROVIDERS: Array<Provider> = [
   {
     id: 'opencode-go',
     name: 'OpenCode Go',

@@ -11,7 +11,6 @@ import { Comment } from './entities/Comment.ts'
 import { Connector } from './entities/Connector.ts'
 import { Document } from './entities/Document.ts'
 import { DocumentUpdate } from './entities/DocumentUpdate.ts'
-import { ExternalResource } from './entities/ExternalResource.ts'
 import { Folder } from './entities/Folder.ts'
 import { User } from './entities/User.ts'
 import { NamingStrategy, migrationName } from './naming.ts'
@@ -23,7 +22,6 @@ const ENTITIES = [
   Activity,
   Comment,
   Connector,
-  ExternalResource,
   DocumentUpdate,
   Document,
   Folder,

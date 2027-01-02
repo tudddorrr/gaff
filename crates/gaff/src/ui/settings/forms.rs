@@ -473,6 +473,18 @@ pub(super) fn button(
     tone: Tone,
     press: impl Fn(&mut Screen, &mut Tx) + 'static,
 ) -> El {
+    button_state(k, key, label, tone, false, press)
+}
+
+// The same button, dimmed and deaf while `disabled` holds, so a press that cannot act yet says so.
+pub(super) fn button_state(
+    k: &Kit,
+    key: &str,
+    label: Message,
+    tone: Tone,
+    disabled: bool,
+    press: impl Fn(&mut Screen, &mut Tx) + 'static,
+) -> El {
     let variant = match tone {
         Tone::Primary => ButtonVariant::Submit,
         Tone::Neutral => ButtonVariant::Neutral,
@@ -481,6 +493,7 @@ pub(super) fn button(
     Button::new(words::text(label).into_owned())
         .variant(variant)
         .control_size(ControlSize::Regular)
+        .disabled(disabled)
         // A refusal shows at once: an error is not a moment worth animating.
         .on_press(move |s: &mut Screen, tx: &mut Tx| {
             press(s, tx);

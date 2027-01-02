@@ -18,7 +18,11 @@ export type Actor = {
 
 const KINDS = new Set<string>(Object.values(ACTOR_KIND))
 
-export function token(actorId: UserId, actorKind: ActorKind): string {
+function isActorKind(value: string): value is ActorKind {
+  return KINDS.has(value)
+}
+
+export function token(actorId: string, actorKind: ActorKind): string {
   return new URLSearchParams({ actor: actorId, kind: actorKind }).toString()
 }
 
@@ -27,7 +31,7 @@ export function actorFrom(token: string): Actor | null {
   const actor = params.get('actor')
   const kind = params.get('kind')
 
-  if (actor === null || kind === null || !KINDS.has(kind)) {
+  if (actor === null || kind === null || !isActorKind(kind)) {
     return null
   }
 
@@ -39,5 +43,5 @@ export function actorFrom(token: string): Actor | null {
     return null
   }
 
-  return { actorId, actorKind: kind as ActorKind, runId: null }
+  return { actorId, actorKind: kind, runId: null }
 }

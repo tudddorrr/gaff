@@ -1,4 +1,4 @@
-use super::live_agent::{tick_bar, tick_mark};
+use super::live_agent::{dots_at, tick_bar, tick_mark};
 use super::*;
 
 #[test]
@@ -75,6 +75,81 @@ pub(super) fn fixture(name: &str) -> (rune::Runtime<Screen>, std::path::PathBuf)
     let rt = crate::ui::app(start).headless_runtime((1280., 720.), rune::Env::new(true, 1.0));
 
     (rt, dir)
+}
+
+#[test]
+fn status_dots_restart_when_the_status_changes() {
+    assert_eq!(dots_at(10.0, 10.0), 0);
+    assert_eq!(dots_at(10.4, 10.0), 1);
+    assert_eq!(dots_at(11.1, 10.0), 3);
+    assert_eq!(dots_at(11.4, 11.0), 1);
+}
+
+#[test]
+fn an_agent_status_line_overrides_the_step_name() {
+    let written = AgentStep {
+        code: "insert_markdown".to_string(),
+        line: Some(0),
+        status: Some("Checking the backlog".to_string()),
+    };
+    let fallback = AgentStep {
+        code: "insert_markdown".to_string(),
+        line: Some(0),
+        status: None,
+    };
+
+    assert_eq!(
+        written.message(),
+        Message::AgentStatus {
+            text: "Checking the backlog".to_string()
+        }
+    );
+    assert_eq!(fallback.message(), Message::AgentWritingBlock);
+}
+
+#[test]
+fn a_blank_block_never_replaces_blocks_the_room_already_holds() {
+    let (mut rt, dir) = fixture("blank-room");
+    let s = &mut rt.state;
+    let document = "0b8f8f1e-3a63-4b39-9a1e-2b0b2b5f0d11"
+        .parse::<crate::ids::DocumentId>()
+        .expect("a document id");
+    let actor = "6b1a0f4c-9e2d-4f6a-8d3b-1c2d3e4f5a6b"
+        .parse::<crate::ids::UserId>()
+        .expect("a user id");
+    let replica =
+        crate::sync::Sync::open(None, &dir, document, &actor, std::sync::Arc::new(|| {})).replica();
+    let room = StoredBlock {
+        id: "b_room".to_string(),
+        kind: "text".to_string(),
+        text: "from the agent".to_string(),
+        depth: 0,
+        code_language: None,
+        title: None,
+        region: None,
+        owner: None,
+        alt: None,
+        width: None,
+    };
+
+    replica.set_blocks(&[room]);
+    s.replica = Some(replica.clone());
+    s.room_loaded = true;
+    s.synced.clear();
+    s.blocks.clear();
+    s.settle_blocks();
+
+    assert!(
+        !s.pushed(),
+        "the blank block was sent over the room's blocks"
+    );
+    assert_eq!(replica.blocks().len(), 1);
+
+    s.take_room(&replica);
+    assert_eq!(s.blocks[0].id, "b_room");
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

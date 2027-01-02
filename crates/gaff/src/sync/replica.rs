@@ -217,6 +217,7 @@ impl Replica {
             agent: false,
             block: Some(block),
             progress: None,
+            status: None,
             place: None,
         };
         let mut me = hold(&self.me);
@@ -280,6 +281,7 @@ impl Replica {
                     agent: state.agent,
                     block: state.block,
                     progress: state.progress,
+                    status: state.status,
                     place: state.place,
                 }),
                 // A removal carries null. Another app writes states with no `gaff` key, so the

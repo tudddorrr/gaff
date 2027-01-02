@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rune::{AppHandle, Latest, TextEdit, Waker};
@@ -8,7 +9,7 @@ use rune_kit::ComboboxState;
 use tokio::task::JoinHandle;
 
 use crate::discovery;
-use crate::http::connector::{Check, Field as Box, Service, Source, Step};
+use crate::http::connector::{Check, Field as Box, Service, Source};
 use crate::http::{self, Agent, Connector, Document, Folder, Model, Person, Provider};
 use crate::ids::{AgentId, ConnectorId, DocumentId, FolderId, UserId};
 use crate::startup::Start;
@@ -44,27 +45,21 @@ mod tests;
 
 pub use editing::{Edit, Filled, Form, Mark};
 pub use find::FindMatch;
-pub use live_agent::{AgentBarView, AgentMark, Chosen, LiveBlock};
+pub use live_agent::{AgentBarView, AgentMark, AgentStep, Chosen, LiveBlock};
 pub use overlays::{Act, Confirm, Field, Notice, Page, Where};
 pub use photos::{
     PHOTO_CAPTION_KEY, PHOTO_EMPTY_PREFIX, PHOTO_LINK_KEY, PendingUpload, PhotoCaption, PhotoLink,
     PhotoResize, PhotoSlot, PhotoView,
 };
+pub use search::DocumentHit;
 pub(crate) use search::match_range;
 pub use sync_status::Status;
+use sync_status::progress_message;
 pub use tables::TableEdit;
 
 // How deep a list item can sit. Deeper levels stop at the cap, so one document cannot grow an
 // endless indent.
 pub const MAX_LIST_DEPTH: u8 = 8;
-
-/// One document a title search finds, with the folders that hold it.
-#[derive(Clone)]
-pub struct DocumentHit {
-    pub id: DocumentId,
-    pub title: String,
-    pub path: Vec<String>,
-}
 
 use find::FindBack;
 
@@ -270,6 +265,8 @@ pub struct Screen {
     pub adding: bool,
     pub edit: Option<Edit>,
     edit_gen: u64,
+    // Stops the sign-in wait when the dialog closes.
+    edit_stop: Arc<AtomicBool>,
     pub replica: Option<Arc<Replica>>,
     pub session: Option<JoinHandle<()>>,
     pub expanded: Vec<FolderId>,
@@ -292,15 +289,15 @@ pub struct Screen {
     // When the claim a run holds on the open document expires, in epoch milliseconds.
     pub run_until: Option<u64>,
     // The step the panel shows now, the ones waiting behind it, and when it took its place.
-    pub status_shown: Option<(String, Option<usize>)>,
-    pub status_queue: VecDeque<(String, Option<usize>)>,
+    pub status_shown: Option<AgentStep>,
+    pub status_queue: VecDeque<AgentStep>,
     pub status_since: f64,
     // The step leaving the bar and how far the roll from it to the shown step has come.
     pub status_prev: Option<Message>,
     pub status_roll: f32,
     status_anim_started: f64,
-    // How many dots the thinking step shows right now, cycling one to three.
-    pub thinking_dots: usize,
+    // How many dots the status shows right now, cycling none to three.
+    pub status_dots: usize,
     // The region the wash marks now, held a moment after its step ends so the wash fades out.
     pub agent_mark: Option<AgentMark>,
     // The floating bar at the document foot and its slide into place.
@@ -476,6 +473,7 @@ impl Screen {
             adding: false,
             edit: None,
             edit_gen: 0,
+            edit_stop: Arc::new(AtomicBool::new(false)),
             replica: None,
             session: None,
             expanded: Vec::new(),
@@ -498,7 +496,7 @@ impl Screen {
             status_prev: None,
             status_roll: 1.0,
             status_anim_started: 0.0,
-            thinking_dots: 3,
+            status_dots: 3,
             agent_mark: None,
             agent_bar_view: None,
             claims: Vec::new(),

@@ -59,19 +59,28 @@ impl Mark {
     }
 }
 
-/// One connector's dialog: its name and the boxes its service asks for, as the person types them.
+/// One connector's dialog: its name, the boxes its service asks for, and the token box a server
+/// that asks for one adds, as the person types them.
 #[derive(Clone)]
 pub struct Edit {
     pub id: ConnectorId,
     pub source: Source,
     pub service: String,
-    pub steps: Vec<Step>,
+    // The example the name box shows while it stands empty.
+    pub placeholder: String,
     pub name: TextEdit,
     pub boxes: Vec<Filled>,
+    // The box a server that wants a token draws, which no service ships as its own field.
+    pub token: TextEdit,
+    // Whether the server the row points at takes a token, learned from Connect.
+    pub wants_token: bool,
+    // Whether a Connect press is still to answer, which holds Save shut.
+    pub connecting: bool,
+    // Whether the row holds a finished sign-in, which is what lets Save write it.
+    pub connected: bool,
     // Whether the name box stands empty, so the line under it stands.
     pub unnamed: bool,
     pub result: Option<Check>,
-    pub checking: bool,
 }
 
 /// One box of a dialog: the field it fills, and what it holds.
@@ -104,27 +113,55 @@ impl Edit {
             })
             .collect();
 
+        // A token box opens plain while it holds nothing, so a person can type into it and a
+        // screen reader can name it. A stored token opens under dots.
+        let held = connector.values.get("token").cloned().unwrap_or_default();
+        let mut token = TextEdit::new(&held);
+
+        token.set_revealed(held.is_empty());
+
+        let auth = connector
+            .values
+            .get("auth")
+            .map(String::as_str)
+            .unwrap_or("");
+        let expired = connector.values.get("reconnect").map(String::as_str) == Some("true");
+        let held_token = connector
+            .values
+            .get("token")
+            .map(String::as_str)
+            .unwrap_or("");
+        let signed_in = match auth {
+            "none" => true,
+            "oauth" => connector
+                .values
+                .get("access_token")
+                .is_some_and(|one| !one.is_empty()),
+            "token" | "header" => !held_token.is_empty(),
+            _ => false,
+        };
+
         Self {
             id: connector.id.clone(),
             source: connector.source,
             service: service.label.clone(),
-            steps: service.steps.clone(),
+            placeholder: service.placeholder.clone(),
             name: TextEdit::new(&connector.name),
             boxes,
+            token,
+            wants_token: auth == "token" || auth == "header",
+            connecting: false,
+            connected: signed_in && !expired,
             unnamed: false,
             result: None,
-            checking: false,
         }
     }
 
-    /// A step's link with the boxes filled in, or `None` when a box it names stands empty.
-    pub fn link(&self, href: &str) -> Option<String> {
-        http::connector::fill_link(href, &self.values())
-    }
-
-    /// What the dialog would save, in the shape the wire takes.
+    /// What the dialog would save, in the shape the wire takes. The token rides along when the
+    /// server asked for one, so an empty box clears what the row holds.
     pub fn values(&self) -> BTreeMap<String, String> {
-        self.boxes
+        let mut values: BTreeMap<String, String> = self
+            .boxes
             .iter()
             .map(|box_of| {
                 (
@@ -132,7 +169,13 @@ impl Edit {
                     box_of.edit.text.trim().to_string(),
                 )
             })
-            .collect()
+            .collect();
+
+        if self.wants_token || !self.token.text.trim().is_empty() {
+            values.insert("token".to_string(), self.token.text.trim().to_string());
+        }
+
+        values
     }
 }
 

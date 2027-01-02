@@ -1,355 +1,556 @@
-import type { AddressInfo } from 'node:net'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { z } from 'zod'
 import type { Source } from '../src/connectors/sources.ts'
-import { createTrello } from './stub-trello.ts'
-import { client } from './support.ts'
-import { BOARD_LINK, CARD_LINK, ID, PLANTED_ID } from './trello-card.ts'
+import type { JsonObject } from '../src/json.ts'
+import { TRELLO_MCP } from '../src/connectors/trello.ts'
+import { asId } from '../src/db/ids.ts'
+import { CARD_LINK, UNCITED_LINK, createMcp } from './stub-mcp.ts'
+import { client, portOf } from './support.ts'
 
-// A Trello that holds one card and one board, and refuses a key that is not `good`.
-const stub = createTrello({ key: 'good', token: 'token-1' })
-const asked = stub.asked
+// A Trello-shaped MCP server behind OAuth, the one host the Trello preset points at, plus three
+// others that take a bearer token, a named header, and nothing at all.
+const oauth = createMcp({ auth: 'oauth', resource: TRELLO_MCP })
+const bearer = createMcp({ auth: 'token', token: 'good' })
+const keyed = createMcp({ auth: 'header', header: 'x-api-key', token: 'good' })
+const open = createMcp({ auth: 'none' })
 
-await new Promise<void>((resolve) => stub.server.listen(0, '127.0.0.1', resolve))
+for (const stub of [oauth, bearer, keyed, open]) {
+  await new Promise<void>((resolve) => {
+    stub.server.listen(0, '127.0.0.1', resolve)
+  })
+}
 
-// The connector calls the real host, and this harness is what points it here instead.
-process.env.STUB_TRELLO = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`
-await import('./fake-trello.ts')
+const at = (stub: ReturnType<typeof createMcp>) => `http://127.0.0.1:${portOf(stub.server)}`
+
+// The connector calls the one host the Trello preset names, and this harness is what points it
+// here instead.
+process.env.STUB_MCP = at(oauth)
+await import('./fake-mcp.ts')
 
 process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-connectors-'))
 process.env.GAFF_PORT = '0'
 
 const { start } = await import('../src/boot.ts')
-const { listCards, readCard } = await import('../src/connectors/trello.ts')
-const { ExternalResource } = await import('../src/db/entities/ExternalResource.ts')
+const { callTool, connectorsOf, isReadTool, listTools, refOf } =
+  await import('../src/connectors/mcp/tools.ts')
 
 const app = await start()
 const call = client(app)
 
 after(async () => {
-  stub.server.close()
+  for (const stub of [oauth, bearer, keyed, open]) {
+    stub.server.close()
+  }
+
   await app.stop()
 })
 
-type Held = { id: string; name: string; source: string; values: Record<string, string> }
+const HeldSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  source: z.string(),
+  values: z.record(z.string(), z.string()),
+})
 
-async function held(): Promise<Held[]> {
-  const { body } = await call('GET', '/connectors')
+type Held = z.infer<typeof HeldSchema>
 
-  return body.connectors as Held[]
+const HeldList = z.array(HeldSchema)
+
+const ServiceSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  placeholder: z.string(),
+  fields: z.array(z.object({ name: z.string(), label: z.string(), placeholder: z.string() })),
+})
+
+const Services = z.array(ServiceSchema)
+
+const ErrorSchema = z.object({
+  code: z.string(),
+  params: z.record(z.string(), z.string()),
+})
+
+function errorOf(body: JsonObject) {
+  return ErrorSchema.parse(body.error)
 }
 
-// The services the page draws its groups and its dialog from.
-type Step = { title: string; field?: string; body?: string; link?: { label: string; href: string } }
-type Service = {
-  id: string
-  label: string
-  fields: { name: string; label: string }[]
-  steps: Step[]
-}
-
-async function services(): Promise<Service[]> {
+async function held(): Promise<Array<Held>> {
   const { body } = await call('GET', '/connectors')
 
-  return body.services as Service[]
+  return HeldList.parse(body.connectors)
+}
+
+async function services(): Promise<Array<z.infer<typeof ServiceSchema>>> {
+  const { body } = await call('GET', '/connectors')
+
+  return Services.parse(body.services)
 }
 
 // Each test starts from the connectors it names, so none of them leans on the one before.
-async function device(...connectors: [name: string, key: string][]): Promise<Held[]> {
+async function clear(): Promise<void> {
   for (const connector of await held()) {
     await call('DELETE', `/connectors/${connector.id}`)
   }
+}
 
-  await app.orm.em.fork().nativeDelete(ExternalResource, {})
+async function make(
+  name: string,
+  options: { source?: Source; url?: string; token?: string } = {},
+): Promise<Held> {
+  const source = options.source ?? 'trello'
+  const created = await call('POST', '/connectors', { source })
+  const { id } = HeldSchema.parse(created.body.connector)
+  const values: Record<string, string> = {}
 
-  const made: Held[] = []
-
-  for (const [name, key] of connectors) {
-    const created = await call('POST', '/connectors', { source: 'trello' })
-    const { id } = created.body.connector as Held
-    const saved = await call('PATCH', `/connectors/${id}`, {
-      name,
-      values: { key, token: 'token-1' },
-    })
-
-    assert.equal(saved.status, 200, JSON.stringify(saved.body))
-    made.push(saved.body.connector as Held)
+  if (options.url !== undefined) {
+    values.url = options.url
   }
 
-  return made
+  if (options.token !== undefined) {
+    values.token = options.token
+  }
+
+  const saved = await call('PATCH', `/connectors/${id}`, { name, values })
+
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+
+  return HeldSchema.parse(saved.body.connector)
 }
 
-function read() {
-  return readCard(app.orm.em, app.owner, CARD_LINK)
+// Walks the sign-in the way a browser does: the consent page redirects to this device's own
+// loopback route, which finishes the connector.
+async function signIn(connector: Held): Promise<void> {
+  const answer = await call('POST', `/connectors/${connector.id}/authorize`, {
+    values: connector.values,
+  })
+
+  assert.equal(answer.status, 200, JSON.stringify(answer.body))
+
+  const consent = await fetch(z.string().parse(answer.body.url), { redirect: 'manual' })
+  const location = consent.headers.get('location') ?? ''
+  const landing = await fetch(location)
+
+  assert.ok(landing.ok, 'the sign-in did not land')
+  assert.ok((await landing.text()).includes('Sign-in finished'))
 }
 
-test('the services travel with the rows, so the page names none of them', async () => {
-  const [trello] = await services()
+// A connected Trello connector: one row, signed in through the browser.
+async function device(name = 'Work'): Promise<Held> {
+  await clear()
+  const connector = await make(name)
 
-  assert.equal(trello?.id, 'trello')
+  await signIn(connector)
+
+  return (await held())[0]!
+}
+
+function rowOf(connector: Held) {
+  return { id: asId<'Connector'>(connector.id), values: connector.values }
+}
+
+void test('the services travel with the rows, so the page names none of them', async () => {
+  const list = await services()
+  const trello = list.find((service) => service.id === 'trello')
+  const mcp = list.find((service) => service.id === 'mcp')
+
   assert.equal(trello?.label, 'Trello')
+  assert.equal(trello?.placeholder, 'Unique name for this connector')
+  assert.deepEqual(trello?.fields, [])
+
+  assert.equal(mcp?.label, 'Custom MCP')
+  assert.equal(mcp?.placeholder, 'Unique name for this connector')
   assert.deepEqual(
-    trello?.fields.map((field) => field.name),
-    ['key', 'token'],
+    mcp?.fields.map((field) => field.label),
+    ['Server URL'],
   )
-  // The steps lead to the values: the Power-Ups page, the two boxes, and the page that mints a
-  // token from the key.
-  assert.deepEqual(
-    trello?.steps.map((step) => step.title),
-    ['Create a Power-Up', 'API key', 'Allow access', 'Token'],
-  )
-  assert.deepEqual(
-    trello?.steps.filter((step) => step.field !== undefined).map((step) => step.field),
-    ['key', 'token'],
-  )
-  assert.match(
-    trello?.steps.find((step) => step.link?.href.includes('authorize'))?.link?.href ?? '',
-    /key=\{key\}/,
-  )
+  assert.equal(mcp?.fields[0]?.placeholder, 'https://example.com/mcp')
 })
 
-test('a read walks the connectors until one holds the card', async () => {
-  await device(['Personal', 'bad'], ['Work', 'good'])
+void test('a trello row starts on the preset address and a custom one on nothing', async () => {
+  await clear()
 
-  const card = await read()
+  const trello = await call('POST', '/connectors', { source: 'trello' })
+  const mcp = await call('POST', '/connectors', { source: 'mcp' })
 
-  assert.equal(card.ok, true, card.ok ? '' : card.said)
-  assert.ok(card.ok)
+  assert.equal(HeldSchema.parse(trello.body.connector).values.url, TRELLO_MCP)
+  assert.deepEqual(HeldSchema.parse(mcp.body.connector).values, {})
 
-  const { markdown } = card
+  // The preset address is the server's own, so a box a person types into cannot move it.
+  const row = HeldSchema.parse(trello.body.connector).id
+  const moved = await call('PATCH', `/connectors/${row}`, { values: { url: 'http://elsewhere' } })
 
-  for (const wanted of [
-    '## Ship the connector',
-    '- List: Doing',
-    '- Labels: ship',
-    '- Members: Ana Diaz',
-    '- Due: 2026-02-01',
-    `- Link: ${CARD_LINK}`,
-    'Write the docs.',
-    '- [x] Docs',
-    '- [ ] Tests',
-    '### Comments',
-    'Bo Chen 2026-01-20: Blocked on review',
-  ]) {
-    assert.ok(markdown.includes(wanted), `${JSON.stringify(wanted)} is missing from\n${markdown}`)
-  }
-
-  // The first connector is refused and the second answers, so the card is named once.
-  assert.deepEqual(
-    asked.map((one) => one.key),
-    ['bad', 'good', 'good'],
-  )
+  assert.equal(HeldSchema.parse(moved.body.connector).values.url, TRELLO_MCP)
 })
 
-test('a marker inside a card cannot close or forge the block it lands in', async () => {
-  await device(['Work', 'good'])
+void test('a check learns what a server needs before any box is filled', async () => {
+  await clear()
 
-  const card = await readCard(app.orm.em, app.owner, `https://trello.com/c/${PLANTED_ID}`)
+  const trello = await make('Trello', { source: 'trello' })
+  const signing = await call('POST', `/connectors/${trello.id}/check`, { values: {} })
 
-  assert.ok(card.ok)
-  // The words stay, and neither marker survives as one, so a card cannot close the block early
-  // or name another block from inside this one.
-  assert.ok(card.markdown.includes('agent owner:someone'), card.markdown)
-  assert.ok(!card.markdown.includes('<!-- agent owner:'), card.markdown)
-  assert.ok(!card.markdown.includes('<!-- /agent -->'), card.markdown)
+  assert.equal(signing.status, 200)
+  assert.deepEqual(signing.body, {
+    ok: true,
+    connected: false,
+    auth: 'oauth',
+    field: '',
+    header: '',
+  })
+
+  const tokenless = await make('Bearer', { source: 'mcp', url: `${at(bearer)}/v1` })
+  const wantsToken = await call('POST', `/connectors/${tokenless.id}/check`, { values: {} })
+
+  assert.deepEqual(wantsToken.body, {
+    ok: true,
+    connected: false,
+    auth: 'token',
+    field: 'token',
+    header: 'authorization',
+  })
+
+  const keyless = await make('Keyed', { source: 'mcp', url: `${at(keyed)}/v1` })
+  const wantsKey = await call('POST', `/connectors/${keyless.id}/check`, { values: {} })
+
+  assert.deepEqual(wantsKey.body, {
+    ok: true,
+    connected: false,
+    auth: 'header',
+    field: 'token',
+    header: 'x-api-key',
+  })
+
+  const nobody = await make('Open', { source: 'mcp', url: `${at(open)}/v1` })
+  const answered = await call('POST', `/connectors/${nobody.id}/check`, { values: {} })
+
+  assert.deepEqual(answered.body, { ok: true, connected: true, auth: 'none' })
+  assert.equal((await held()).find((one) => one.id === nobody.id)?.values.auth, 'none')
 })
 
-test('a read inside the hour comes from the row, not from Trello', async () => {
-  await device(['Work', 'good'])
-  await read()
+void test('a wrong token is refused under its box and a right one connects', async () => {
+  await clear()
 
-  const before = asked.length
-  const card = await read()
+  const connector = await make('Bearer', { source: 'mcp', url: `${at(bearer)}/v1` })
 
-  assert.ok(card.ok)
-  assert.equal(asked.length, before, 'the cache row was not used')
+  const bad = await call('POST', `/connectors/${connector.id}/check`, {
+    values: { token: 'bad' },
+  })
+
+  assert.equal(bad.status, 409)
+  const params = errorOf(bad.body).params
+
+  assert.equal(params.status, '401')
+  assert.equal(params.field, 'token')
+
+  const good = await call('POST', `/connectors/${connector.id}/check`, {
+    values: { token: 'good' },
+  })
+
+  assert.deepEqual(good.body, { ok: true, connected: true, auth: 'token' })
+
+  const row = (await held()).find((one) => one.id === connector.id)
+
+  assert.equal(row?.values.auth, 'token')
+  assert.equal(row?.values.header, 'authorization')
+
+  const saved = await call('PATCH', `/connectors/${connector.id}`, {
+    values: { token: 'good' },
+  })
+
+  assert.equal(saved.status, 200)
+  assert.equal(HeldSchema.parse(saved.body.connector).values.token, 'good')
 })
 
-test('one card is one cache row', async () => {
-  await device(['Work', 'good'])
-  await read()
-  await read()
+void test('a server that answers without auth takes no sign-in at all', async () => {
+  await clear()
 
-  const rows = await app.orm.em.fork().find(ExternalResource, { externalId: ID })
+  const refused = await make('Open', { source: 'mcp', url: `${at(open)}/v1` })
+  const answer = await call('POST', `/connectors/${refused.id}/authorize`, { values: {} })
 
-  assert.equal(rows.length, 1)
-  assert.equal(rows[0]?.title, 'Ship the connector')
+  assert.equal(answer.status, 409)
+  assert.equal(errorOf(answer.body).code, 'sign_in_failed')
 })
 
-test('a card older than the hour is read again', async () => {
-  await device(['Work', 'good'])
-  await read()
+void test('a sign-in registers a client, proofs itself and writes the row', async () => {
+  await device()
 
+  // One client was registered for one connector, carrying this device's own loopback route.
+  assert.equal(oauth.registrations.length, 1)
+  assert.deepEqual(oauth.registrations[0]?.redirect_uris, [`${app.url}/oauth/callback`])
+
+  // The consent page took PKCE and the read-only scopes, and left the write one out.
+  const consent = oauth.authorizations[0]
+
+  assert.equal(consent?.code_challenge_method, 'S256')
+  assert.equal(consent?.scope, 'offline_access read:board:trello read:card:trello')
+  assert.equal(consent?.resource, TRELLO_MCP)
+
+  // The row holds the tokens, and nothing a person had to paste.
+  const row = (await held())[0]!
+
+  assert.equal(row.values.auth, 'oauth')
+  assert.equal(row.values.client_id, 'stub-client')
+  assert.equal(row.values.access_token, oauth.exchanges.at(-1)?.access_token)
+  assert.equal(row.values.refresh_token, oauth.exchanges.at(-1)?.refresh_token)
+
+  // A check now says the row answers, and that its reads can name where they came from.
+  const checked = await call('POST', `/connectors/${row.id}/check`, { values: {} })
+
+  assert.deepEqual(checked.body, { ok: true, connected: true, auth: 'oauth' })
+})
+
+void test('a sign-in that has not landed yet asks for the sign-in, not a connected row', async () => {
+  await clear()
+
+  const row = await make('Work', { source: 'trello' })
+  const start = await call('POST', `/connectors/${row.id}/authorize`, { values: {} })
+
+  assert.equal(start.status, 200)
+
+  // authorize writes the auth kind onto the row before the browser lands, and that alone must
+  // never read as a finished sign-in.
+  const checked = await call('POST', `/connectors/${row.id}/check`, { values: {} })
+
+  assert.deepEqual(checked.body, {
+    ok: true,
+    connected: false,
+    auth: 'oauth',
+    field: '',
+    header: '',
+  })
+})
+
+void test('a sign-in for a new loopback address registers the app again', async () => {
+  const held = await device()
+
+  const before = oauth.registrations.length
+  const { Connector } = await import('../src/db/entities/Connector.ts')
   const em = app.orm.em.fork()
-  const row = await em.findOneOrFail(ExternalResource, { externalId: ID })
+  const row = await em.findOneOrFail(Connector, { id: asId<'Connector'>(held.id) })
+  const id = row.id
 
-  row.fetchedAt = new Date(Date.now() - 2 * 60 * 60 * 1000)
+  // The port a device publishes changes between boots, so the address the sign-in lands on does
+  // too, and a client registered for the old one no longer matches. The tokens are gone, as they
+  // are when a person is asked to sign in again.
+  row.values = {
+    ...row.values,
+    redirect_uri: 'http://127.0.0.1:1/oauth/callback',
+    access_token: '',
+    refresh_token: '',
+  }
   await em.flush()
 
-  const before = asked.length
-  const card = await read()
+  const answer = await call('POST', `/connectors/${id}/authorize`, { values: {} })
 
-  assert.ok(card.ok)
-  assert.ok(asked.length > before, 'a stale card answered from the row')
+  assert.equal(answer.status, 200)
+  assert.equal(oauth.registrations.length, before + 1)
+  assert.deepEqual(oauth.registrations.at(-1)?.redirect_uris, [`${app.url}/oauth/callback`])
 })
 
-test('a connector takes the next free name', async () => {
-  await device()
+void test('a server lists its tools and write tools stay off', async () => {
+  const connector = await device()
+  const listed = await listTools(app.orm.em, rowOf(connector))
+
+  assert.ok(listed)
+  const read = listed.find((one) => one.name === 'trelloReadCard')
+  const write = listed.find((one) => one.name === 'trelloWriteCard')
+
+  assert.ok(read && isReadTool(read))
+  assert.ok(write && !isReadTool(write))
+  assert.equal(isReadTool({ name: 'deleteThing' }), false)
+  assert.equal(isReadTool({ name: 'custom', annotations: { readOnlyHint: true } }), true)
+})
+
+void test('a tool call returns the server answer and names the card it came from', async () => {
+  const connector = await device()
+  const answer = await callTool({
+    em: app.orm.em,
+    row: rowOf(connector),
+    tool: 'trelloReadCard',
+    args: { action: 'get', cardIdOrUrl: CARD_LINK },
+  })
+
+  assert.ok(answer.ok, answer.ok ? '' : answer.said)
+  assert.ok(answer.text.includes('Ship the connector'), answer.text)
+  assert.equal(refOf(answer.value), CARD_LINK)
+
+  const uncited = await callTool({
+    em: app.orm.em,
+    row: rowOf(connector),
+    tool: 'trelloReadCard',
+    args: { action: 'get', cardIdOrUrl: UNCITED_LINK },
+  })
+
+  assert.ok(uncited.ok)
+  assert.equal(refOf(uncited.value), null)
+})
+
+void test('a tool call that names nothing is answered in words', async () => {
+  const connector = await device()
+  const wrong = await callTool({
+    em: app.orm.em,
+    row: rowOf(connector),
+    tool: 'trelloReadCard',
+    args: { action: 'get', cardIdOrUrl: 'https://trello.com/b/bDb12XyZ/board' },
+  })
+
+  assert.equal(wrong.ok, false)
+  assert.ok(!wrong.ok && wrong.said.includes('No card matches'))
+})
+
+void test('a token that ran out is refreshed once, kept on the row and retried', async () => {
+  const connector = await device()
+
+  oauth.expireAccess()
+  const beforeGrants = oauth.exchanges.filter((one) => one.grant_type === 'refresh_token').length
+  const answer = await callTool({
+    em: app.orm.em,
+    row: rowOf(connector),
+    tool: 'trelloReadCard',
+    args: { action: 'get', cardIdOrUrl: CARD_LINK },
+  })
+
+  assert.ok(answer.ok, answer.ok ? '' : answer.said)
+
+  // One refresh answered the one 401, and the new token carried the retry.
+  const grants = oauth.exchanges.filter((one) => one.grant_type === 'refresh_token')
+
+  assert.equal(grants.length, beforeGrants + 1)
+
+  const last = oauth.exchanges.at(-1)
+  const row = (await held())[0]!
+
+  assert.equal(row.values.access_token, last?.access_token)
+  assert.equal(row.values.refresh_token, last?.refresh_token)
+})
+
+void test('two calls that both answer 401 share one refresh', async () => {
+  const connector = await device()
+
+  oauth.expireAccess()
+
+  const before = oauth.exchanges.filter((one) => one.grant_type === 'refresh_token').length
+  const call = () =>
+    callTool({
+      em: app.orm.em,
+      row: rowOf(connector),
+      tool: 'trelloReadCard',
+      args: { action: 'get', cardIdOrUrl: CARD_LINK },
+    })
+  const [one, two] = await Promise.all([call(), call()])
+
+  assert.ok(one.ok)
+  assert.ok(two.ok)
+
+  const grants = oauth.exchanges.filter((exchange) => exchange.grant_type === 'refresh_token')
+
+  assert.equal(grants.length - before, 1, 'the calls did not share one refresh')
+})
+
+void test('a grant the server expired asks for a person to sign in again', async () => {
+  const connector = await device()
+
+  oauth.expireAccess()
+  oauth.revokeRefresh()
+
+  const answer = await callTool({
+    em: app.orm.em,
+    row: rowOf(connector),
+    tool: 'trelloReadCard',
+    args: { action: 'get', cardIdOrUrl: CARD_LINK },
+  })
+
+  assert.equal(answer.ok, false)
+  assert.ok(!answer.ok && answer.status === 401)
+
+  const row = (await held())[0]!
+
+  assert.equal(row.values.reconnect, 'true')
+
+  const checked = await call('POST', `/connectors/${row.id}/check`, { values: {} })
+
+  assert.equal(checked.status, 409)
+  const params = errorOf(checked.body).params
+
+  assert.equal(params.reconnect, 'true')
+})
+
+void test('a removed connector leaves the list', async () => {
+  const connector = await device()
+  const gone = await call('DELETE', `/connectors/${connector.id}`)
+
+  assert.equal(gone.status, 204, JSON.stringify(gone.body))
+
+  assert.deepEqual(await held(), [])
+  assert.deepEqual(await connectorsOf(app.orm.em, app.owner), [])
+})
+
+void test('a connector takes the next free name', async () => {
+  await clear()
 
   const again = await call('POST', '/connectors', { name: 'Work', source: 'trello' })
   const second = await call('POST', '/connectors', { name: 'Work', source: 'trello' })
 
-  assert.equal((again.body.connector as Held).name, 'Work')
-  assert.equal((second.body.connector as Held).name, 'Work 2')
+  assert.equal(HeldSchema.parse(again.body.connector).name, 'Work')
+  assert.equal(HeldSchema.parse(second.body.connector).name, 'Work 2')
 })
 
-test('a new row lands unnamed and empty', async () => {
-  await device()
+void test('a rename onto a taken name takes the next free one', async () => {
+  await clear()
 
-  const { status, body } = await call('POST', '/connectors', { source: 'trello' })
-  const connector = body.connector as Held
+  const work = await device('Work')
+  await make('Personal', { source: 'mcp', url: `${at(open)}/v1` })
 
-  assert.equal(status, 201)
-  assert.equal(connector.name, '')
-  assert.deepEqual(connector.values, {})
-})
-
-test('a service this build does not know is refused', async () => {
-  await device()
-
-  const refused = await call('POST', '/connectors', { name: 'Jira', source: 'jira' })
-
-  assert.equal(refused.status, 400)
-  assert.equal((refused.body.error as { code: string }).code, 'unknown_source')
-})
-
-test('a row holding an unknown service is refused instead of failing', async () => {
-  await device()
-  const { Connector } = await import('../src/db/entities/Connector.ts')
-  const { newId } = await import('../src/db/ids.ts')
-  const id = newId<'Connector'>()
-  const unknown: string = 'jira'
-
-  await app.orm.em.fork().insert(Connector, {
-    id,
-    ownerId: app.owner,
-    source: unknown as Source,
-    name: 'Old',
-    values: {},
-    createdAt: new Date(),
-  })
-
-  const saved = await call('PATCH', `/connectors/${id}`, { values: { key: 'x' } })
-
-  assert.equal(saved.status, 400)
-  assert.equal((saved.body.error as { code: string }).code, 'unknown_source')
-
-  const checked = await call('POST', `/connectors/${id}/check`, { values: {} })
-
-  assert.equal(checked.status, 400)
-  assert.equal((checked.body.error as { code: string }).code, 'unknown_source')
-})
-
-test('a rename onto a taken name takes the next free one', async () => {
-  const [, personal] = await device(['Work', 'good'], ['Personal', 'bad'])
-  const renamed = await call('PATCH', `/connectors/${personal?.id}`, { name: 'Work' })
+  const renamed = await call('PATCH', `/connectors/${work?.id}`, { name: 'Personal' })
 
   assert.equal(renamed.status, 200)
-  assert.equal((renamed.body.connector as Held).name, 'Work 2')
+  assert.equal(HeldSchema.parse(renamed.body.connector).name, 'Personal 2')
 })
 
-test('a blank box clears the value the row holds', async () => {
-  const [work] = await device(['Work', 'good'])
-  const cleared = await call('PATCH', `/connectors/${work?.id}`, { values: { key: '' } })
+void test('a blank box clears the value the row holds', async () => {
+  await clear()
+
+  const row = await make('Bearer', { source: 'mcp', url: `${at(bearer)}/v1`, token: 'good' })
+  const cleared = await call('PATCH', `/connectors/${row.id}`, { values: { url: '', token: '' } })
 
   assert.equal(cleared.status, 200)
-  assert.equal((cleared.body.connector as Held).values.key, '')
-
-  const [after] = await held()
-
-  assert.equal(after?.values.key, '')
-  assert.equal(after?.values.token, 'token-1')
+  assert.equal(HeldSchema.parse(cleared.body.connector).values.url, '')
 })
 
-test('a box the service does not ask for is dropped', async () => {
-  const [work] = await device(['Work', 'good'])
-  const saved = await call('PATCH', `/connectors/${work?.id}`, {
-    values: { key: 'k', site: 'nope' },
+void test('a box the service does not ask for is dropped', async () => {
+  await clear()
+
+  const row = await make('Custom', { source: 'mcp', url: `${at(open)}/v1` })
+  const saved = await call('PATCH', `/connectors/${row.id}`, {
+    values: { url: `${at(open)}/v1`, site: 'nope' },
   })
 
   assert.equal(saved.status, 200)
-  assert.deepEqual(Object.keys((saved.body.connector as Held).values).sort(), ['key', 'token'])
+  assert.deepEqual(Object.keys(HeldSchema.parse(saved.body.connector).values).sort(), ['url'])
 })
 
-test('a check answers with the word the service gave it', async () => {
-  const [work] = await device(['Work', 'good'])
-  const good = await call('POST', `/connectors/${work?.id}/check`, {
-    values: { key: 'good', token: 'token-1' },
+void test('a save keeps the sign-in the row already holds', async () => {
+  const connector = await device()
+
+  const saved = await call('PATCH', `/connectors/${connector.id}`, {
+    name: 'Work',
+    values: {},
   })
-  const bad = await call('POST', `/connectors/${work?.id}/check`, {
-    values: { key: 'bad', token: 'token-1' },
-  })
 
-  assert.equal(good.status, 200)
-  assert.deepEqual(good.body, { ok: true })
-  assert.equal(bad.status, 409)
-  assert.equal((bad.body.error as { code: string }).code, 'connector_refused')
+  const values = HeldSchema.parse(saved.body.connector).values
 
-  // Trello's own words name the box, so the dialog can stand its line under it.
-  const params = (bad.body.error as { params: { status: string; field: string } }).params
-
-  assert.equal(params.status, '401')
-  assert.equal(params.field, 'key')
+  assert.equal(values.auth, 'oauth')
+  assert.equal(values.access_token, oauth.exchanges.at(-1)?.access_token)
 })
 
-test('a row with no name saves as nothing', async () => {
-  const [work] = await device(['Work', 'good'])
-  const refused = await call('PATCH', `/connectors/${work?.id}`, { name: '  ' })
+void test('a row with no name saves as nothing', async () => {
+  const connector = await device()
+
+  const refused = await call('PATCH', `/connectors/${connector.id}`, { name: '  ' })
 
   assert.equal(refused.status, 400)
-  assert.equal((refused.body.error as { code: string }).code, 'field_required')
-})
-
-test('a board lists its open cards under their lists', async () => {
-  await device(['Work', 'good'])
-
-  const listed = await listCards(app.orm.em, app.owner, BOARD_LINK, null)
-
-  assert.ok(listed.ok, listed.ok ? '' : listed.said)
-  assert.ok(listed.markdown.includes(`## Doing\n- Ship it ${CARD_LINK}`))
-  assert.ok(listed.markdown.includes('## Done\n- Shipped https://trello.com/c/zZz99'))
-
-  const narrowed = await listCards(app.orm.em, app.owner, BOARD_LINK, 'done')
-
-  assert.ok(narrowed.ok)
-  assert.ok(!narrowed.markdown.includes('## Doing'), narrowed.markdown)
-  assert.ok(narrowed.markdown.includes('Shipped'))
-})
-
-test('a link that names no card is answered in words', async () => {
-  const wrong = await readCard(app.orm.em, app.owner, BOARD_LINK)
-  const board = await listCards(app.orm.em, app.owner, CARD_LINK, null)
-
-  assert.equal(wrong.ok, false)
-  assert.ok(!wrong.ok && wrong.said.includes('not a Trello card link'))
-  assert.equal(board.ok, false)
-  assert.ok(!board.ok && board.said.includes('not a Trello board link'))
-})
-
-test('a device with no connector says so, and a removed one leaves the list', async () => {
-  for (const connector of await device(['Work', 'good'], ['Personal', 'bad'])) {
-    const gone = await call('DELETE', `/connectors/${connector.id}`)
-
-    assert.equal(gone.status, 204, JSON.stringify(gone.body))
-  }
-
-  assert.deepEqual(await held(), [])
-
-  const card = await read()
-
-  assert.equal(card.ok, false)
-  assert.ok(!card.ok && card.said.includes('no Trello connector'))
+  assert.equal(errorOf(refused.body).code, 'field_required')
 })

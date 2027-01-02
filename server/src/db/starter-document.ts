@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/sql'
-import * as Y from 'yjs'
+import { Doc, encodeStateAsUpdate } from 'yjs'
 import type { UserId } from './ids.ts'
 import { parseMarkdown, writeBlocks } from '../sync/blocks.ts'
 import { Document } from './entities/Document.ts'
@@ -37,7 +37,7 @@ export async function starterDocument(root: EntityManager, owner: UserId): Promi
 
   const id = newId<'Document'>()
   const now = new Date()
-  const body = new Y.Doc()
+  const body = new Doc()
 
   writeBlocks(body, parseMarkdown(TOUR))
 
@@ -57,7 +57,7 @@ export async function starterDocument(root: EntityManager, owner: UserId): Promi
     em.create(DocumentUpdate, {
       document: em.getReference(Document, id),
       seq: 1,
-      payload: Y.encodeStateAsUpdate(body),
+      payload: encodeStateAsUpdate(body),
       actorId: owner,
       actorKind: 'user',
       runId: null,

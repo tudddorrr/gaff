@@ -1,4 +1,3 @@
-use super::sync_status::progress_message;
 use super::*;
 
 // How long one reported step stands in the panel before the next takes its place.
@@ -10,6 +9,8 @@ const MARK_LINGER: f64 = 0.5;
 const MARK_FADE: f64 = 0.35;
 // How long the agent bar takes to slide up from the window foot, or back down.
 const BAR_SLIDE: f64 = 0.28;
+// How long each dot phase of a status holds.
+const DOT_STEP: f64 = 0.35;
 
 /// The floating agent bar, with its slide progress from 0 below the window foot to 1 in place.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +21,40 @@ pub struct AgentBarView {
     from: f32,
     target: f32,
     started: f64,
+}
+
+/// One step the agent bar shows: the code and line for the block mark, and the agent's own status
+/// line when it set one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentStep {
+    pub(super) code: String,
+    pub(super) line: Option<usize>,
+    pub(super) status: Option<String>,
+}
+
+impl AgentStep {
+    pub(super) fn of(peer: &Peer) -> Self {
+        let code = peer.progress.clone().unwrap_or_default();
+
+        Self {
+            line: if code.is_empty() { None } else { peer.block },
+            code,
+            status: peer.status.clone().filter(|text| !text.trim().is_empty()),
+        }
+    }
+
+    pub(super) fn message(&self) -> Message {
+        match self.status.as_deref() {
+            Some(text) => Message::AgentStatus {
+                text: text.to_string(),
+            },
+            None => progress_message(&self.code),
+        }
+    }
+}
+
+pub(super) fn dots_at(seconds: f64, since: f64) -> usize {
+    (((seconds - since).max(0.0) / DOT_STEP).floor() as usize) % 4
 }
 
 fn ease_out(t: f64) -> f64 {
@@ -312,7 +347,7 @@ impl Screen {
     pub fn agent_progress(&self) -> Option<(String, Message)> {
         let peer = self.agent_peer()?;
 
-        Some((self.peer_name(peer), progress_message(peer.code())))
+        Some((self.peer_name(peer), AgentStep::of(peer).message()))
     }
 
     /// The step the panel shows, from the queue `tick_status` keeps.
@@ -338,7 +373,7 @@ impl Screen {
     // The region the shown step marks, or none when the shown step changes no block.
     pub(super) fn active_mark(&self) -> Option<(usize, Option<String>)> {
         let (code, line) = match &self.status_shown {
-            Some((code, line)) => (code.as_str(), *line),
+            Some(step) => (step.code.as_str(), step.line),
             None => {
                 let peer = self.agent_peer()?;
 
@@ -377,9 +412,7 @@ impl Screen {
     }
 
     pub(super) fn shown_message(&self) -> Option<Message> {
-        self.status_shown
-            .as_ref()
-            .map(|(code, _)| progress_message(code))
+        self.status_shown.as_ref().map(AgentStep::message)
     }
 
     pub fn status_wake(&self, seconds: f64) -> Option<Duration> {
@@ -426,22 +459,13 @@ impl Screen {
             return changed;
         }
 
-        let mut items: Vec<(String, Option<usize>)> = arrived
-            .iter()
-            .map(|peer| match peer.progress.as_deref() {
-                Some(code) if !code.is_empty() => (code.to_string(), peer.block),
-                _ => ("thinking".to_string(), None),
-            })
-            .collect();
+        let mut items: Vec<AgentStep> = arrived.iter().map(AgentStep::of).collect();
 
         if items.is_empty()
             && self.status_shown.is_none()
             && let Some(peer) = self.agent_peer()
         {
-            items.push(match peer.progress.as_deref() {
-                Some(code) if !code.is_empty() => (code.to_string(), peer.block),
-                _ => ("thinking".to_string(), None),
-            });
+            items.push(AgentStep::of(peer));
         }
 
         let mut changed = false;
@@ -472,11 +496,11 @@ impl Screen {
 
         let after = self.shown_message();
 
-        if after == Some(Message::AgentThinking) {
-            let dots = ((seconds / 0.35).floor() as usize) % 4;
+        if after.is_some() {
+            let dots = dots_at(seconds, self.status_since);
 
-            if self.thinking_dots != dots {
-                self.thinking_dots = dots;
+            if self.status_dots != dots {
+                self.status_dots = dots;
                 changed = true;
             }
         }
@@ -521,31 +545,17 @@ impl Screen {
     pub fn agent_bar(&self) -> Option<(String, Message, f32)> {
         let view = self.agent_bar_view.as_ref()?;
 
-        Some((
-            view.name.clone(),
-            self.display_step(&view.step),
-            view.progress,
-        ))
+        Some((view.name.clone(), view.step.clone(), view.progress))
     }
 
     pub fn agent_status_prev(&self) -> Option<Message> {
-        self.status_prev
-            .as_ref()
-            .map(|step| self.display_step(step))
+        self.status_prev.clone()
     }
 
-    pub(super) fn display_step(&self, step: &Message) -> Message {
-        match step {
-            Message::AgentThinking => Message::AgentThinkingWith {
-                dots: self.thinking_dots,
-            },
-            other => other.clone(),
-        }
-    }
-
-    pub fn thinking_wake(&self, seconds: f64) -> Option<Duration> {
-        (self.shown_message() == Some(Message::AgentThinking)).then(|| {
-            let left = 0.35 - (seconds % 0.35);
+    pub fn dots_wake(&self, seconds: f64) -> Option<Duration> {
+        self.shown_message().is_some().then(|| {
+            let elapsed = (seconds - self.status_since).max(0.0);
+            let left = DOT_STEP - (elapsed % DOT_STEP);
             Duration::from_secs_f64(left.max(0.01))
         })
     }

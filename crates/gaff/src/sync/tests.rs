@@ -215,6 +215,7 @@ fn a_peer_state_says_who_is_here_and_where() {
             agent: false,
             block: Some(12),
             progress: None,
+            status: None,
             place: None
         }]
     );
@@ -240,6 +241,7 @@ fn a_peer_state_says_who_is_here_and_where() {
             agent: true,
             block: Some(2),
             progress: Some("insert_markdown".to_string()),
+            status: None,
             place: Some(Place {
                 kind: "heading".to_string(),
                 text: Some("Ticket".to_string())
@@ -316,6 +318,7 @@ fn state_update(client: u64, clock: u64, name: &str, block: usize) -> Vec<u8> {
             agent: false,
             block: Some(block),
             progress: None,
+            status: None,
             place: None,
         }),
     )

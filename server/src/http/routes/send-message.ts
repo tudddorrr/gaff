@@ -1,27 +1,29 @@
 import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import type { Deps } from '../deps.ts'
 import { ask } from '../../agent/run.ts'
 import { Document } from '../../db/entities/Document.ts'
-import { ACCEPTED, CONFLICT, NOT_FOUND, Refusal, body, pathId, required } from '../reply.ts'
+import { parse, text } from '../fields.ts'
+import { ACCEPTED, CONFLICT, NOT_FOUND, RefusalError, pathId } from '../reply.ts'
 
 export function register(app: FastifyInstance, deps: Deps) {
-  app.post('/documents/:id/messages', async (request, reply) => {
-    const documentId = pathId<'Document'>((request.params as { id: string }).id, 'no_such_document')
-    const text = required(body(request.body).text, 'text')
+  app.post<{ Params: { id: string } }>('/documents/:id/messages', async (request, reply) => {
+    const documentId = pathId<'Document'>(request.params.id, 'no_such_document')
+    const message = parse(request.body, z.object({ text })).text
     const found = await deps.em.fork().count(Document, { id: documentId })
 
     if (found === 0) {
-      throw new Refusal(NOT_FOUND, 'no_such_document')
+      throw new RefusalError(NOT_FOUND, 'no_such_document')
     }
 
     const outcome = await ask(deps.rooms, deps.em, {
       document: documentId,
       author: deps.owner,
-      text,
+      text: message,
     })
 
     if ('refused' in outcome) {
-      throw new Refusal(CONFLICT, outcome.refused)
+      throw new RefusalError(CONFLICT, outcome.refused)
     }
 
     // The run answers later, so the message is what this request has to show for itself.

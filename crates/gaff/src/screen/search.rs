@@ -5,6 +5,14 @@ use crate::ui::markdown::table::{parse_layout, raw_offset_to_cell};
 
 pub(super) const SEARCH_WAIT: Duration = Duration::from_millis(150);
 
+/// One document a title search finds, with the folders that hold it.
+#[derive(Clone)]
+pub struct DocumentHit {
+    pub id: DocumentId,
+    pub title: String,
+    pub path: Vec<String>,
+}
+
 #[derive(Clone)]
 pub struct PendingMatch {
     document: DocumentId,

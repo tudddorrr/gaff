@@ -277,6 +277,19 @@ impl Screen {
             return false;
         }
 
+        // A blank block made while the room looked empty must not replace blocks that arrived
+        // before it left, as an agent write can land between the room state and the next frame.
+        if self.synced.is_empty()
+            && next.len() == 1
+            && next[0].text.trim().is_empty()
+            && replica
+                .blocks()
+                .iter()
+                .any(|block| !block.text.trim().is_empty() || block.id != next[0].id)
+        {
+            return false;
+        }
+
         replica.set_blocks(&next);
         self.synced = next;
 

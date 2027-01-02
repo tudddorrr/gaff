@@ -1,5 +1,8 @@
-import type * as Y from 'yjs'
+import type { Doc } from 'yjs'
+import { z } from 'zod'
 import type { UserId } from '../db/ids.ts'
+import { asId } from '../db/ids.ts'
+import { parseJson } from '../json.ts'
 
 export const CHAT = 'chat'
 
@@ -10,26 +13,36 @@ export type ChatEntry = {
   text: string
 }
 
+const ChatEntrySchema = z.object({
+  authorId: z.string(),
+  agent: z.boolean().optional(),
+  text: z.string(),
+})
+
 function parse(raw: unknown): ChatEntry | null {
   if (typeof raw !== 'string') {
     return null
   }
 
+  const value = ChatEntrySchema.safeParse(parseJson(raw))
+
+  if (!value.success) {
+    return null
+  }
+
   try {
-    const value = JSON.parse(raw) as Partial<ChatEntry>
-
-    if (typeof value.authorId !== 'string' || typeof value.text !== 'string') {
-      return null
+    return {
+      authorId: asId<'User'>(value.data.authorId),
+      agent: value.data.agent === true,
+      text: value.data.text,
     }
-
-    return { authorId: value.authorId as UserId, agent: value.agent === true, text: value.text }
   } catch {
     return null
   }
 }
 
-export function readChat(doc: Y.Doc): ChatEntry[] {
-  const entries: ChatEntry[] = []
+export function readChat(doc: Doc): Array<ChatEntry> {
+  const entries: Array<ChatEntry> = []
 
   for (const raw of doc.getArray<string>(CHAT).toArray()) {
     const entry = parse(raw)
@@ -43,6 +56,6 @@ export function readChat(doc: Y.Doc): ChatEntry[] {
 }
 
 // The entry is one string, so the array is append-only and two writers never edit one line.
-export function appendChat(doc: Y.Doc, entry: ChatEntry): void {
+export function appendChat(doc: Doc, entry: ChatEntry): void {
   doc.getArray<string>(CHAT).push([JSON.stringify(entry)])
 }

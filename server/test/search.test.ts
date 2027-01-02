@@ -3,7 +3,10 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { z } from 'zod'
 import type { DocumentId } from '../src/db/ids.ts'
+import type { JsonObject } from '../src/json.ts'
+import { asId } from '../src/db/ids.ts'
 import { client, replica, synced, waitFor } from './support.ts'
 
 process.env.GAFF_DATA_DIR = mkdtempSync(join(tmpdir(), 'gaff-search-'))
@@ -20,13 +23,23 @@ after(async () => {
 
 const call = client(app)
 
+const DocumentSchema = z.object({ id: z.string() })
+
+const MatchSchema = z.object({
+  documentId: z.string(),
+  blockId: z.string().nullable(),
+  kind: z.string(),
+  line: z.string(),
+})
+
+const Matches = z.array(MatchSchema)
+
 async function newDocument(title: string): Promise<DocumentId> {
   const { status, body } = await call('POST', '/documents', { title })
-  const document = body.document as { id: DocumentId }
 
   assert.equal(status, 201, JSON.stringify(body))
 
-  return document.id
+  return asId<'Document'>(DocumentSchema.parse(body.document).id)
 }
 
 type Match = {
@@ -36,17 +49,24 @@ type Match = {
   line: string
 }
 
-async function matches(query: string): Promise<Match[]> {
+function matchesOf(body: JsonObject): Array<Match> {
+  return Matches.parse(body.matches).map((one) => ({
+    ...one,
+    documentId: asId<'Document'>(one.documentId),
+  }))
+}
+
+async function matches(query: string): Promise<Array<Match>> {
   const answer = await call('GET', `/documents/search?q=${encodeURIComponent(query)}`)
 
   assert.equal(answer.status, 200, JSON.stringify(answer.body))
 
-  return answer.body.matches as Match[]
+  return matchesOf(answer.body)
 }
 
 async function bodyDocument(title: string, markdown: string) {
   const id = await newDocument(title)
-  const one = replica(app, id, app.owner as string)
+  const one = replica(app, id, app.owner)
 
   await synced(one)
   writeBlocks(one.doc, parseMarkdown(markdown))
@@ -54,10 +74,10 @@ async function bodyDocument(title: string, markdown: string) {
   return { id, close: () => one.close() }
 }
 
-test('search finds a query inside a document body and returns the matched words', async () => {
+void test('search finds a query inside a document body and returns the matched words', async () => {
   const document = await newDocument('Positioning')
   await newDocument('Release notes')
-  const one = replica(app, document, app.owner as string)
+  const one = replica(app, document, app.owner)
 
   try {
     await synced(one)
@@ -71,11 +91,11 @@ test('search finds a query inside a document body and returns the matched words'
     await waitFor('the body match', async () => {
       const answer = await call('GET', '/documents/search?q=sync%20NOTES')
 
-      return (answer.body.matches as Match[] | undefined)?.length === 1
+      return Matches.parse(answer.body.matches).length === 1
     })
 
     const answer = await call('GET', '/documents/search?q=notes')
-    const found = answer.body.matches as Match[]
+    const found = matchesOf(answer.body)
 
     assert.equal(answer.status, 200)
     assert.equal(found.length, 1)
@@ -106,7 +126,7 @@ test('search finds a query inside a document body and returns the matched words'
   }
 })
 
-test('search reads table cells and image alt text and returns the raw matching line', async () => {
+void test('search reads table cells and image alt text and returns the raw matching line', async () => {
   const table = await bodyDocument(
     'Alpha',
     '| Head | Other |\n| --- | --- |\n| first | zebrafish |',

@@ -1,9 +1,10 @@
+import type { Text as YText } from 'yjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import * as Y from 'yjs'
+import { Doc, applyUpdate, encodeStateAsUpdate } from 'yjs'
 import type { DocumentId } from '../src/db/ids.ts'
 import { replica as openRoom, seedDocument, sleep, synced, waitFor } from './support.ts'
 
@@ -15,10 +16,11 @@ const { Document } = await import('../src/db/entities/Document.ts')
 const { DocumentUpdate } = await import('../src/db/entities/DocumentUpdate.ts')
 const { newId } = await import('../src/db/ids.ts')
 const { FLUSH_MS } = await import('../src/sync/log.ts')
-const { BLOCKS, blockMap, readBlocks, toMarkdown } = await import('../src/sync/blocks.ts')
+const { BLOCKS, blockMap, isMap, isText, readBlocks, toMarkdown } =
+  await import('../src/sync/blocks.ts')
 
 type App = Awaited<ReturnType<typeof start>>
-type Replica = ReturnType<typeof openRoom> & { firstText: () => Y.Text }
+type Replica = ReturnType<typeof openRoom> & { firstText: () => YText }
 const PAST_FLUSH_MS = FLUSH_MS + 500
 
 let app: App = await start()
@@ -31,7 +33,7 @@ async function seed() {
   return seedDocument(app.orm.em)
 }
 
-function replica(document: DocumentId, actor: string): Replica {
+function replica(document: string, actor: string): Replica {
   const room = openRoom(app, document, actor)
 
   const firstText = () => {
@@ -42,10 +44,19 @@ function replica(document: DocumentId, actor: string): Replica {
     const map = room.doc
       .getArray(BLOCKS)
       .toArray()
-      .find((item) => item instanceof Y.Map && item.get('id') === found.id)
+      .find((item) => isMap(item) && item.get('id') === found.id)
 
-    assert.ok(map instanceof Y.Map, 'block is not a map')
-    return map.get('text') as Y.Text
+    if (map === undefined || !isMap(map)) {
+      throw new Error('block is not a map')
+    }
+
+    const text = map.get('text')
+
+    if (!isText(text)) {
+      throw new Error('block text is not text')
+    }
+
+    return text
   }
 
   return { ...room, firstText }
@@ -63,17 +74,17 @@ async function rowsOf(document: DocumentId) {
 
 type Row = Awaited<ReturnType<typeof rowsOf>>[number]
 
-function replayed(rows: Row[]) {
-  const doc = new Y.Doc()
+function replayed(rows: Array<Row>) {
+  const doc = new Doc()
 
   for (const row of rows) {
-    Y.applyUpdate(doc, new Uint8Array(row.payload))
+    applyUpdate(doc, new Uint8Array(row.payload))
   }
 
   return toMarkdown(readBlocks(doc))
 }
 
-test('two replicas converge and the log survives a restart', async () => {
+void test('two replicas converge and the log survives a restart', async () => {
   const document = await seed()
   const alex = newId<'User'>()
   const sam = newId<'User'>()
@@ -121,13 +132,13 @@ test('two replicas converge and the log survives a restart', async () => {
   reader.close()
 })
 
-test('a migrated legacy document writes its blocks down so edits survive a restart', async () => {
+void test('a migrated legacy document writes its blocks down so edits survive a restart', async () => {
   const document = await seed()
-  const legacy = new Y.Doc()
+  const legacy = new Doc()
 
   legacy.getText('content').insert(0, '# Old\n\nlegacy body')
 
-  const payload = Y.encodeStateAsUpdate(legacy)
+  const payload = encodeStateAsUpdate(legacy)
   const em = app.orm.em.fork()
 
   legacy.destroy()
@@ -151,9 +162,18 @@ test('a migrated legacy document writes its blocks down so edits survive a resta
   const map = one.doc
     .getArray(BLOCKS)
     .toArray()
-    .find((item) => item instanceof Y.Map && item.get('id') === body.id)
-  assert.ok(map instanceof Y.Map, 'the text block is a map')
-  const text = map.get('text') as Y.Text
+    .find((item) => isMap(item) && item.get('id') === body.id)
+
+  if (map === undefined || !isMap(map)) {
+    throw new Error('the text block is a map')
+  }
+
+  const text = map.get('text')
+
+  if (!isText(text)) {
+    throw new Error('the text block is not text')
+  }
+
   text.insert(text.length, ' edited')
   await waitFor(
     'the edit on the first replica',
@@ -177,7 +197,7 @@ test('a migrated legacy document writes its blocks down so edits survive a resta
   reader.close()
 })
 
-test('a fast burst becomes one merged row', async () => {
+void test('a fast burst becomes one merged row', async () => {
   const document = await seed()
   const one = replica(document, newId<'User'>())
 
@@ -202,7 +222,7 @@ test('a fast burst becomes one merged row', async () => {
   one.close()
 })
 
-test('a room that unloads and opens again keeps counting from the last row', async () => {
+void test('a room that unloads and opens again keeps counting from the last row', async () => {
   const document = await seed()
   const one = replica(document, newId<'User'>())
 
@@ -231,11 +251,11 @@ test('a room that unloads and opens again keeps counting from the last row', asy
   again.close()
 })
 
-test('an unknown document, a malformed id, and a bad token are refused', async () => {
+void test('an unknown document, a malformed id, and a bad token are refused', async () => {
   const missing = newId<'Document'>()
   const refused = [
     replica(missing, newId<'User'>()),
-    replica('not-a-uuid' as DocumentId, newId<'User'>()),
+    replica('not-a-uuid', newId<'User'>()),
     replica(missing, 'not-a-user'),
   ]
   const reasons = await Promise.all(refused.map(failed))

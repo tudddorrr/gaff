@@ -1,19 +1,15 @@
 import type { EntityManager } from '@mikro-orm/sql'
-import type { ConnectorId } from '../db/ids.ts'
+import type { ConnectorId, FolderId } from '../db/ids.ts'
 import { Connector } from '../db/entities/Connector.ts'
 import { Folder } from '../db/entities/Folder.ts'
-import { NOT_FOUND, Refusal, bodyId } from './reply.ts'
+import { NOT_FOUND, RefusalError } from './reply.ts'
 
 // A folder named in a body has to exist before a request can land.
-export async function folderOf(
-  scoped: EntityManager,
-  value: unknown,
-  field: string,
-): Promise<Folder> {
-  const folder = await scoped.findOne(Folder, { id: bodyId<'Folder'>(value, field) })
+export async function folderOf(scoped: EntityManager, id: FolderId): Promise<Folder> {
+  const folder = await scoped.findOne(Folder, { id })
 
   if (folder === null) {
-    throw new Refusal(NOT_FOUND, 'no_such_folder')
+    throw new RefusalError(NOT_FOUND, 'no_such_folder')
   }
 
   return folder
@@ -22,34 +18,36 @@ export async function folderOf(
 // A body that says `null` names the root, which is no folder at all.
 export async function maybeFolder(
   scoped: EntityManager,
-  value: unknown,
-  field: string,
+  id: FolderId | null | undefined,
 ): Promise<Folder | null> {
-  if (value === null || value === undefined) {
+  if (id === null || id === undefined) {
     return null
   }
 
-  return folderOf(scoped, value, field)
+  return folderOf(scoped, id)
 }
 
-export async function movedFolder(
-  scoped: EntityManager,
-  fields: Record<string, unknown>,
-  field: string,
-  current: Folder | null,
-): Promise<Folder | null> {
-  if (!(field in fields)) {
+export async function movedFolder({
+  scoped,
+  value,
+  current,
+}: {
+  scoped: EntityManager
+  value: FolderId | null | undefined
+  current: Folder | null
+}): Promise<Folder | null> {
+  if (value === undefined) {
     return current
   }
 
-  return fields[field] === null ? null : folderOf(scoped, fields[field], field)
+  return value === null ? null : folderOf(scoped, value)
 }
 
 export async function connectorOf(scoped: EntityManager, id: ConnectorId): Promise<Connector> {
   const connector = await scoped.findOne(Connector, { id })
 
   if (connector === null) {
-    throw new Refusal(NOT_FOUND, 'no_such_connector')
+    throw new RefusalError(NOT_FOUND, 'no_such_connector')
   }
 
   return connector

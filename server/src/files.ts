@@ -31,7 +31,9 @@ function directory(): string {
 export async function sniffImage(bytes: Buffer): Promise<string | null> {
   const type = await fileTypeFromBuffer(bytes)
 
-  if (type === undefined || extensionFor(type.mime) === null) return null
+  if (type === undefined || extensionFor(type.mime) === null) {
+    return null
+  }
 
   return type.mime
 }
@@ -61,12 +63,16 @@ export async function saveImage(bytes: Buffer, mime: string): Promise<string> {
 }
 
 export async function readImage(name: string): Promise<{ bytes: Buffer; mime: string } | null> {
-  if (!validName(name)) return null
+  if (!validName(name)) {
+    return null
+  }
 
   const extension = name.slice(name.lastIndexOf('.') + 1).toLowerCase()
   const mime = MIME[extension]
 
-  if (mime === undefined) return null
+  if (mime === undefined) {
+    return null
+  }
 
   try {
     const bytes = await readFile(join(directory(), name))
@@ -78,7 +84,9 @@ export async function readImage(name: string): Promise<{ bytes: Buffer; mime: st
 }
 
 export async function removeImage(name: string): Promise<boolean> {
-  if (!validName(name)) return false
+  if (!validName(name)) {
+    return false
+  }
 
   try {
     await unlink(join(directory(), name))

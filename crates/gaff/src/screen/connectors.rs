@@ -1,3 +1,9 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use rune::Tx;
+
 use super::*;
 
 impl Screen {
@@ -94,25 +100,19 @@ impl Screen {
             return;
         };
 
+        self.edit_stop.store(true, Ordering::Relaxed);
+        self.edit_stop = Arc::new(AtomicBool::new(false));
         self.edit_gen += 1;
         self.edit = Some(Edit::new(connector, service));
     }
 
-    /// A step's link, from the open dialog and the boxes as they stand.
-    pub fn link(&self, href: &str) -> Option<String> {
-        self.edit.as_ref().and_then(|edit| edit.link(href))
-    }
-
-    /// Says which box stands empty before a service's page can open.
-    pub fn need_api_key(&mut self) {
-        self.notice = Some(Notice::failure(
-            Where::Form,
-            text::text(Message::NeedApiKey).into_owned(),
-            None,
-        ));
+    pub(super) fn close_edit(&mut self) {
+        self.edit_stop.store(true, Ordering::Relaxed);
+        self.edit = None;
     }
 
     pub fn cancel_edit(&mut self) {
+        self.edit_stop.store(true, Ordering::Relaxed);
         // A row stored without a name was never saved, so cancel removes it.
         if let Some(edit) = self.edit.take()
             && self
@@ -132,6 +132,11 @@ impl Screen {
             return;
         };
         let name = edit.name.text.trim().to_string();
+
+        // Save stands disabled until Connect finishes, so this only guards a press that raced it.
+        if !edit.connected {
+            return;
+        }
 
         // The name is what a person calls the account, so the row cannot stand without one.
         if name.is_empty() {
@@ -161,6 +166,7 @@ impl Screen {
 
                 match saved {
                     Ok(connector) => {
+                        s.edit_stop.store(true, Ordering::Relaxed);
                         s.edit = None;
                         s.edit_gen += 1;
 
@@ -177,8 +183,9 @@ impl Screen {
         });
     }
 
-    /// Asks the service whether the boxes answer, before anything is saved.
-    pub fn check_edit(&mut self) {
+    /// The Connect press: asks the server what it needs, starts a browser sign-in when it asks
+    /// for one, and stands the token box when it asks for a token. Save waits on this answering.
+    pub fn connect_edit(&mut self) {
         let Some(base) = self.base.clone() else {
             return;
         };
@@ -186,8 +193,25 @@ impl Screen {
             return;
         };
 
+        if edit.connecting {
+            return;
+        }
+
+        // A token box the server asked for cannot go out empty, so the line under it says so.
+        if edit.wants_token && edit.token.text.trim().is_empty() {
+            if let Some(open) = self.edit.as_mut() {
+                open.result = Some(Check::Refused {
+                    status: String::new(),
+                    field: Some("token".to_string()),
+                    reconnect: false,
+                });
+            }
+
+            return;
+        }
+
         if let Some(open) = self.edit.as_mut() {
-            open.checking = true;
+            open.connecting = true;
             open.result = None;
         }
 
@@ -195,22 +219,155 @@ impl Screen {
         let id = edit.id.clone();
         let guard = id.clone();
         let generation = self.edit_gen;
+        let stop = self.edit_stop.clone();
         let screen = self.handle();
 
         sync::runtime().spawn(async move {
-            let answer =
-                sync::ask(async move { http::connector::test(&base, &id, &values).await }).await;
+            let probe_base = base.clone();
+            let probe_id = id.clone();
+            let probe_values = values.clone();
+            let first = sync::ask(async move {
+                http::connector::test(&probe_base, &probe_id, &probe_values).await
+            })
+            .await;
 
-            screen.update_if(move |s, _| {
-                if s.edit_gen != generation || s.edit.as_ref().map(|open| &open.id) != Some(&guard)
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+
+            // A server that wants a token stands its box, and the person fills it and presses
+            // Connect again.
+            if matches!(first, Check::Token { .. }) {
+                finish(&screen, generation, &guard, first, false);
+
+                return;
+            }
+
+            let sign_in = matches!(first, Check::SignIn)
+                || matches!(
+                    first,
+                    Check::Refused {
+                        reconnect: true,
+                        ..
+                    }
+                );
+
+            if !sign_in {
+                let done = matches!(first, Check::Ok);
+
+                finish(&screen, generation, &guard, first, done);
+
+                return;
+            }
+
+            let start_base = base.clone();
+            let start_id = id.clone();
+            let start_values = values.clone();
+            let start = sync::ask(async move {
+                http::connector::authorize(&start_base, &start_id, &start_values).await
+            })
+            .await;
+
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+
+            let url = match start {
+                Ok(url) => url,
+                Err(error) => {
+                    let stopped = guard.clone();
+
+                    screen.update_if(move |s: &mut Screen, _| {
+                        if s.edit_gen != generation
+                            || s.edit.as_ref().map(|open| &open.id) != Some(&stopped)
+                        {
+                            return false;
+                        }
+
+                        if let Some(open) = s.edit.as_mut() {
+                            open.connecting = false;
+                        }
+
+                        s.fail_at(Where::Form, error);
+
+                        true
+                    });
+
+                    return;
+                }
+            };
+
+            screen.update(move |_: &mut Screen, tx: &mut Tx| {
+                let _ = tx.open_url(&url);
+                tx.instant();
+            });
+
+            // The sign-in finishes in the browser and lands on the row, so this asks the row
+            // until it answers or the wait runs out.
+            let deadline = Instant::now() + Duration::from_secs(60);
+
+            while Instant::now() < deadline {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+
+                tokio::time::sleep(Duration::from_millis(700)).await;
+
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+
+                let ask_base = base.clone();
+                let ask_guard = guard.clone();
+                let ask_values = values.clone();
+                let asked = sync::ask(async move {
+                    http::connector::test(&ask_base, &ask_guard, &ask_values).await
+                })
+                .await;
+
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+
+                if matches!(asked, Check::Ok)
+                    || matches!(
+                        asked,
+                        Check::Refused {
+                            reconnect: true,
+                            ..
+                        }
+                    )
+                {
+                    let done = matches!(asked, Check::Ok);
+
+                    finish(&screen, generation, &guard, asked, done);
+
+                    return;
+                }
+            }
+
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+
+            let stopped = guard.clone();
+
+            screen.update_if(move |s: &mut Screen, _| {
+                if s.edit_gen != generation
+                    || s.edit.as_ref().map(|open| &open.id) != Some(&stopped)
                 {
                     return false;
                 }
 
                 if let Some(open) = s.edit.as_mut() {
-                    open.checking = false;
-                    open.result = Some(answer);
+                    open.connecting = false;
                 }
+
+                s.notice = Some(Notice::failure(
+                    Where::Form,
+                    text::text(Message::SignInTimedOut).into_owned(),
+                    None,
+                ));
 
                 true
             });
@@ -263,4 +420,46 @@ impl Screen {
             });
         });
     }
+}
+
+/// Lands one Connect answer on the dialog: the token box when the server wants a token, the
+/// connected mark when the row answers, and the connector list once a sign-in wrote the row.
+fn finish(
+    screen: &AppHandle<Screen>,
+    generation: u64,
+    guard: &ConnectorId,
+    answer: Check,
+    connected: bool,
+) {
+    let done = guard.clone();
+
+    screen.update_if(move |s: &mut Screen, _| {
+        if s.edit_gen != generation || s.edit.as_ref().map(|open| &open.id) != Some(&done) {
+            return false;
+        }
+
+        if let Some(open) = s.edit.as_mut() {
+            open.connecting = false;
+
+            // The box stands from the moment Connect says the server takes a token, and keeps
+            // standing through a refusal under it.
+            match &answer {
+                Check::Token { .. } => open.wants_token = true,
+                Check::Ok => open.connected = true,
+                _ => {}
+            }
+
+            if connected {
+                open.connected = true;
+            }
+
+            open.result = Some(answer);
+        }
+
+        if connected {
+            s.load_connectors();
+        }
+
+        true
+    });
 }
